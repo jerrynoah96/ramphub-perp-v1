@@ -2,7 +2,6 @@
 
 import { address as toAddress, type Address } from "@solana/kit";
 import { PolicyStatus, StepAction } from "@ramphub-perp/sdk";
-import { zones } from "@ramphub-perp/curve-math";
 import { ArrowLeft, Coins, Pencil, X } from "lucide-react";
 import Link from "next/link";
 import { useMemo, useState } from "react";
@@ -16,33 +15,37 @@ import {
   updateCurveInstructions,
   withdrawTipsInstructions,
 } from "@/lib/actions";
-import { formatAssetAmount, formatLeverage, formatUsd } from "@/lib/format";
+import { TIMEFRAMES } from "@/lib/candles";
+import { formatAssetAmount, formatLeverage, formatPrice, formatUsd } from "@/lib/format";
 import { usePriceHistory } from "@/lib/history";
 import {
   formatTicks,
   lotsToUnits,
   markPriceUsd,
+  priceDecimals,
   quoteToUsd,
   ticksToUsd,
   type Market,
 } from "@/lib/market";
+import { curveOverlay } from "@/lib/overlay";
 import { livePosition, zoneLabel } from "@/lib/position";
 import { savingsReport } from "@/lib/report";
 import { TxError } from "@/lib/send";
 
-import { zoneKey } from "../charts/curve-chart";
-import { PriceChart, type Band, type Marker, type PriceLine } from "../charts/price-chart";
 import { useSession, useVenue } from "../providers";
 import { CurveEditor } from "../trade/curve-editor";
 import { useAction } from "../use-action";
 import { Button } from "../ui/button";
-import { Card, CardBody, CardHeader, CardTitle } from "../ui/card";
-import { cn } from "../ui/cn";
+import { CandleChart, type ChartMarker } from "../terminal/candle-chart";
+import { useCandles } from "../terminal/use-candles";
+import { MarketIcon } from "../trade/market-picker";
+import { cn, focusRing } from "../ui/cn";
 import { Dialog, DialogContent } from "../ui/dialog";
 import { Info } from "../ui/info";
-import { Badge, Skeleton, Stat } from "../ui/misc";
+import { Badge, Skeleton } from "../ui/misc";
+import { Tabs } from "../ui/tabs";
 import { SavingsReport } from "./savings-report";
-import { Timeline } from "./timeline";
+import { describeStep, Timeline } from "./timeline";
 import { usePosition, type VenueState } from "./use-position";
 import { useTipVault } from "./use-tip-vault";
 
@@ -52,7 +55,7 @@ const STATUS: Record<PolicyStatus, { label: string; tone: "gain" | "floor" | "ne
   [PolicyStatus.Closed]: { label: "Closed", tone: "neutral" },
 };
 
-const MARKER_TONE: Partial<Record<StepAction, Marker["tone"]>> = {
+const MARKER_TONE: Partial<Record<StepAction, ChartMarker["tone"]>> = {
   [StepAction.StepDown]: "protect",
   [StepAction.PullbackCap]: "protect",
   [StepAction.StepUp]: "boost",
@@ -60,6 +63,64 @@ const MARKER_TONE: Partial<Record<StepAction, Marker["tone"]>> = {
   [StepAction.FloorHit]: "floor",
   [StepAction.TakeProfitHit]: "floor",
 };
+
+/** The trade terminal's grid: a bar, the chart and a panel under it, a side panel. */
+const GRID =
+  "grid gap-px bg-border lg:h-[calc(100dvh-3rem)] lg:grid-cols-[minmax(0,1fr)_340px] lg:grid-rows-[auto_minmax(0,1fr)_240px]";
+
+function BarStat({
+  label,
+  info,
+  sub,
+  testId,
+  valueClassName,
+  children,
+}: {
+  label: string;
+  info?: string;
+  sub?: React.ReactNode;
+  testId?: string;
+  valueClassName?: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <div className="flex min-w-0 shrink-0 flex-col gap-0.5" data-testid={testId}>
+      <dt className="flex items-center gap-1 text-[11px] leading-tight text-muted-foreground">
+        {label}
+        {info && <Info label={label}>{info}</Info>}
+      </dt>
+      <dd
+        className={cn(
+          "truncate font-mono text-[14px] font-semibold leading-tight tabular-nums",
+          valueClassName,
+        )}
+      >
+        {children}
+      </dd>
+      {sub && <dd className="text-[11px] leading-tight text-muted-foreground">{sub}</dd>}
+    </div>
+  );
+}
+
+function PanelRow({
+  label,
+  info,
+  children,
+}: {
+  label: string;
+  info?: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <div className="flex flex-col gap-0.5">
+      <dt className="flex items-center gap-1 text-[11px] text-muted-foreground">
+        {label}
+        {info && <Info label={label}>{info}</Info>}
+      </dt>
+      <dd>{children}</dd>
+    </div>
+  );
+}
 
 export function PositionScreen({ address }: { address: string }) {
   const policyAddress = useMemo(() => {
@@ -99,16 +160,18 @@ function Position({ address }: { address: Address }) {
   const { detail, market, venue: account } = data;
   if (!detail || !market || !account) {
     return (
-      <div className="flex flex-col gap-4" aria-busy="true">
-        <Skeleton className="h-8 w-48" />
-        <Skeleton className="h-24" />
-        <div className="grid gap-4 lg:grid-cols-[1fr_22rem]">
-          <Skeleton className="h-80" />
-          <Skeleton className="h-80" />
+      <div className={GRID} aria-busy="true">
+        <div className="bg-card p-3 lg:col-start-1">
+          <Skeleton className="h-10" />
+          {data.error && (
+            <p role="alert" className="mt-2 text-sm text-destructive">
+              Couldn't load this trade: {data.error}
+            </p>
+          )}
         </div>
-        {data.error && (
-          <p className="text-sm text-destructive">Couldn't load this trade: {data.error}</p>
-        )}
+        <Skeleton className="h-72 rounded-none lg:col-start-1 lg:h-auto" />
+        <Skeleton className="h-40 rounded-none lg:col-start-1 lg:h-auto" />
+        <Skeleton className="h-80 rounded-none lg:col-start-2 lg:row-span-3 lg:row-start-1 lg:h-auto" />
       </div>
     );
   }
@@ -155,46 +218,12 @@ function PositionBody({
   const [editorKey, setEditorKey] = useState(0);
   const [topUpOpen, setTopUpOpen] = useState(false);
   const [collecting, setCollecting] = useState(false);
+  const [tab, setTab] = useState<"steps" | "report">("report");
+  const [timeframe, setTimeframe] = useState<number>(60);
+  const candles = useCandles(market.symbol, timeframe);
   const ref = { address, policy, market };
   const open = policy.status === PolicyStatus.Active;
   const side = policy.side === 0 ? "Long" : "Short";
-
-  // Chart: price history with the curve's zones and the steps.
-  const bands: Band[] = live.curve
-    ? zones(live.curve).map((zone) => ({
-        low: zone.low === 0n ? 0 : ticksToUsd(zone.low, market),
-        high:
-          zone.high > BigInt(Number.MAX_SAFE_INTEGER) ? Infinity : ticksToUsd(zone.high, market),
-        tone: zone.kind.kind === "down" ? "protect" : zone.kind.kind === "up" ? "boost" : "start",
-        label: formatLeverage(zone.multiplier),
-        active: open && live.zone !== null && zoneKey(zone) === zoneKey(live.zone),
-      }))
-    : [];
-  const lines: PriceLine[] = [
-    { usd: ticksToUsd(policy.stopPrice, market), kind: "stop", label: "Stop" },
-    ...(policy.takeProfitPrice
-      ? [
-          {
-            usd: ticksToUsd(policy.takeProfitPrice, market),
-            kind: "takeProfit" as const,
-            label: "Take-profit",
-          },
-        ]
-      : []),
-    { usd: ticksToUsd(policy.entryPrice, market), kind: "entry", label: "Entry" },
-  ];
-  const markers: Marker[] = steps
-    .filter((s) => MARKER_TONE[s.action] && (s.blockTime ?? s.timestamp))
-    .map((s) => ({
-      t: Number(s.blockTime ?? s.timestamp) * 1000,
-      usd: ticksToUsd(s.price, market),
-      tone: MARKER_TONE[s.action]!,
-      label: `${StepAction[s.action]} at ${formatTicks(s.price, market)}`,
-    }));
-  // Before any live prices arrive, anchor the line at the latest step.
-  const points = history.length
-    ? history
-    : [{ t: markers.at(-1)?.t ?? 0, usd: markPriceUsd(market) }];
 
   const report = !open
     ? savingsReport(
@@ -248,38 +277,47 @@ function PositionBody({
           ? "Stop order not found"
           : "No stop order (position closed)";
 
-  return (
-    <div className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-center gap-3">
-        <Link
-          href="/positions"
-          aria-label="All positions"
-          className="inline-flex h-10 w-10 items-center justify-center rounded-md hover:bg-accent"
-        >
-          <ArrowLeft className="h-4 w-4" aria-hidden />
-        </Link>
-        <h1 className="text-2xl font-semibold tracking-tight">
-          {side} {market.symbol}
-        </h1>
-        <Badge tone={STATUS[policy.status].tone}>{STATUS[policy.status].label}</Badge>
-        <span className="font-mono text-sm tabular-nums text-muted-foreground">
-          {formatUsd(markPriceUsd(market))}
-        </span>
-      </div>
+  const overlay = live.params
+    ? curveOverlay(live.params, market, open ? market.markPriceTicks : null, { entry: true })
+    : { lines: [], bands: [] };
+  const chartMarkers: ChartMarker[] = steps
+    .filter((s) => MARKER_TONE[s.action] && (s.blockTime ?? s.timestamp))
+    .map((s) => ({
+      time: Number(s.blockTime ?? s.timestamp),
+      tone: MARKER_TONE[s.action]!,
+      text: describeStep(s, market).title,
+      above: MARKER_TONE[s.action] === "protect" || MARKER_TONE[s.action] === "floor",
+    }));
+  const worstCase = open && live.worstCaseUsd !== null ? `≈ ${formatUsd(live.worstCaseUsd)}` : "--";
 
+  return (
+    <div className={GRID}>
       {/* Above the fold on every screen: money, leverage, zone, worst case. */}
-      <Card>
-        <CardBody className="grid grid-cols-2 gap-4 pt-4 md:grid-cols-4 md:pt-5">
-          <Stat
-            label={
-              <>
-                Your money
-                <Info label="Your money">
-                  Collateral plus open profit or loss, on the exchange right now.
-                </Info>
-              </>
-            }
-            value={open ? formatUsd(live.equityUsd) : formatUsd(quoteToUsd(returned))}
+      <div className="flex min-w-0 flex-col gap-2 border-b border-border bg-card px-2 py-2 md:px-3 lg:col-start-1 lg:row-start-1 lg:flex-row lg:items-center lg:gap-6 lg:py-0">
+        <div className="flex min-h-10 shrink-0 items-center gap-2">
+          <Link
+            href="/positions"
+            aria-label="All positions"
+            className={cn(
+              "inline-flex h-9 w-9 items-center justify-center rounded-md hover:bg-accent",
+              focusRing,
+            )}
+          >
+            <ArrowLeft className="h-4 w-4" aria-hidden />
+          </Link>
+          <MarketIcon market={market} />
+          <h1 className="text-[15px] font-semibold">
+            {side} {market.symbol}
+          </h1>
+          <Badge tone={STATUS[policy.status].tone}>{STATUS[policy.status].label}</Badge>
+          <span className="ml-auto font-mono text-[15px] font-semibold tabular-nums lg:ml-2">
+            {formatPrice(markPriceUsd(market))}
+          </span>
+        </div>
+        <dl className="grid grid-cols-2 gap-x-4 gap-y-2 px-1 sm:grid-cols-4 lg:flex lg:gap-6 lg:px-0">
+          <BarStat
+            label="Your money"
+            info="Collateral plus open profit or loss, on the exchange right now."
             sub={
               open ? (
                 <span className={live.pnlUsd >= 0 ? "text-gain" : "text-loss"}>
@@ -289,184 +327,216 @@ function PositionBody({
                 "returned"
               )
             }
-          />
-          <Stat
-            label={
-              <>
-                Leverage now
-                <Info label="Leverage now">
-                  Position size divided by your money. The crank keeps it within{" "}
-                  {(policy.bandBps / 100).toFixed(0)}% of the curve's{" "}
-                  {formatLeverage(policy.effectiveMultiplier)}.
-                </Info>
-              </>
-            }
-            value={open ? formatLeverage(live.leverage) : "--"}
+          >
+            {open ? formatUsd(live.equityUsd) : formatUsd(quoteToUsd(returned))}
+          </BarStat>
+          <BarStat
+            label="Leverage now"
+            info={`Position size divided by your money. The crank keeps it within ${(policy.bandBps / 100).toFixed(0)}% of the curve's ${formatLeverage(policy.effectiveMultiplier)}.`}
             sub={open ? `target ${formatLeverage(live.targetLeverage)}` : undefined}
-          />
-          <Stat
+            testId="leverage-now"
+          >
+            {open ? formatLeverage(live.leverage) : "--"}
+          </BarStat>
+          <BarStat
             label="Zone"
-            value={
-              <span className="font-sans text-base">{open ? zoneLabel(live.zone) : "--"}</span>
-            }
-            sub={live.pullback && open ? "Pullback protection on" : undefined}
-          />
-          <Stat
-            label={
-              <>
-                If your stop hits now
-                <Info label="If your stop hits now">
-                  What you'd get back if price went straight to your stop from here, stepping down
-                  along the curve, after estimated fees.
-                  {market.venue === "stub"
-                    ? " The simulated market has no funding."
-                    : " Funding is settled into your money as it accrues."}
-                </Info>
-              </>
-            }
-            value={open && live.worstCaseUsd !== null ? `≈ ${formatUsd(live.worstCaseUsd)}` : "--"}
-            valueClassName="text-floor"
+            info="The part of your curve the price is in now. Its leverage is what the crank steers toward."
+            sub={live.pullback && open && policy.pullbackActive ? "Pullback cap on" : undefined}
+            testId="current-zone"
+            valueClassName={cn(
+              "font-sans",
+              live.zone?.kind.kind === "down" && "text-protect",
+              live.zone?.kind.kind === "up" && "text-boost",
+            )}
+          >
+            {open ? zoneLabel(live.zone) : "--"}
+          </BarStat>
+          <BarStat
+            label="If your stop hits now"
+            info={`What you'd get back if price went straight to your stop from here, stepping down along the curve, after estimated fees.${market.venue === "stub" ? " The simulated market has no funding." : " Funding is settled into your money as it accrues."}`}
             sub={`Stop ${formatTicks(policy.stopPrice, market)}`}
-          />
-        </CardBody>
-      </Card>
-
-      {closedBySomething && isOwner && (
-        <div
-          role="status"
-          className="flex flex-col gap-3 rounded-lg border border-floor/40 bg-floor-soft p-4 sm:flex-row sm:items-center"
-        >
-          <p className="flex-1 text-sm">
-            {steps.some((s) => s.action === StepAction.TakeProfitHit)
-              ? "Your take-profit"
-              : "Your stop"}{" "}
-            closed this position on the exchange. Withdraw your money to your wallet.
-          </p>
-          <Button onClick={close} loading={pending}>
-            Withdraw {formatUsd(live.equityUsd)}
-          </Button>
-        </div>
-      )}
-
-      <div className="grid gap-4 lg:grid-cols-[1fr_22rem]">
-        <Card className="min-w-0 p-4">
-          <PriceChart
-            points={points}
-            bands={bands}
-            lines={lines}
-            markers={markers}
-            height={280}
-            label={`${market.symbol} price with your leverage zones; current zone ${zoneLabel(live.zone)}`}
-          />
-          <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
-            <span className="flex items-center gap-1.5">
-              <span aria-hidden className="h-2.5 w-2.5 rounded-sm bg-protect" /> Protection
-            </span>
-            <span className="flex items-center gap-1.5">
-              <span aria-hidden className="h-2.5 w-2.5 rounded-sm bg-boost" /> Boost
-            </span>
-            <span className="flex items-center gap-1.5">
-              <span aria-hidden className="h-2.5 w-2.5 rounded-sm bg-floor" /> Stop and take-profit
-            </span>
-          </div>
-        </Card>
-
-        <div className="flex flex-col gap-4">
-          <Card>
-            <CardBody className="flex flex-col gap-3 pt-4">
-              <div className="flex flex-col gap-1 text-sm">
-                <span className="flex items-center gap-1 text-xs text-muted-foreground">
-                  Floor
-                  <Info label="Floor">
-                    Your stop rests on the exchange as an order for the whole position and is
-                    resized with every step, so it holds even if no one rebalances.
-                  </Info>
-                </span>
-                <span className="font-medium text-floor" data-testid="floor-order">
-                  {floorText}
-                </span>
-              </div>
-              {live.pullback && open && (
-                <div className="flex flex-col gap-1 text-sm">
-                  <span className="text-xs text-muted-foreground">Pullback protection</span>
-                  <span>{live.pullback}</span>
-                </div>
-              )}
-              <div className="flex flex-col gap-1 text-sm">
-                <span className="flex items-center gap-1 text-xs text-muted-foreground">
-                  Crank tips
-                  <Info label="Crank tips">
-                    Paid to whoever rebalances your position,{" "}
-                    {(Number(policy.tipLamports) / 1e9).toFixed(6)} SOL per resize. Top it up if it
-                    runs low.
-                  </Info>
-                </span>
-                <span className="font-mono tabular-nums">
-                  {tipVault === null ? "--" : `${(tipVault / 1e9).toFixed(4)} SOL`}
-                </span>
-              </div>
-              {isOwner && open && (
-                <div className="grid grid-cols-2 gap-2 pt-1">
-                  <Button variant="danger" onClick={() => setCloseOpen(true)} disabled={pending}>
-                    <X className="h-4 w-4" aria-hidden />
-                    Close
-                  </Button>
-                  <Button variant="outline" onClick={() => setEditorKey((k) => k + 1)}>
-                    <Pencil className="h-4 w-4" aria-hidden />
-                    Edit curve
-                  </Button>
-                  <Button variant="ghost" className="col-span-2" onClick={() => setTopUpOpen(true)}>
-                    <Coins className="h-4 w-4" aria-hidden />
-                    Top up tips
-                  </Button>
-                </div>
-              )}
-              {isOwner && policy.status === PolicyStatus.Closed && (
-                <div className="flex flex-col gap-2 pt-1">
-                  <Button variant="outline" onClick={collect} loading={collecting}>
-                    Check for money still on the exchange
-                  </Button>
-                  {tipVault !== null && tipVault > 0 && (
-                    <Button
-                      variant="ghost"
-                      onClick={() =>
-                        run(() => withdrawTipsInstructions(ref), {
-                          pending: "Reclaiming your tip balance",
-                          success: "Tip balance returned",
-                          failure: "Couldn't reclaim the tips",
-                        }).then(onChanged)
-                      }
-                    >
-                      Reclaim {(tipVault / 1e9).toFixed(4)} SOL of tips
-                    </Button>
-                  )}
-                </div>
-              )}
-              {!isOwner && wallet && (
-                <p className="text-xs text-muted-foreground">
-                  You're viewing someone else's trade.
-                </p>
-              )}
-            </CardBody>
-          </Card>
-        </div>
+            testId="worst-case"
+            valueClassName="text-floor"
+          >
+            {worstCase}
+          </BarStat>
+        </dl>
       </div>
 
-      {report && <SavingsReport report={report} market={market} />}
+      <section
+        aria-label={`${market.symbol} chart`}
+        className="h-[300px] min-h-0 min-w-0 bg-card lg:col-start-1 lg:row-start-2 lg:h-auto"
+      >
+        <CandleChart
+          candles={candles}
+          lines={overlay.lines}
+          bands={overlay.bands}
+          markers={chartMarkers}
+          precision={priceDecimals(market)}
+          timeframes={TIMEFRAMES}
+          timeframe={timeframe}
+          onTimeframe={setTimeframe}
+          label={`${market.symbol} price with your leverage zones; current zone ${zoneLabel(live.zone)}`}
+          className="h-full"
+          fitZones
+        />
+      </section>
 
-      <Card>
-        <CardHeader>
-          <CardTitle>Every step</CardTitle>
-          <p className="text-xs text-muted-foreground">
-            {detail.source === "indexer"
-              ? "From the indexer."
-              : "Read straight from the chain (the indexer is unavailable), so this can be slower."}
-          </p>
-        </CardHeader>
-        <CardBody>
-          <Timeline steps={steps} market={market} />
-        </CardBody>
-      </Card>
+      <aside
+        aria-label="Manage position"
+        className="scroll-thin flex min-w-0 flex-col gap-4 overflow-y-auto bg-card p-3 md:p-4 lg:col-start-2 lg:row-span-3 lg:row-start-1"
+      >
+        {closedBySomething && isOwner && (
+          <div
+            role="status"
+            className="flex flex-col gap-3 rounded-md border border-floor/40 bg-floor-soft p-3"
+          >
+            <p className="text-sm">
+              {steps.some((s) => s.action === StepAction.TakeProfitHit)
+                ? "Your take-profit"
+                : "Your stop"}{" "}
+              closed this position on the exchange. Withdraw your money to your wallet.
+            </p>
+            <Button onClick={close} loading={pending}>
+              Withdraw {formatUsd(live.equityUsd)}
+            </Button>
+          </div>
+        )}
+
+        {isOwner && open && (
+          <div className="flex flex-col gap-2">
+            <Button
+              size="lg"
+              variant="danger"
+              onClick={() => setCloseOpen(true)}
+              disabled={pending}
+            >
+              <X className="h-4 w-4" aria-hidden />
+              Close
+            </Button>
+            <div className="grid grid-cols-2 gap-2">
+              <Button variant="outline" onClick={() => setEditorKey((k) => k + 1)}>
+                <Pencil className="h-4 w-4" aria-hidden />
+                Edit curve
+              </Button>
+              <Button variant="outline" onClick={() => setTopUpOpen(true)}>
+                <Coins className="h-4 w-4" aria-hidden />
+                Top up tips
+              </Button>
+            </div>
+          </div>
+        )}
+
+        <dl className="flex flex-col gap-3 text-[13px]">
+          <PanelRow
+            label="Floor"
+            info="Your stop rests on the exchange as an order for the whole position and is resized with every step, so it holds even if no one rebalances."
+          >
+            <span className="font-medium text-floor" data-testid="floor-order">
+              {floorText}
+            </span>
+          </PanelRow>
+          {policy.takeProfitPrice > 0n && (
+            <PanelRow label="Take-profit">
+              <span className="font-mono tabular-nums">
+                {formatTicks(policy.takeProfitPrice, market)}
+              </span>
+            </PanelRow>
+          )}
+          {live.pullback && open && (
+            <PanelRow
+              label="Pullback protection"
+              info="Once your leverage has stepped up, a drop from the best price since entry caps leverage until price makes a new best."
+            >
+              <span data-testid="pullback-status">{live.pullback}</span>
+            </PanelRow>
+          )}
+          <PanelRow label="Position size">
+            <span className="font-mono tabular-nums">
+              {open
+                ? `${formatAssetAmount(lotsToUnits(live.baseLots < 0n ? -live.baseLots : live.baseLots, market), market.symbol, markPriceUsd(market))} · ${formatUsd(live.notionalUsd)}`
+                : "--"}
+            </span>
+          </PanelRow>
+          <PanelRow label="Entry">
+            <span className="font-mono tabular-nums">{formatTicks(policy.entryPrice, market)}</span>
+          </PanelRow>
+          <PanelRow
+            label="Crank tips"
+            info={`Paid to whoever rebalances your position, ${(Number(policy.tipLamports) / 1e9).toFixed(6)} SOL per resize. Top it up if it runs low; what's left comes back when you close.`}
+          >
+            <span className="font-mono tabular-nums">
+              {tipVault === null ? "--" : `${(tipVault / 1e9).toFixed(4)} SOL`}
+            </span>
+          </PanelRow>
+        </dl>
+
+        {isOwner && policy.status === PolicyStatus.Closed && (
+          <div className="flex flex-col gap-2">
+            <Button variant="outline" onClick={collect} loading={collecting}>
+              Check for money still on the exchange
+            </Button>
+            {tipVault !== null && tipVault > 0 && (
+              <Button
+                variant="ghost"
+                onClick={() =>
+                  run(() => withdrawTipsInstructions(ref), {
+                    pending: "Reclaiming your tip balance",
+                    success: "Tip balance returned",
+                    failure: "Couldn't reclaim the tips",
+                  }).then(onChanged)
+                }
+              >
+                Reclaim {(tipVault / 1e9).toFixed(4)} SOL of tips
+              </Button>
+            )}
+          </div>
+        )}
+        {!isOwner && wallet && (
+          <p className="text-xs text-muted-foreground">You're viewing someone else's trade.</p>
+        )}
+      </aside>
+
+      <section
+        aria-label="Steps and report"
+        className="flex min-h-[280px] min-w-0 flex-col bg-card lg:col-start-1 lg:row-start-3 lg:min-h-0"
+      >
+        <Tabs
+          label="Position details"
+          value={report && tab === "report" ? "report" : "steps"}
+          onChange={setTab}
+          items={[
+            {
+              value: "steps",
+              label: (
+                <>
+                  Steps
+                  <span className="rounded bg-muted px-1 font-mono text-[10px] tabular-nums">
+                    {steps.length}
+                  </span>
+                </>
+              ),
+            },
+            ...(report ? [{ value: "report" as const, label: "Savings report" }] : []),
+          ]}
+          end={
+            detail.source === "chain" ? (
+              <span className="text-[11px] text-muted-foreground">
+                Indexer offline · reading chain
+              </span>
+            ) : null
+          }
+        />
+        <div role="tabpanel" className="scroll-thin min-h-0 flex-1 overflow-auto">
+          {report && tab === "report" ? (
+            <SavingsReport report={report} market={market} bare />
+          ) : (
+            <div className="px-3 py-2 md:px-4">
+              <Timeline steps={steps} market={market} />
+            </div>
+          )}
+        </div>
+      </section>
 
       <Dialog open={closeOpen} onOpenChange={setCloseOpen}>
         <DialogContent

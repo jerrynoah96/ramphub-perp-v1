@@ -124,6 +124,7 @@ export function CandleChart({
   onTimeframe,
   className,
   label,
+  fitZones = false,
 }: {
   candles: Candle[];
   lines?: ChartLine[];
@@ -135,6 +136,8 @@ export function CandleChart({
   onTimeframe?: (seconds: number) => void;
   className?: string;
   label: string;
+  /** Start with the price scale stretched over every line and zone. */
+  fitZones?: boolean;
 }) {
   const { theme } = useTheme();
   const container = useRef<HTMLDivElement>(null);
@@ -148,7 +151,7 @@ export function CandleChart({
   const [dragging, setDragging] = useState<string | null>(null);
   const [hoverLine, setHoverLine] = useState(false);
   // Stretch the price scale to keep the stop, take-profit and zones in view.
-  const [fitLines, setFitLines] = useState(false);
+  const [fitLines, setFitLines] = useState(fitZones);
   const [log, setLog] = useState(false);
   // The candle under the crosshair (null: the latest one).
   const [hover, setHover] = useState<Candle | null>(null);
