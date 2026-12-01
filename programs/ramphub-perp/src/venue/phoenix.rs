@@ -40,6 +40,9 @@ use pinocchio::instruction::{AccountMeta, Instruction, Seed, Signer};
 use pinocchio::program_error::ProgramError;
 use pinocchio::pubkey::{Pubkey, find_program_address};
 
+use super::phoenix_conditional::{
+    POSITION_CONDITIONAL_ACCOUNTS, POSITION_CONDITIONAL_MAX_LEN, encode_position_conditional,
+};
 use super::phoenix_flight::{
     FLIGHT_GLOBAL_STATE, FLIGHT_PROGRAM_ID, FLIGHT_TRADER_ONBOARDING_AUTHORITY,
     MARKET_ORDER_MAX_LEN, ONBOARD_TRADER_ACCOUNTS, PROXY_ACCOUNTS, PROXY_PREFIX_LEN,
@@ -1145,6 +1148,9 @@ impl<'a> Venue<'a> {
         self.place_conditional(payer, authority, authority_signer, greater, less)
     }
 
+    /// Place the 100% position conditional order. Encoded in place rather
+    /// than through the Rise CPI wrapper, which drops the system program
+    /// (see `phoenix_conditional`).
     #[inline(never)]
     fn place_conditional(
         &self,
@@ -1154,36 +1160,52 @@ impl<'a> Venue<'a> {
         greater: Option<TriggerOrderParams>,
         less: Option<TriggerOrderParams>,
     ) -> ProgramResult {
-        let place = px::PlacePositionConditionalOrder {
-            phoenix_program: self.phoenix_program,
-            log_authority: self.log_authority,
-            global_config: self.global_config,
-            payer,
-            trader_account: self.child_trader,
-            perp_asset_map: self.perp_asset_map,
-            global_trader_index: self.global_trader_index,
-            active_trader_buffer: self.active_trader_buffer,
-            orderbook: self.orderbook,
-            spline_collection: self.spline_collection,
-            trader_wallet: authority,
-            trader_conditional_orders: self.conditional_orders,
-            system_program: self.system_program,
+        let mut data = [0u8; POSITION_CONDITIONAL_MAX_LEN];
+        let len = encode_position_conditional(self.asset_id, greater, less, 100, &mut data);
+
+        let mut infos: [&AccountInfo; MAX_CPI_ACCOUNTS] = [self.phoenix_program; MAX_CPI_ACCOUNTS];
+        let mut metas: [AccountMeta; MAX_CPI_ACCOUNTS] =
+            core::array::from_fn(|_| AccountMeta::readonly(self.phoenix_program.key()));
+        // `(account, writable, signer)` in the order of the Rise builder.
+        let head: [(&AccountInfo, bool, bool); 6] = [
+            (self.phoenix_program, false, false),
+            (self.log_authority, false, false),
+            (self.global_config, false, false),
+            (payer, true, true),
+            (self.child_trader, true, false),
+            (self.perp_asset_map, true, false),
+        ];
+        let tail: [(&AccountInfo, bool, bool); POSITION_CONDITIONAL_ACCOUNTS - 6] = [
+            (self.orderbook, true, false),
+            (self.spline_collection, true, false),
+            (authority, false, true),
+            (self.conditional_orders, true, false),
+            (self.system_program, false, false),
+        ];
+        let mut count = 0;
+        for (account, writable, signer) in head
+            .into_iter()
+            .chain(
+                self.global_trader_index
+                    .iter()
+                    .chain(self.active_trader_buffer)
+                    .map(|account| (account, true, false)),
+            )
+            .chain(tail)
+        {
+            if count == MAX_CPI_ACCOUNTS {
+                return Err(invalid());
+            }
+            infos[count] = account;
+            metas[count] = AccountMeta::new(account.key(), writable, signer);
+            count += 1;
+        }
+        let instruction = Instruction {
+            program_id: self.phoenix_program.key(),
+            accounts: &metas[..count],
+            data: &data[..len],
         };
-        let mut scratch = CpiScratch::<
-            MAX_CPI_ACCOUNTS,
-            { px::PlacePositionConditionalOrder::MAX_DATA_LEN },
-        >::new(self.phoenix_program);
-        place.invoke_signed(
-            px::PlacePositionConditionalOrderArgs {
-                asset_id: self.asset_id,
-                greater_trigger_order: greater,
-                less_trigger_order: less,
-                size_base_lots: None,
-                size_percent: Some(100),
-            },
-            authority_signer,
-            &mut scratch,
-        )
+        slice_invoke_signed(&instruction, &infos[..count], authority_signer)
     }
 
     /// Cancel every active conditional order of this market. A no-op when

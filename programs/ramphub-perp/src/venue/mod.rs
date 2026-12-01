@@ -17,6 +17,8 @@ use pinocchio::pubkey::Pubkey;
 #[cfg(not(feature = "stub-venue"))]
 pub mod phoenix;
 #[cfg(not(feature = "stub-venue"))]
+pub mod phoenix_conditional;
+#[cfg(not(feature = "stub-venue"))]
 pub mod phoenix_flight;
 #[cfg(not(feature = "stub-venue"))]
 pub mod phoenix_layout;
