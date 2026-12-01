@@ -1,6 +1,6 @@
 /** Step events, recorded by the program as self-CPI inner instructions. */
 
-import type { Address } from "@solana/kit";
+import { getBase58Encoder, type Address } from "@solana/kit";
 
 import { decodeStepEvent, type StepEvent } from "./accounts.js";
 import { bytesEqual } from "./codec.js";
@@ -40,4 +40,54 @@ export function stepEventsFromInnerInstructions(
     if (event) events.push(event);
   }
   return events;
+}
+
+/** An inner instruction as JSON-RPC returns it (`json` or `jsonParsed` encoding). */
+export interface RpcInnerInstruction {
+  /** `getTransaction` with `json` encoding: index into the full account list. */
+  programIdIndex?: number;
+  /** `simulateTransaction` and `jsonParsed`: the program id itself. */
+  programId?: string;
+  /** Base58 instruction data. */
+  data?: string;
+}
+
+/** The parts of a `getTransaction` or `simulateTransaction` result that carry events. */
+export interface RpcTransactionEvents {
+  /** Static account keys of the message, in order. */
+  accountKeys: readonly string[];
+  /** Addresses loaded from lookup tables (writable first, then readonly). */
+  loadedAddresses?: { writable: readonly string[]; readonly: readonly string[] } | null;
+  innerInstructions?: readonly { instructions: readonly RpcInnerInstruction[] }[] | null;
+}
+
+const base58Encoder = getBase58Encoder();
+
+/**
+ * Step events of a transaction fetched over JSON-RPC. Program ids given as
+ * indexes are resolved against the static keys followed by the loaded
+ * writable and readonly addresses, the order the runtime uses.
+ */
+export function stepEventsFromRpcTransaction(
+  tx: RpcTransactionEvents,
+  programId: Address = PROGRAM_ID,
+): StepEvent[] {
+  const keys = [
+    ...tx.accountKeys,
+    ...(tx.loadedAddresses?.writable ?? []),
+    ...(tx.loadedAddresses?.readonly ?? []),
+  ];
+  const inner: RawInnerInstruction[] = [];
+  for (const group of tx.innerInstructions ?? []) {
+    for (const ix of group.instructions) {
+      const program =
+        ix.programId ?? (ix.programIdIndex === undefined ? undefined : keys[ix.programIdIndex]);
+      if (program === undefined || ix.data === undefined) continue;
+      inner.push({
+        programId: program as Address,
+        data: new Uint8Array(base58Encoder.encode(ix.data)),
+      });
+    }
+  }
+  return stepEventsFromInnerInstructions(inner, programId);
 }

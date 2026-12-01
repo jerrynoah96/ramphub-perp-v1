@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-import { address, type Address } from "@solana/kit";
+import { address, getBase58Decoder, type Address } from "@solana/kit";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -30,6 +30,7 @@ import {
   encodeUpdateConfig,
   encodeUpdateCurve,
   hexToBytes,
+  stepEventsFromRpcTransaction,
   type CurveSettings,
   type VenueParams,
 } from "../src/index.js";
@@ -163,6 +164,44 @@ describe("account layouts", () => {
     ix.set(bytes, 16);
     expect(plain(decodeStepEventInstruction(ix))).toEqual(vectors.layouts.stepEvent.sample);
     expect(decodeStepEventInstruction(ix.subarray(1))).toBeNull();
+  });
+
+  it("finds step events in JSON-RPC transactions", () => {
+    const bytes = hexToBytes(vectors.layouts.stepEvent.sampleHex);
+    const ix = new Uint8Array(16 + bytes.length);
+    ix.set(INSTRUCTION_DISCRIMINATORS.emitEvent);
+    ix.set(STEP_EVENT_DISCRIMINATOR, 8);
+    ix.set(bytes, 16);
+    const data = getBase58Decoder().decode(ix);
+    const other = address("11111111111111111111111111111111");
+    const payer = address("Vote111111111111111111111111111111111111111");
+    // getTransaction: indexes run over static keys, then loaded writable, then readonly.
+    const fetched = stepEventsFromRpcTransaction({
+      accountKeys: [payer, other],
+      loadedAddresses: { writable: [other], readonly: [PROGRAM_ID] },
+      innerInstructions: [
+        {
+          instructions: [
+            { programIdIndex: 1, data },
+            { programIdIndex: 3, data },
+          ],
+        },
+      ],
+    });
+    expect(fetched.map(plain)).toEqual([vectors.layouts.stepEvent.sample]);
+    // simulateTransaction reports the program id itself.
+    const simulated = stepEventsFromRpcTransaction({
+      accountKeys: [],
+      innerInstructions: [
+        {
+          instructions: [
+            { programId: PROGRAM_ID, data },
+            { programId: other, data },
+          ],
+        },
+      ],
+    });
+    expect(simulated.map(plain)).toEqual([vectors.layouts.stepEvent.sample]);
   });
 
   it("rejects wrong discriminators and sizes", () => {
