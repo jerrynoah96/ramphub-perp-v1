@@ -5,7 +5,7 @@ import { ChevronDown, Search } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { candleStats, type Candle } from "@/lib/candles";
-import { formatPercent, formatPrice } from "@/lib/format";
+import { formatPercent, formatUsd, formatPrice } from "@/lib/format";
 import { markPriceUsd, priceDecimals, type Market } from "@/lib/market";
 
 import { MarketIcon } from "../trade/market-picker";
@@ -181,14 +181,13 @@ export function TickerBar({
   onMarket?: (symbol: string) => void;
   candles: Candle[];
 }) {
+  // Hourly candles: the last 24 of them, or as many as there are.
   const stats = candleStats(candles);
-  const window = stats
-    ? stats.sinceSeconds >= 86_400
-      ? "24h"
-      : stats.sinceSeconds >= 3600
-        ? `${Math.round(stats.sinceSeconds / 3600)}h`
-        : `${Math.max(1, Math.round(stats.sinceSeconds / 60))}m`
-    : "";
+  const window =
+    stats && stats.sinceSeconds < 82_800
+      ? `${Math.max(1, Math.round(stats.sinceSeconds / 3600))}h`
+      : "24h";
+  const tone = stats && stats.changePct >= 0 ? "text-long" : "text-short";
   return (
     <div className="scroll-thin flex h-14 items-center gap-6 overflow-x-auto border-b border-border bg-card px-2 md:px-3">
       {onMarket ? (
@@ -200,17 +199,23 @@ export function TickerBar({
         </span>
       )}
       <LivePrice market={market} />
-      <Stat label={`Change ${window}`}>
+      <Stat label={`${window} change`}>
         {stats ? (
-          <span className={stats.changePct >= 0 ? "text-long" : "text-short"}>
-            {formatPercent(stats.changePct, { sign: "always" })}
+          <span className={tone}>
+            {formatUsd(stats.changeUsd, { sign: "always" })} (
+            {formatPercent(stats.changePct, { sign: "always" })})
           </span>
         ) : (
           "--"
         )}
       </Stat>
-      <Stat label={`High ${window}`}>{stats ? formatPrice(stats.high) : "--"}</Stat>
-      <Stat label={`Low ${window}`}>{stats ? formatPrice(stats.low) : "--"}</Stat>
+      <Stat label={`${window} high`}>{stats ? formatPrice(stats.high) : "--"}</Stat>
+      <Stat label={`${window} low`}>{stats ? formatPrice(stats.low) : "--"}</Stat>
+      {stats?.volume != null && (
+        <Stat label={`${window} volume`} info="Traded on Phoenix's market (display only).">
+          {formatUsd(stats.volume, { context: "compact" })}
+        </Stat>
+      )}
       <Stat
         label="Max leverage"
         info="Phoenix's cap on this market. Your curve can never go above it."

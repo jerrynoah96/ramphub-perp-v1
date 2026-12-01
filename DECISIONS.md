@@ -408,3 +408,26 @@ against the program's own limits before building anything. The deployer's
 powers are limited by the program (D-015, D-019): the fee (at most 10 bps),
 staleness, Flight routing and pausing new policies; none of it touches user
 funds.
+
+## D-026 Trading terminal chart and its data
+
+The trade screen is a single-page terminal (ticker, candlestick chart, order
+ticket, positions panel) in the style traders already know from perp DEXs.
+
+- **Library:** TradingView Lightweight Charts (Apache-2.0, npm). The leverage
+  curve is drawn on it: stop, take-profit and checkpoints as price lines
+  (stop and take-profit draggable), zones as shaded bands. Rejected for now:
+  TradingView Advanced Charts, which gives the full TradingView UI (drawing
+  tools, indicators) but needs an approved licence and may not be committed
+  to a public repository (B-006); the TradingView embed widget, which only
+  shows TradingView's own symbols and cannot draw the curve.
+- **Data:** Phoenix's public candles (`/v1/candles/{symbol}`, 1m to 1d, with
+  USD volume) for history, display only; the program never reads them. On
+  the local network the simulated markets start at Phoenix's live price, so
+  the chart shows Phoenix's candles up to the bucket where the cluster's own
+  prices begin (control API `/history`) and the local candles after it. The
+  cluster can random-walk its prices (`--noise`, 3 bps in `dev-local.sh`) so
+  the live candles move. Prices seen in the browser fill any gaps.
+- **Scale:** the price scale follows the candles; "Fit zones" stretches it to
+  show the stop, take-profit and every zone, which flattens the candles, so
+  it is off by default.

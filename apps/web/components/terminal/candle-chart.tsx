@@ -3,6 +3,8 @@
 import {
   CandlestickSeries,
   ColorType,
+  HistogramSeries,
+  PriceScaleMode,
   CrosshairMode,
   LineStyle,
   createChart,
@@ -19,6 +21,8 @@ import {
 import { useEffect, useRef, useState } from "react";
 
 import type { Candle } from "@/lib/candles";
+
+import { formatPercent } from "@/lib/format";
 
 import { useTheme } from "../providers";
 import { cn, focusRing } from "../ui/cn";
@@ -77,6 +81,38 @@ function palette() {
   };
 }
 
+function withAlpha(rgba: string, alpha: number): string {
+  return rgba.replace(/,\s*[\d.]+\)$/, `,${alpha})`);
+}
+
+function ToolButton({
+  pressed,
+  onClick,
+  title,
+  children,
+}: {
+  pressed?: boolean;
+  onClick: () => void;
+  title: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      aria-pressed={pressed}
+      onClick={onClick}
+      title={title}
+      className={cn(
+        "h-6 rounded px-2 text-[11px] transition-colors duration-150",
+        focusRing,
+        pressed ? "bg-accent text-foreground" : "text-muted-foreground hover:text-foreground",
+      )}
+    >
+      {children}
+    </button>
+  );
+}
+
 export function CandleChart({
   candles,
   lines = [],
@@ -104,14 +140,18 @@ export function CandleChart({
   const container = useRef<HTMLDivElement>(null);
   const chart = useRef<IChartApi | null>(null);
   const series = useRef<ISeriesApi<"Candlestick"> | null>(null);
+  const volume = useRef<ISeriesApi<"Histogram"> | null>(null);
   const markerApi = useRef<ISeriesMarkersPluginApi<Time> | null>(null);
   const priceLines = useRef(new Map<string, IPriceLine>());
   const linesRef = useRef(lines);
   const bandsRef = useRef<HTMLDivElement>(null);
   const [dragging, setDragging] = useState<string | null>(null);
   const [hoverLine, setHoverLine] = useState(false);
-  // Keep the stop, take-profit and checkpoints in view (on by default).
-  const [fitLines, setFitLines] = useState(true);
+  // Stretch the price scale to keep the stop, take-profit and zones in view.
+  const [fitLines, setFitLines] = useState(false);
+  const [log, setLog] = useState(false);
+  // The candle under the crosshair (null: the latest one).
+  const [hover, setHover] = useState<Candle | null>(null);
   const fitted = useRef(false);
 
   useEffect(() => {
@@ -136,11 +176,19 @@ export function CandleChart({
       timeScale: {
         borderColor: colors.border,
         timeVisible: true,
-        secondsVisible: true,
-        rightOffset: 6,
+        secondsVisible: false,
+        rightOffset: 8,
+        barSpacing: 8,
       },
       crosshair: { mode: CrosshairMode.Normal },
     });
+    const volumeSeries = instance.addSeries(HistogramSeries, {
+      priceScaleId: "volume",
+      priceFormat: { type: "volume" },
+      lastValueVisible: false,
+      priceLineVisible: false,
+    });
+    instance.priceScale("volume").applyOptions({ scaleMargins: { top: 0.82, bottom: 0 } });
     const candleSeries = instance.addSeries(CandlestickSeries, {
       upColor: colors.up,
       downColor: colors.down,
@@ -151,12 +199,19 @@ export function CandleChart({
     });
     chart.current = instance;
     series.current = candleSeries;
+    volume.current = volumeSeries;
+    instance.subscribeCrosshairMove((param) => {
+      const bar = param.seriesData.get(candleSeries) as
+        { time: number; open: number; high: number; low: number; close: number } | undefined;
+      setHover(bar && "open" in bar ? { ...bar, time: Number(bar.time) } : null);
+    });
     markerApi.current = createSeriesMarkers(candleSeries, []);
     const lineMap = priceLines.current;
     return () => {
       instance.remove();
       chart.current = null;
       series.current = null;
+      volume.current = null;
       markerApi.current = null;
       lineMap.clear();
       fitted.current = false;
@@ -200,7 +255,18 @@ export function CandleChart({
       },
     });
     chart.current?.priceScale("right").applyOptions({ autoScale: true });
-  }, [fitLines, lines]);
+  }, [fitLines]);
+
+  useEffect(() => {
+    chart.current?.priceScale("right").applyOptions({
+      mode: log ? PriceScaleMode.Logarithmic : PriceScaleMode.Normal,
+    });
+  }, [log]);
+
+  // A new candle size starts zoomed on the latest candles again.
+  useEffect(() => {
+    fitted.current = false;
+  }, [timeframe]);
 
   useEffect(() => {
     series.current?.applyOptions({
@@ -210,9 +276,29 @@ export function CandleChart({
 
   useEffect(() => {
     if (!series.current) return;
-    series.current.setData(candles.map((c) => ({ ...c, time: c.time as UTCTimestamp })));
+    series.current.setData(
+      candles.map((c) => ({
+        time: c.time as UTCTimestamp,
+        open: c.open,
+        high: c.high,
+        low: c.low,
+        close: c.close,
+      })),
+    );
+    const colors = palette();
+    const upVolume = withAlpha(colors.up, 0.35);
+    const downVolume = withAlpha(colors.down, 0.35);
+    volume.current?.setData(
+      candles
+        .filter((c) => c.volume !== undefined)
+        .map((c) => ({
+          time: c.time as UTCTimestamp,
+          value: c.volume!,
+          color: c.close >= c.open ? upVolume : downVolume,
+        })),
+    );
     if (!fitted.current && candles.length > 1) {
-      chart.current?.timeScale().fitContent();
+      showLatest();
       fitted.current = true;
     }
   }, [candles]);
@@ -317,6 +403,18 @@ export function CandleChart({
     return () => cancelAnimationFrame(frame);
   }, [bands]);
 
+  // Candles about 8 px apart, the latest at the right edge.
+  function showLatest() {
+    const count = series.current?.data().length ?? 0;
+    if (count === 0) return;
+    const bars = Math.max(30, Math.floor((container.current?.clientWidth ?? 960) / 8));
+    chart.current?.timeScale().setVisibleLogicalRange({ from: count - bars, to: count + 6 });
+    chart.current?.priceScale("right").applyOptions({ autoScale: true });
+  }
+
+  const shown = hover ?? candles.at(-1) ?? null;
+  const shownVolume = shown ? candles.find((c) => c.time === shown.time)?.volume : undefined;
+
   // Dragging the stop or take-profit straight on the chart.
   const nearLine = (y: number): ChartLine | null => {
     const s = series.current;
@@ -356,26 +454,26 @@ export function CandleChart({
               {tf.label}
             </button>
           ))}
-          <span className="ml-auto hidden text-[11px] text-muted-foreground md:inline">
-            {lines.some((l) => l.onDrag) ? "Drag the stop or take-profit line to move it" : ""}
-          </span>
+          <span className="ml-auto" />
           {lines.length > 0 && (
-            <button
-              type="button"
-              aria-pressed={fitLines}
+            <ToolButton
+              pressed={fitLines}
               onClick={() => setFitLines((f) => !f)}
-              title="Fit the price scale to your stop, take-profit and leverage zones"
-              className={cn(
-                "ml-auto h-6 rounded px-2 text-[11px] transition-colors duration-150 md:ml-2",
-                focusRing,
-                fitLines
-                  ? "bg-accent text-foreground"
-                  : "text-muted-foreground hover:text-foreground",
-              )}
+              title="Stretch the price scale to show your stop, take-profit and every leverage zone"
             >
-              Show zones
-            </button>
+              Fit zones
+            </ToolButton>
           )}
+          <ToolButton
+            pressed={log}
+            onClick={() => setLog((l) => !l)}
+            title="Logarithmic price scale"
+          >
+            log
+          </ToolButton>
+          <ToolButton onClick={showLatest} title="Back to the latest candles, price scale on auto">
+            auto
+          </ToolButton>
         </div>
       )}
       <div
@@ -408,6 +506,37 @@ export function CandleChart({
           chart.current?.applyOptions({ handleScroll: true, handleScale: true });
         }}
       >
+        {shown && (
+          <div
+            aria-hidden
+            className="pointer-events-none absolute left-2 top-1.5 z-[2] flex flex-wrap gap-x-2 font-mono text-[11px] tabular-nums"
+          >
+            {(["open", "high", "low", "close"] as const).map((k) => (
+              <span key={k} className="text-muted-foreground">
+                {k[0]!.toUpperCase()}
+                <span className={shown.close >= shown.open ? "text-long" : "text-short"}>
+                  {shown[k].toFixed(precision)}
+                </span>
+              </span>
+            ))}
+            <span className={shown.close >= shown.open ? "text-long" : "text-short"}>
+              {(shown.close - shown.open >= 0 ? "+" : "") +
+                (shown.close - shown.open).toFixed(precision)}{" "}
+              ({formatPercent(((shown.close - shown.open) / shown.open) * 100, { sign: "always" })})
+            </span>
+            {shownVolume !== undefined && (
+              <span className="text-muted-foreground">
+                Vol{" "}
+                <span className="text-foreground">
+                  {Intl.NumberFormat("en-US", {
+                    notation: "compact",
+                    maximumFractionDigits: 2,
+                  }).format(shownVolume)}
+                </span>
+              </span>
+            )}
+          </div>
+        )}
         <div
           ref={bandsRef}
           aria-hidden
@@ -427,11 +556,11 @@ export function CandleChart({
             >
               <span
                 className={cn(
-                  "absolute left-2 top-1 font-mono text-[10px]",
+                  "absolute bottom-0.5 left-2 font-mono text-[10px]",
                   band.active ? "font-semibold text-foreground" : "text-muted-foreground",
                 )}
               >
-                {band.label}
+                {band.tone === "start" ? null : band.label}
               </span>
             </div>
           ))}

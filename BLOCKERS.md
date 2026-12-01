@@ -89,3 +89,15 @@ recoverable). Generate your own before deploying and point the code at it:
 solana-keygen new -o keys/ramphub_perp-keypair.json
 scripts/set-program-id.sh keys/ramphub_perp-keypair.json
 ```
+
+## B-006 TradingView Advanced Charts licence (optional)
+
+**Status:** open (optional; the app works without it, D-026)
+
+For the full TradingView chart (drawing tools, indicators, saved layouts),
+apply for the free Advanced Charts licence at
+https://www.tradingview.com/advanced-charts/ with the GitHub account that
+should get access to the private `tradingview/charting_library` repository.
+The library may not be committed to this public repository; once access is
+granted, give the build a read token for that repository (for example
+`TV_CHARTING_LIBRARY_TOKEN`) and the web app will switch its chart to it.

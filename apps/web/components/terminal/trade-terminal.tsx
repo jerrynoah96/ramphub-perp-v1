@@ -24,7 +24,7 @@ import { TickerBar } from "./ticker-bar";
 import { useCandles } from "./use-candles";
 
 const GRID =
-  "grid gap-px bg-border lg:h-[calc(100dvh-3rem)] lg:grid-cols-[minmax(0,1fr)_340px] lg:grid-rows-[auto_minmax(0,1fr)_272px]";
+  "grid gap-px bg-border lg:h-[calc(100dvh-3rem)] lg:grid-cols-[minmax(0,1fr)_340px] lg:grid-rows-[auto_minmax(0,1fr)_224px]";
 
 export function TradeTerminal() {
   const router = useRouter();
@@ -43,13 +43,14 @@ export function TradeTerminal() {
     style: "balanced",
     custom: null,
   });
-  const [timeframe, setTimeframe] = useState<number>(15);
+  const [timeframe, setTimeframe] = useState<number>(3_600);
   const [editorOpen, setEditorOpen] = useState(0);
   const [reviewOpen, setReviewOpen] = useState(false);
   const [probe, setProbe] = useState<bigint | null>(null);
 
   const market = venue?.markets.find((m) => m.symbol === inputs.symbol) ?? venue?.markets[0];
   const candles = useCandles(market?.symbol, timeframe);
+  const hourly = useCandles(market?.symbol, 3_600);
   const set = (patch: Partial<TicketInputs>) => setInputs((current) => ({ ...current, ...patch }));
 
   // The React compiler memoises these.
@@ -142,7 +143,7 @@ export function TradeTerminal() {
         <TickerBar
           markets={venue.markets}
           market={market}
-          candles={candles}
+          candles={hourly}
           onMarket={(symbol) =>
             set({
               symbol,
