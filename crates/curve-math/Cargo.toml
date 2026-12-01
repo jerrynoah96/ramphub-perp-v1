@@ -1,0 +1,28 @@
+[package]
+name = "ramphub-curve-math"
+version = "0.1.0"
+description = "Pure leverage-curve math for Ramphub Perp: effective multiplier, rebalancing band and per-zone curve safety"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+repository.workspace = true
+
+[lib]
+name = "curve_math"
+
+[features]
+default = ["std"]
+std = ["alloc"]
+# Enables the price-path simulator (needs Vec).
+alloc = []
+
+[dependencies]
+
+[dev-dependencies]
+proptest = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+
+[[example]]
+name = "vectors"
+required-features = ["std"]
