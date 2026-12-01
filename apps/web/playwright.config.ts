@@ -1,5 +1,8 @@
 import { defineConfig, devices } from "@playwright/test";
 
+/** An existing Chromium build, when the pinned Playwright browsers can't be downloaded. */
+const executablePath = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE;
+
 /**
  * Browser tests against the local stack (scripts/dev-local.sh: validator,
  * control API, crank, indexer and the app on :3000).
@@ -15,6 +18,7 @@ export default defineConfig({
     baseURL: process.env.BASE_URL ?? "http://localhost:3000",
     trace: "retain-on-failure",
     screenshot: "only-on-failure",
+    ...(executablePath ? { launchOptions: { executablePath } } : {}),
   },
   projects: [
     {
