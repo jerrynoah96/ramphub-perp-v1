@@ -15,7 +15,6 @@ import { WalletButton } from "./wallet-button";
 const NAV = [
   { href: "/trade", label: "Trade" },
   { href: "/positions", label: "Positions" },
-  { href: "/replay", label: "Replay" },
 ];
 
 export function Header() {
@@ -37,7 +36,7 @@ export function Header() {
                 href={item.href}
                 aria-current={active ? "page" : undefined}
                 className={cn(
-                  "rounded-md px-2 py-1.5 text-[13px] transition-colors duration-150 sm:px-2.5",
+                  "rounded-md px-1.5 py-1.5 text-[13px] transition-colors duration-150 sm:px-2.5",
                   focusRing,
                   active
                     ? "font-medium text-foreground"
@@ -49,7 +48,7 @@ export function Header() {
             );
           })}
         </nav>
-        <div className="ml-auto flex items-center gap-2">
+        <div className="ml-auto flex items-center gap-1 sm:gap-2">
           {config.cluster !== "mainnet" && (
             <span
               className="hidden items-center gap-1.5 rounded border border-floor/30 bg-floor-soft px-2 py-0.5 text-[11px] font-medium text-floor md:inline-flex"
@@ -72,7 +71,7 @@ export function Header() {
               <Moon className="h-4 w-4" aria-hidden />
             )}
           </Button>
-          <WalletButton className="h-8 px-3 text-[13px]" />
+          <WalletButton className="h-8 px-2 text-[13px] sm:px-3" />
         </div>
       </div>
     </header>

@@ -88,7 +88,7 @@ export function WalletButton({ className }: { className?: string }) {
       <Menu.Root>
         <Menu.Trigger asChild>
           <Button variant="outline" className={cn("font-mono tabular-nums", className)}>
-            <span aria-hidden className="h-2 w-2 rounded-full bg-gain" />
+            <span aria-hidden className="hidden h-2 w-2 rounded-full bg-gain sm:inline" />
             {truncateAddress(selected.address)}
           </Button>
         </Menu.Trigger>
