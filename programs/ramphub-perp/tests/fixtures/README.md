@@ -6,3 +6,9 @@ Phoenix mainnet `PerpAssetMap` account at slot 428272682, taken from
 [ellipsis-labs/rise-public](https://github.com/ellipsis-labs/rise-public) (MIT,
 Copyright (c) 2026 Ellipsis Labs). The unused tail of the 1,622,064-byte
 account is all zeros; tests pad it back before decoding.
+
+`mainnet-global-config.bin` is the Phoenix mainnet global configuration
+account (`2zskx2iyCvb6Stg7RBZkt1f6MrF4dpYtMG3yMvKwqtUZ`) at slot 452732337,
+and `mainnet-exchange-keys.json` is the Phoenix API's
+`GET /v1/view/exchange/keys` response fetched at the same time. The SDK tests
+check that the API keys agree with the on-chain configuration.

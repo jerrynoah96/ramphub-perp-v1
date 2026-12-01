@@ -10,13 +10,17 @@ import {
   GLOBAL_CONFIG_DISCRIMINATOR,
   PERP_ASSET_MAP_DISCRIMINATOR,
   PARENT_SUBACCOUNT_INDEX,
+  PHOENIX_GLOBAL_CONFIG,
   associatedTokenAddress,
   bytesToHex,
   conditionalOrdersAddress,
+  decodeGlobalKeys,
   decodePerpMarkets,
+  exchangeKeysFromView,
   phoenixTraderAddress,
   ticksToUsd,
   usdToTicks,
+  verifyExchangeKeys,
 } from "../src/index.js";
 
 const prefix = new Uint8Array(
@@ -108,5 +112,31 @@ describe("Phoenix trader positions", () => {
     expect(traderBaseLots(data, 7)).toBe(-1234n);
     expect(traderBaseLots(data, 99)).toBe(0n);
     expect(bytesToHex(data.subarray(0, 8))).toBe(sha8("account:trader"));
+  });
+});
+
+describe("exchange keys", () => {
+  const fixture = (name: string) =>
+    fileURLToPath(
+      new URL(`../../../programs/ramphub-perp/tests/fixtures/${name}`, import.meta.url),
+    );
+  const globalConfig = new Uint8Array(readFileSync(fixture("mainnet-global-config.bin")));
+  const view = JSON.parse(readFileSync(fixture("mainnet-exchange-keys.json"), "utf8"));
+
+  it("reads the mainnet global configuration", () => {
+    const keys = decodeGlobalKeys(globalConfig);
+    expect(keys.perpAssetMap).toBe("2nHGAaEw3D5dd4hVueaUNoygkQFmoeKqRQWnSPqSMFUC");
+    expect(keys.canonicalMint).toBe("PhUsd11YkbjSaWjFncfAAmatntsjx3MgDR9B6g1ks3A");
+  });
+
+  it("accepts API keys that match the chain", () => {
+    const keys = exchangeKeysFromView(view);
+    expect(keys.globalConfig).toBe(PHOENIX_GLOBAL_CONFIG);
+    expect(() => verifyExchangeKeys(keys, globalConfig)).not.toThrow();
+  });
+
+  it("rejects keys that disagree with the chain", () => {
+    const keys = exchangeKeysFromView({ ...view, globalVault: view.withdrawQueue });
+    expect(() => verifyExchangeKeys(keys, globalConfig)).toThrow(/globalVault/);
   });
 });

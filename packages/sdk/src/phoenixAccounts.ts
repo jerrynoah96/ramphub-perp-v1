@@ -4,9 +4,10 @@
  * `phoenix-rise-accounts` 0.6.12 layouts and tested on a mainnet snapshot).
  */
 
-import type { Address } from "@solana/kit";
+import { address, type Address } from "@solana/kit";
 
 import { ByteReader, bytesEqual, hexToBytes } from "./codec.js";
+import type { PhoenixExchangeKeys } from "./phoenix.js";
 
 /** `sha256("account:global_configuration")[..8]`. */
 export const GLOBAL_CONFIG_DISCRIMINATOR = hexToBytes("2592d4d22f886f14");
@@ -209,4 +210,57 @@ export function decodeTraderPositions(data: Uint8Array): TraderPosition[] {
 /** Signed position of `assetId` in base lots (0 when flat). */
 export function traderBaseLots(data: Uint8Array, assetId: number): bigint {
   return decodeTraderPositions(data).find((p) => p.assetId === assetId)?.baseLots ?? 0n;
+}
+
+/** `GET /v1/view/exchange/keys` of the Phoenix API (Rise `ExchangeKeysView`). */
+export interface ExchangeKeysView {
+  globalConfig: string;
+  currentAuthorities: { riskAuthority: string; marketAuthority: string };
+  canonicalMint: string;
+  globalVault: string;
+  perpAssetMap: string;
+  globalTraderIndex: string[];
+  activeTraderBuffer: string[];
+  withdrawQueue: string;
+}
+
+/** Exchange keys from the Phoenix API's view (or a saved copy of it). */
+export function exchangeKeysFromView(view: ExchangeKeysView): PhoenixExchangeKeys {
+  return {
+    globalConfig: address(view.globalConfig),
+    perpAssetMap: address(view.perpAssetMap),
+    globalTraderIndex: view.globalTraderIndex.map((a) => address(a)),
+    activeTraderBuffer: view.activeTraderBuffer.map((a) => address(a)),
+    canonicalMint: address(view.canonicalMint),
+    globalVault: address(view.globalVault),
+    withdrawQueue: address(view.withdrawQueue),
+    riskAuthority: address(view.currentAuthorities.riskAuthority),
+    marketAuthority: address(view.currentAuthorities.marketAuthority),
+  };
+}
+
+/**
+ * Check exchange keys from an off-chain source against the on-chain global
+ * configuration. The program validates them again; this only turns a bad
+ * config into a clear startup error instead of failed transactions.
+ */
+export function verifyExchangeKeys(keys: PhoenixExchangeKeys, globalConfigData: Uint8Array): void {
+  const chain = decodeGlobalKeys(globalConfigData);
+  const checks: [string, Address | undefined, Address][] = [
+    ["perpAssetMap", keys.perpAssetMap, chain.perpAssetMap],
+    ["canonicalMint", keys.canonicalMint, chain.canonicalMint],
+    ["globalVault", keys.globalVault, chain.globalVault],
+    ["withdrawQueue", keys.withdrawQueue, chain.withdrawQueue],
+    ["globalTraderIndex[0]", keys.globalTraderIndex[0], chain.globalTraderIndexHeader],
+    ["activeTraderBuffer[0]", keys.activeTraderBuffer[0], chain.activeTraderBufferHeader],
+  ];
+  if (keys.riskAuthority) checks.push(["riskAuthority", keys.riskAuthority, chain.riskAuthority]);
+  if (keys.marketAuthority) {
+    checks.push(["marketAuthority", keys.marketAuthority, chain.marketAuthority]);
+  }
+  for (const [name, configured, onChain] of checks) {
+    if (configured !== onChain) {
+      throw new Error(`exchange key ${name} is ${configured}, the chain says ${onChain}`);
+    }
+  }
 }
