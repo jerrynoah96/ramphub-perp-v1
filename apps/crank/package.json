@@ -1,0 +1,27 @@
+{
+  "name": "@ramphub-perp/crank",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Permissionless crank: rebalances Ramphub Perp policies when their curve calls for it and collects the tips",
+  "type": "module",
+  "bin": {
+    "ramphub-crank": "./src/main.ts"
+  },
+  "scripts": {
+    "start": "tsx src/main.ts",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "@ramphub-perp/curve-math": "workspace:*",
+    "@ramphub-perp/sdk": "workspace:*",
+    "@solana/kit": "^8.4.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "litesvm": "^1.5.0",
+    "tsx": "^4.20.0",
+    "typescript": "~6.0.3",
+    "vitest": "^5.0.3"
+  }
+}
