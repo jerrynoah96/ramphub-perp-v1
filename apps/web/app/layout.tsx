@@ -19,12 +19,12 @@ export const viewport: Viewport = {
   initialScale: 1,
   themeColor: [
     { media: "(prefers-color-scheme: light)", color: "#f9fafc" },
-    { media: "(prefers-color-scheme: dark)", color: "#14161b" },
+    { media: "(prefers-color-scheme: dark)", color: "#0e1014" },
   ],
 };
 
-/** Applies the saved or system theme before paint, so nothing flashes. */
-const THEME_SCRIPT = `try{var t=localStorage.getItem("bp-theme");var d=t?t==="dark":matchMedia("(prefers-color-scheme: dark)").matches;document.documentElement.classList.toggle("dark",d)}catch(e){}`;
+/** Applies the saved theme before paint (dark unless the trader chose light). */
+const THEME_SCRIPT = `try{var t=localStorage.getItem("bp-theme");document.documentElement.classList.toggle("dark",t?t==="dark":true)}catch(e){document.documentElement.classList.add("dark")}`;
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
@@ -45,7 +45,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
             Skip to content
           </a>
           <Header />
-          <main id="main" className="mx-auto w-full max-w-6xl px-4 pb-24 pt-6 md:px-6 md:pt-8">
+          <main id="main" className="w-full">
             {children}
           </main>
           <DevPanel />

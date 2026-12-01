@@ -1,9 +1,9 @@
 import type { Metadata } from "next";
 
-import { TradeScreen } from "@/components/trade/trade-screen";
+import { TradeTerminal } from "@/components/terminal/trade-terminal";
 
-export const metadata: Metadata = { title: "New protected trade" };
+export const metadata: Metadata = { title: "Trade" };
 
 export default function TradePage() {
-  return <TradeScreen />;
+  return <TradeTerminal />;
 }

@@ -128,9 +128,9 @@ export function WalletButton({ className }: { className?: string }) {
   return (
     <Menu.Root>
       <Menu.Trigger asChild>
-        <Button className={className}>
+        <Button className={cn("whitespace-nowrap", className)} aria-label="Connect wallet">
           <Wallet className="h-4 w-4" aria-hidden />
-          Connect wallet
+          Connect<span className="hidden sm:inline"> wallet</span>
         </Button>
       </Menu.Trigger>
       <Menu.Portal>

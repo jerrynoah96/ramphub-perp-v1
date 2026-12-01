@@ -7,7 +7,7 @@ export const metadata: Metadata = { title: "Your positions" };
 
 export default function PositionsPage() {
   return (
-    <div className="flex flex-col gap-6">
+    <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 px-4 pb-24 pt-6 md:px-6 md:pt-8">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <h1 className="text-3xl font-semibold tracking-tight">Your positions</h1>
         <Link

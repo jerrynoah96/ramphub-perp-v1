@@ -15,15 +15,13 @@ test("open a protected trade with a preset in a few clicks", async ({ page }) =>
 
   await click(page.getByRole("textbox", { name: "Amount" }));
   await page.keyboard.type("100");
-  await click(page.getByRole("button", { name: "Continue" }));
   await expect(page.getByRole("textbox", { name: "Stop-loss" })).not.toHaveValue("");
-  await click(page.getByRole("button", { name: "Continue" }));
   await expect(page.getByRole("radio", { name: /Balanced/ })).toHaveAttribute(
     "aria-checked",
     "true",
   );
   await expect(page.getByTestId("worst-case")).toContainText("$");
-  await click(page.getByRole("button", { name: /^Review/ }));
+  await click(page.getByRole("button", { name: "Long SOL" }));
   await expect(page.getByText(/You're going long SOL with \$100\.00 at 5x\./)).toBeVisible();
   await click(page.getByRole("button", { name: "Open protected trade" }));
 

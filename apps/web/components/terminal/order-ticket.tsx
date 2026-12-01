@@ -1,0 +1,532 @@
+"use client";
+
+import type { CurveParams } from "@ramphub-perp/curve-math";
+import { RotateCcw, ShieldAlert, SlidersHorizontal } from "lucide-react";
+import { useId } from "react";
+
+import { explainError } from "@/lib/explain";
+import { formatLeverage, formatPercent, formatUsd, priceInputValue } from "@/lib/format";
+import { marketRisk, markPriceUsd, priceDecimals, type Market } from "@/lib/market";
+import { PRESET_LABELS, PRESET_SHAPES, PRESET_STYLES, type PresetStyle } from "@/lib/presets";
+import { parseUsd, type DraftIssue, type TradeView } from "@/lib/trade";
+
+import { CurveChart } from "../charts/curve-chart";
+import { WalletButton } from "../wallet-button";
+import { Button } from "../ui/button";
+import { cn, focusRing } from "../ui/cn";
+import { Info } from "../ui/info";
+import { Slider } from "../ui/slider";
+
+export interface TicketInputs {
+  symbol: string;
+  side: "long" | "short";
+  amount: string;
+  leverage: number;
+  /** `null` while the stop follows the suggestion. */
+  stop: string | null;
+  takeProfit: string;
+  style: PresetStyle | "custom";
+  custom: CurveParams | null;
+}
+
+function TicketField({
+  label,
+  info,
+  value,
+  onChange,
+  suffix,
+  hint,
+  error,
+  action,
+  placeholder,
+}: {
+  label: string;
+  info?: string;
+  value: string;
+  onChange: (value: string) => void;
+  suffix?: React.ReactNode;
+  hint?: React.ReactNode;
+  error?: string;
+  action?: React.ReactNode;
+  placeholder?: string;
+}) {
+  const id = useId();
+  return (
+    <div className="flex flex-col gap-1">
+      <div className="flex items-center justify-between gap-2">
+        <span className="flex items-center gap-1">
+          <label htmlFor={id} className="text-[12px] text-muted-foreground">
+            {label}
+          </label>
+          {info && <Info label={label}>{info}</Info>}
+        </span>
+        {action}
+      </div>
+      <div
+        className={cn(
+          "flex h-10 items-center gap-2 rounded-md border bg-background px-2.5 focus-within:border-ring",
+          error ? "border-destructive" : "border-input",
+        )}
+      >
+        <input
+          id={id}
+          inputMode="decimal"
+          autoComplete="off"
+          value={value}
+          placeholder={placeholder}
+          aria-invalid={error ? true : undefined}
+          aria-describedby={error ? `${id}-e` : hint ? `${id}-h` : undefined}
+          onChange={(e) => onChange(e.target.value)}
+          className="h-full min-w-0 flex-1 bg-transparent text-right font-mono text-[14px] tabular-nums outline-none placeholder:text-muted-foreground/60"
+        />
+        {suffix && <span className="shrink-0 text-[12px] text-muted-foreground">{suffix}</span>}
+      </div>
+      {error ? (
+        <p id={`${id}-e`} className="text-[11px] text-destructive">
+          {error}
+        </p>
+      ) : hint ? (
+        <p id={`${id}-h`} className="text-[11px] text-muted-foreground">
+          {hint}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+function Row({
+  label,
+  value,
+  info,
+  tone,
+}: {
+  label: string;
+  value: React.ReactNode;
+  info?: string;
+  tone?: string;
+}) {
+  return (
+    <div className="flex items-center justify-between gap-2 py-0.5 text-[12px]">
+      <span className="flex items-center gap-1 text-muted-foreground">
+        {label}
+        {info && <Info label={label}>{info}</Info>}
+      </span>
+      <span className={cn("font-mono tabular-nums", tone)}>{value}</span>
+    </div>
+  );
+}
+
+const linkButton = cn(
+  "rounded px-1 text-[11px] font-medium text-protect hover:underline",
+  focusRing,
+);
+
+export function OrderTicket({
+  market,
+  inputs,
+  set,
+  view,
+  stopText,
+  usdcBalance,
+  connected,
+  busy,
+  onCustomize,
+  onReview,
+}: {
+  market: Market;
+  inputs: TicketInputs;
+  set: (patch: Partial<TicketInputs>) => void;
+  view: TradeView;
+  stopText: string;
+  usdcBalance: number | null;
+  connected: boolean;
+  busy: boolean;
+  onCustomize: () => void;
+  onReview: () => void;
+}) {
+  const long = inputs.side === "long";
+  const issue = (field: DraftIssue["field"]) => view.issues.find((i) => i.field === field);
+  const amountIssue = issue("amount");
+  const stopIssue = issue("stop");
+  const tpIssue = issue("takeProfit");
+  const leverageIssue = issue("leverage");
+  const curveIssue = issue("curve");
+  const amountUsd = parseUsd(inputs.amount) ?? 0;
+  const priceUsd = markPriceUsd(market);
+  const decimals = priceDecimals(market);
+  const short = usdcBalance !== null && amountUsd > usdcBalance;
+  const distance = (text: string) => {
+    const usd = parseUsd(text);
+    if (!usd) return null;
+    return ((usd - priceUsd) / priceUsd) * 100;
+  };
+  const stopDistance = distance(stopText);
+  const tpDistance = distance(inputs.takeProfit);
+  const ready = connected && view.issues.length === 0 && !short && view.params !== null;
+  const blocker = !connected
+    ? null
+    : amountIssue?.field === "amount"
+      ? amountIssue.message
+      : short
+        ? "More than your USDC balance"
+        : (stopIssue?.field === "stop" && stopIssue.message) ||
+          (tpIssue?.field === "takeProfit" && tpIssue.message) ||
+          (leverageIssue?.field === "leverage" && leverageIssue.message) ||
+          (curveIssue?.field === "curve" &&
+            view.params &&
+            explainError(curveIssue.error, view.params, market).title) ||
+          null;
+  const marks = [1, 5, 10, 15, 20, 25, 30, 40].filter((m) => m <= market.maxLeverage);
+  if (marks.at(-1) !== market.maxLeverage) marks.push(market.maxLeverage);
+
+  return (
+    <div className="flex flex-col gap-3 p-3">
+      <div
+        role="radiogroup"
+        aria-label="Direction"
+        className="grid grid-cols-2 gap-1 rounded-md bg-background p-1"
+      >
+        {(["long", "short"] as const).map((side) => (
+          <button
+            key={side}
+            type="button"
+            role="radio"
+            aria-checked={inputs.side === side}
+            onClick={() =>
+              set({
+                side,
+                stop: null,
+                takeProfit: "",
+                custom: null,
+                style: inputs.style === "custom" ? "balanced" : inputs.style,
+              })
+            }
+            className={cn(
+              "h-9 rounded text-[13px] font-semibold transition-colors duration-150",
+              focusRing,
+              inputs.side === side
+                ? side === "long"
+                  ? "bg-long text-background"
+                  : "bg-short text-background"
+                : "text-muted-foreground hover:text-foreground",
+            )}
+          >
+            {side === "long" ? "Long" : "Short"}
+          </button>
+        ))}
+      </div>
+
+      <Row
+        label="Available"
+        value={
+          usdcBalance === null
+            ? "--"
+            : `${usdcBalance.toLocaleString("en-US", { maximumFractionDigits: 2 })} USDC`
+        }
+      />
+
+      <TicketField
+        label="Amount"
+        info="USDC you put in. It stays in the trade as collateral until you close."
+        value={inputs.amount}
+        onChange={(amount) => set({ amount })}
+        suffix="USDC"
+        placeholder="0.00"
+        error={
+          inputs.amount && amountIssue?.field === "amount"
+            ? amountIssue.message
+            : short
+              ? "More than your balance"
+              : undefined
+        }
+      />
+      {usdcBalance ? (
+        <div className="grid grid-cols-4 gap-1" aria-label="Share of balance">
+          {[25, 50, 75, 100].map((pct) => (
+            <button
+              key={pct}
+              type="button"
+              onClick={() =>
+                set({ amount: String(Math.floor(((usdcBalance * pct) / 100) * 100) / 100) })
+              }
+              className={cn(
+                "h-7 rounded border border-border font-mono text-[11px] text-muted-foreground hover:bg-accent hover:text-foreground",
+                focusRing,
+              )}
+            >
+              {pct === 100 ? "Max" : `${pct}%`}
+            </button>
+          ))}
+        </div>
+      ) : null}
+
+      <div className="flex flex-col gap-1">
+        <div className="flex items-center justify-between">
+          <span className="flex items-center gap-1 text-[12px] text-muted-foreground">
+            Leverage
+            <Info label="Leverage">
+              Starting leverage. Your curve moves it down as price goes against you and up as it
+              goes your way.
+            </Info>
+          </span>
+          <span className="rounded border border-border px-2 py-0.5 font-mono text-[13px] font-semibold tabular-nums">
+            {formatLeverage(inputs.leverage)}
+          </span>
+        </div>
+        <Slider
+          label="Starting leverage"
+          value={inputs.leverage}
+          min={100}
+          max={market.maxLeverage * 100}
+          step={50}
+          valueText={formatLeverage(inputs.leverage)}
+          onChange={(leverage) => set({ leverage })}
+          className="h-8"
+        />
+        <div className="relative h-4 font-mono text-[10px] text-muted-foreground" aria-hidden>
+          {marks.map((m) => (
+            <button
+              key={m}
+              type="button"
+              tabIndex={-1}
+              onClick={() => set({ leverage: m * 100 })}
+              className={cn(
+                "absolute hover:text-foreground",
+                m === 1 ? "" : m === marks.at(-1) ? "-translate-x-full" : "-translate-x-1/2",
+              )}
+              style={{ left: `${((m - 1) / (market.maxLeverage - 1)) * 100}%` }}
+            >
+              {m}x
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="grid grid-cols-2 gap-2">
+        <TicketField
+          label="Stop-loss"
+          info="Rests on the exchange and closes everything at this price, even if no one ever rebalances."
+          value={stopText}
+          onChange={(stop) => set({ stop })}
+          hint={
+            stopDistance !== null ? (
+              <span className="text-floor">{formatPercent(stopDistance, { sign: "always" })}</span>
+            ) : undefined
+          }
+          error={stopIssue?.field === "stop" ? stopIssue.message : undefined}
+          action={
+            inputs.stop !== null ? (
+              <button
+                type="button"
+                className={linkButton}
+                onClick={() => set({ stop: null })}
+                aria-label="Use the suggested stop"
+              >
+                <RotateCcw className="h-3 w-3" aria-hidden />
+              </button>
+            ) : undefined
+          }
+        />
+        <TicketField
+          label="Take-profit"
+          info="Optional. Closes everything in profit at this price."
+          value={inputs.takeProfit}
+          onChange={(takeProfit) => set({ takeProfit })}
+          placeholder="None"
+          hint={
+            tpDistance !== null ? (
+              <span className="text-floor">{formatPercent(tpDistance, { sign: "always" })}</span>
+            ) : undefined
+          }
+          error={tpIssue?.field === "takeProfit" ? tpIssue.message : undefined}
+          action={
+            tpIssue?.field === "takeProfit" && tpIssue.fix ? (
+              <button
+                type="button"
+                className={linkButton}
+                onClick={() =>
+                  set({
+                    takeProfit:
+                      tpIssue.fix!.usd === null ? "" : priceInputValue(tpIssue.fix!.usd, decimals),
+                  })
+                }
+              >
+                {tpIssue.fix.usd === null ? "Remove" : "Fix"}
+              </button>
+            ) : undefined
+          }
+        />
+      </div>
+
+      <div className="flex flex-col gap-1.5">
+        <div className="flex items-center justify-between">
+          <span className="flex items-center gap-1 text-[12px] text-muted-foreground">
+            Protection
+            <Info label="Protection">
+              How hard your leverage steps down on the way to your stop, and up as you're proven
+              right.
+            </Info>
+          </span>
+          <button
+            type="button"
+            onClick={onCustomize}
+            className={cn(linkButton, "inline-flex items-center gap-1")}
+          >
+            <SlidersHorizontal className="h-3 w-3" aria-hidden />
+            {inputs.style === "custom" ? "Edit curve" : "Customize"}
+          </button>
+        </div>
+        <div
+          role="radiogroup"
+          aria-label="Protection style"
+          className="grid grid-cols-3 gap-1 rounded-md bg-background p-1"
+        >
+          {PRESET_STYLES.map((style) => (
+            <button
+              key={style}
+              type="button"
+              role="radio"
+              aria-checked={inputs.style === style}
+              title={PRESET_SHAPES[style].summary}
+              onClick={() => set({ style, custom: null })}
+              className={cn(
+                "h-8 rounded text-[12px] font-medium transition-colors duration-150",
+                focusRing,
+                inputs.style === style
+                  ? "bg-accent text-foreground shadow-[inset_0_0_0_1px_var(--border)]"
+                  : "text-muted-foreground hover:text-foreground",
+              )}
+            >
+              {PRESET_LABELS[style]}
+            </button>
+          ))}
+        </div>
+        {view.params && (
+          <button
+            type="button"
+            onClick={onCustomize}
+            aria-label="Open the curve editor"
+            className={cn(
+              "rounded-md border border-border bg-background px-1 pt-1 hover:border-ring",
+              focusRing,
+            )}
+          >
+            <CurveChart
+              compact
+              params={view.params}
+              market={market}
+              risk={marketRisk(market)}
+              markPrice={market.markPriceTicks}
+              height={64}
+              label="Your leverage curve"
+            />
+          </button>
+        )}
+        <p className="text-[11px] leading-4 text-muted-foreground">
+          {inputs.style === "custom" ? "Your own curve." : PRESET_SHAPES[inputs.style].summary}
+        </p>
+      </div>
+
+      {(leverageIssue?.field === "leverage" || curveIssue?.field === "curve") && (
+        <div
+          role="alert"
+          className="flex flex-col gap-2 rounded-md border border-destructive/40 bg-destructive/10 p-2.5 text-[12px]"
+        >
+          <p className="flex items-start gap-1.5">
+            <ShieldAlert className="mt-0.5 h-3.5 w-3.5 shrink-0 text-destructive" aria-hidden />
+            {leverageIssue?.field === "leverage"
+              ? leverageIssue.message
+              : curveIssue?.field === "curve" && view.params
+                ? explainError(curveIssue.error, view.params, market).detail
+                : null}
+          </p>
+          {leverageIssue?.field === "leverage" && leverageIssue.fix && (
+            <Button
+              size="sm"
+              variant="secondary"
+              className="h-7 self-start text-[12px]"
+              onClick={() => set({ leverage: leverageIssue.fix!.leverage })}
+            >
+              {leverageIssue.fix.label}
+            </Button>
+          )}
+          {curveIssue?.field === "curve" &&
+            view.params &&
+            explainError(curveIssue.error, view.params, market).fix && (
+              <Button
+                size="sm"
+                variant="secondary"
+                className="h-7 self-start text-[12px]"
+                onClick={() =>
+                  set({
+                    style: "custom",
+                    custom: explainError(curveIssue.error, view.params!, market).fix!.apply(
+                      view.params!,
+                    ),
+                  })
+                }
+              >
+                {explainError(curveIssue.error, view.params, market).fix!.label}
+              </Button>
+            )}
+        </div>
+      )}
+
+      <div className="flex flex-col border-t border-border pt-2">
+        <Row label="Position size" value={amountUsd ? formatUsd(view.positionUsd) : "--"} />
+        <Row
+          label="Entry"
+          value={`≈ ${formatUsd(priceUsd)}`}
+          info="Fills near the current price, or not at all if price moves more than 1% first."
+        />
+        <div data-testid="worst-case">
+          <Row
+            label="If your stop hits"
+            value={view.worstCaseUsd !== null ? `≈ ${formatUsd(view.worstCaseUsd)}` : "--"}
+            tone="text-floor font-semibold"
+            info="What you'd get back if price went straight to your stop, stepping down along your curve, after estimated fees."
+          />
+        </div>
+        <Row
+          label="Normal perp at stop"
+          value={
+            view.normalAtStopUsd === null
+              ? "--"
+              : view.normalAtStopUsd <= 0
+                ? "Liquidated"
+                : `≈ ${formatUsd(view.normalAtStopUsd)}`
+          }
+          tone="text-muted-foreground"
+          info="The same trade with fixed leverage and no curve."
+        />
+        <Row
+          label="Fee"
+          value={amountUsd ? formatUsd(view.openFeeUsd) : "--"}
+          info="Taker fee on opening."
+        />
+      </div>
+
+      {connected ? (
+        <Button
+          size="lg"
+          disabled={!ready || busy}
+          loading={busy}
+          onClick={onReview}
+          className={cn(
+            "h-11 w-full text-[14px] font-semibold",
+            long
+              ? "bg-long text-background hover:bg-long/90"
+              : "bg-short text-background hover:bg-short/90",
+          )}
+        >
+          {inputs.amount ? `${long ? "Long" : "Short"} ${market.symbol}` : "Enter a size"}
+        </Button>
+      ) : (
+        <WalletButton className="h-11 w-full text-[14px]" />
+      )}
+      {blocker && inputs.amount && (
+        <p className="-mt-1 text-center text-[11px] text-destructive">{blocker}</p>
+      )}
+    </div>
+  );
+}

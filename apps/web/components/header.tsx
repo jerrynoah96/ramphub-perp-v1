@@ -22,11 +22,11 @@ export function Header() {
   const pathname = usePathname();
   const { theme, toggle } = useTheme();
   return (
-    <header className="sticky top-0 z-30 border-b border-border bg-background/90 backdrop-blur">
-      <div className="mx-auto flex h-14 max-w-6xl items-center gap-2 px-4 md:gap-4 md:px-6">
+    <header className="sticky top-0 z-30 border-b border-border bg-background">
+      <div className="flex h-12 items-center gap-2 px-3 md:gap-5 md:px-4">
         <Link href="/" className={cn("flex items-center gap-2 rounded-md", focusRing)}>
-          <Logo className="h-7 w-7" />
-          <span className="hidden font-semibold tracking-tight sm:inline">Ramphub Perp</span>
+          <Logo className="h-6 w-6" />
+          <span className="hidden text-sm font-semibold tracking-tight sm:inline">Ramphub</span>
         </Link>
         <nav aria-label="Main" className="flex items-center gap-1">
           {NAV.map((item) => {
@@ -37,7 +37,7 @@ export function Header() {
                 href={item.href}
                 aria-current={active ? "page" : undefined}
                 className={cn(
-                  "rounded-md px-2.5 py-2 text-sm transition-colors duration-150 sm:px-3",
+                  "rounded-md px-2 py-1.5 text-[13px] transition-colors duration-150 sm:px-2.5",
                   focusRing,
                   active
                     ? "font-medium text-foreground"
@@ -52,15 +52,17 @@ export function Header() {
         <div className="ml-auto flex items-center gap-2">
           {config.cluster !== "mainnet" && (
             <span
-              className="hidden rounded-full bg-floor-soft px-2 py-0.5 text-xs font-medium text-floor md:inline"
+              className="hidden items-center gap-1.5 rounded border border-floor/30 bg-floor-soft px-2 py-0.5 text-[11px] font-medium text-floor md:inline-flex"
               title="Prices and money on this network are not real"
             >
-              Local network
+              <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-floor" />
+              Localnet
             </span>
           )}
           <Button
             variant="ghost"
             size="icon"
+            className="h-8 w-8"
             onClick={toggle}
             aria-label={theme === "dark" ? "Use light theme" : "Use dark theme"}
           >
@@ -70,7 +72,7 @@ export function Header() {
               <Moon className="h-4 w-4" aria-hidden />
             )}
           </Button>
-          <WalletButton className="max-sm:h-9 max-sm:px-3" />
+          <WalletButton className="h-8 px-3 text-[13px]" />
         </div>
       </div>
     </header>
