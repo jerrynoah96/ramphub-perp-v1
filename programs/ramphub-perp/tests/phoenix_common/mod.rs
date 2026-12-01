@@ -28,6 +28,13 @@ use phoenix_rise::ix::constants::{
     get_permission_address,
 };
 use phoenix_rise::ix::create_ata::create_associated_token_account_idempotent_ix;
+use phoenix_rise::ix::flight::{
+    FLIGHT_PROGRAM_ID, get_flight_builder_state_address, get_flight_global_state_address,
+};
+use phoenix_rise::ix::hawkeye::{
+    HawkeyeTraderViewAccounts, ViewMarginReturn, create_hawkeye_view_margin_ix,
+    decode_hawkeye_return,
+};
 use phoenix_rise::ix::types::Direction;
 use phoenix_rise_litesvm_test::{
     FixtureMarket, SdkLocalnetContext, SdkLocalnetProgram, decode_fixture_instruction,
@@ -36,6 +43,7 @@ use phoenix_rise_litesvm_test::{
 };
 use ramphub_perp::discriminator::{event, instruction};
 use ramphub_perp::events::StepEvent;
+use ramphub_perp::params::UpdateConfigParams;
 use ramphub_perp::params::{
     CheckpointParam, ClosePolicyParams, CreatePolicyParams, CurveSettings, InitializeConfigParams,
     RebalanceParams,
@@ -44,7 +52,7 @@ use ramphub_perp::state::policy::Policy;
 use ramphub_perp::venue::VenueParams;
 use ramphub_perp::venue::phoenix::{
     ASSOCIATED_TOKEN_PROGRAM_ID, CHILD_SUBACCOUNT_INDEX, CONDITIONAL_ORDERS_SEED,
-    PARENT_SUBACCOUNT_INDEX, TRADER_SEED,
+    ONBOARD_DELEGATED, ONBOARD_NONE, PARENT_SUBACCOUNT_INDEX, TRADER_SEED,
 };
 use solana_instruction::{AccountMeta, Instruction};
 use solana_pubkey::Pubkey;
@@ -100,6 +108,10 @@ pub fn conditional_orders_address(trader: &Pubkey) -> Pubkey {
     .0
 }
 
+pub fn onboarder_address() -> Pubkey {
+    pda(&[b"onboarder"])
+}
+
 pub fn ix_data<P: BorshSerialize>(tag: [u8; 8], params: &P) -> Vec<u8> {
     let mut data = tag.to_vec();
     data.extend(borsh::to_vec(params).expect("serialize params"));
@@ -137,6 +149,9 @@ pub struct PhoenixHarness {
     pub market: FixtureMarket,
     pub symbol: &'static str,
     pub quote_decimals: u8,
+    /// Flight builder `(authority, trader account)` once Flight is enabled;
+    /// tails then carry the Flight accounts by default.
+    pub builder: Option<(Pubkey, Pubkey)>,
 }
 
 impl PhoenixHarness {
@@ -167,6 +182,7 @@ impl PhoenixHarness {
             market,
             symbol,
             quote_decimals,
+            builder: None,
         };
         harness.prime_market();
         harness.initialize_config();
@@ -274,6 +290,8 @@ impl PhoenixHarness {
         VenueParams {
             global_trader_index_count: gti.len() as u8,
             active_trader_buffer_count: atb.len() as u8,
+            flight: self.builder.is_some(),
+            onboarding: ONBOARD_NONE,
         }
     }
 
@@ -283,6 +301,83 @@ impl PhoenixHarness {
 
     pub fn orderbook(&self) -> Pubkey {
         self.address(&self.market.orderbook)
+    }
+
+    // ------------------------------------------------------------------
+    // Flight and onboarding permissions
+    // ------------------------------------------------------------------
+
+    /// Register fixture actor `builder` as a Flight builder (registered fee
+    /// `registered_fee_bps`) and enable Flight in the program config with
+    /// `fee_bps`.
+    pub fn enable_flight(&mut self, builder: &str, registered_fee_bps: u64, fee_bps: u16) {
+        let actor = self
+            .ctx
+            .setup_flight_builder(builder, 100, registered_fee_bps);
+        let authority = parse_pubkey(&actor.pubkey).unwrap();
+        let trader = parse_pubkey(&actor.trader_account).unwrap();
+        let ix = Instruction {
+            program_id: PROGRAM_ID,
+            accounts: vec![
+                AccountMeta::new_readonly(self.ctx.signer_pubkey(ADMIN_SEED), true),
+                AccountMeta::new(config_address(), false),
+            ],
+            data: ix_data(
+                instruction::UPDATE_CONFIG,
+                &UpdateConfigParams {
+                    max_price_age_slots: 25,
+                    flight_fee_bps: fee_bps,
+                    flight_enabled: true,
+                    flight_builder_authority: authority.to_bytes(),
+                    flight_builder_trader_account: trader.to_bytes(),
+                    new_policies_paused: false,
+                },
+            ),
+        };
+        expect_ok(self.send(vec![ix], ADMIN_SEED));
+        self.builder = Some((authority, trader));
+    }
+
+    /// Grant the program's onboarder PDA Phoenix's trader-onboarding
+    /// permission (fixture `payer` is the risk authority), as Phoenix would
+    /// for delegated onboarding (DECISIONS.md D-007, option 3).
+    pub fn grant_onboarding_permission(&mut self) {
+        const TRADER_ONBOARDING_PERMISSION: u64 = 1 << 4;
+        let payer = self.ctx.signer_pubkey("payer");
+        let onboarder = onboarder_address();
+        let permission = get_permission_address(&payer, &onboarder).unwrap();
+        let create = Instruction {
+            program_id: *PHOENIX_PROGRAM_ID,
+            accounts: vec![
+                AccountMeta::new_readonly(*PHOENIX_PROGRAM_ID, false),
+                AccountMeta::new_readonly(*PHOENIX_LOG_AUTHORITY, false),
+                AccountMeta::new_readonly(payer, true),
+                AccountMeta::new(permission, false),
+                AccountMeta::new_readonly(payer, false),
+                AccountMeta::new_readonly(onboarder, false),
+                AccountMeta::new_readonly(SYSTEM_PROGRAM_ID, false),
+            ],
+            data: compute_discriminant("global:create_permission").to_vec(),
+        };
+        let set = set_permission_ix(payer, onboarder, TRADER_ONBOARDING_PERMISSION);
+        expect_ok(self.send(vec![create, set], "payer"));
+    }
+
+    /// Hawkeye `ViewMargin` of `trader`, as a top-level view transaction.
+    pub fn margin(&mut self, trader: &Pubkey) -> ViewMarginReturn {
+        let (gti, atb) = self.arenas();
+        let ix: Instruction = create_hawkeye_view_margin_ix(HawkeyeTraderViewAccounts {
+            phoenix_program_id: *PHOENIX_PROGRAM_ID,
+            global_config: *PHOENIX_GLOBAL_CONFIGURATION,
+            global_trader_index: gti,
+            active_trader_buffer: atb,
+            perp_asset_map: self.address(&self.ctx.fixture.addresses.perp_asset_map),
+            trader: *trader,
+        })
+        .into();
+        let meta = expect_ok(self.send(vec![ix], "payer"));
+        decode_hawkeye_return::<ViewMarginReturn>(&meta.return_data.data, "view_margin")
+            .expect("Hawkeye margin return data")
     }
 
     // ------------------------------------------------------------------
@@ -355,7 +450,12 @@ impl PhoenixHarness {
     // Program instructions
     // ------------------------------------------------------------------
 
-    fn venue_tail(&self, keys: &PolicyKeys, funding: bool) -> Vec<AccountMeta> {
+    fn venue_tail(
+        &self,
+        keys: &PolicyKeys,
+        funding: bool,
+        venue: &VenueParams,
+    ) -> Vec<AccountMeta> {
         let addresses = &self.ctx.fixture.addresses;
         let mut accounts = vec![
             AccountMeta::new_readonly(*PHOENIX_PROGRAM_ID, false),
@@ -387,6 +487,31 @@ impl PhoenixHarness {
                 ),
             ]);
         }
+        if venue.flight {
+            let (builder_authority, builder_trader) =
+                self.builder.expect("Flight builder configured");
+            accounts.extend([
+                AccountMeta::new_readonly(FLIGHT_PROGRAM_ID, false),
+                AccountMeta::new_readonly(get_flight_global_state_address().unwrap(), false),
+                AccountMeta::new_readonly(builder_authority, false),
+                AccountMeta::new(builder_trader, false),
+                AccountMeta::new(
+                    get_flight_builder_state_address(&builder_authority).unwrap(),
+                    false,
+                ),
+            ]);
+        }
+        if venue.onboarding == ONBOARD_DELEGATED {
+            let onboarder = onboarder_address();
+            let risk_authority = self.ctx.signer_pubkey("payer");
+            accounts.extend([
+                AccountMeta::new_readonly(onboarder, false),
+                AccountMeta::new(
+                    get_permission_address(&risk_authority, &onboarder).unwrap(),
+                    false,
+                ),
+            ]);
+        }
         let (gti, atb) = self.arenas();
         accounts.extend(
             gti.into_iter()
@@ -409,7 +534,7 @@ impl PhoenixHarness {
             AccountMeta::new_readonly(event_authority(), false),
             AccountMeta::new_readonly(PROGRAM_ID, false),
         ];
-        accounts.extend(self.venue_tail(keys, true));
+        accounts.extend(self.venue_tail(keys, true, &params.venue));
         Instruction {
             program_id: PROGRAM_ID,
             accounts,
@@ -418,6 +543,15 @@ impl PhoenixHarness {
     }
 
     pub fn rebalance_ix(&self, caller: &Pubkey, keys: &PolicyKeys) -> Instruction {
+        self.rebalance_ix_with(caller, keys, self.venue_params())
+    }
+
+    pub fn rebalance_ix_with(
+        &self,
+        caller: &Pubkey,
+        keys: &PolicyKeys,
+        venue: VenueParams,
+    ) -> Instruction {
         let mut accounts = vec![
             AccountMeta::new(*caller, true),
             AccountMeta::new_readonly(config_address(), false),
@@ -428,20 +562,24 @@ impl PhoenixHarness {
             AccountMeta::new_readonly(event_authority(), false),
             AccountMeta::new_readonly(PROGRAM_ID, false),
         ];
-        accounts.extend(self.venue_tail(keys, false));
+        accounts.extend(self.venue_tail(keys, false, &venue));
         Instruction {
             program_id: PROGRAM_ID,
             accounts,
-            data: ix_data(
-                instruction::REBALANCE,
-                &RebalanceParams {
-                    venue: self.venue_params(),
-                },
-            ),
+            data: ix_data(instruction::REBALANCE, &RebalanceParams { venue }),
         }
     }
 
     pub fn close_policy_ix(&self, keys: &PolicyKeys, max_slippage_bps: u16) -> Instruction {
+        self.close_policy_ix_with(keys, max_slippage_bps, self.venue_params())
+    }
+
+    pub fn close_policy_ix_with(
+        &self,
+        keys: &PolicyKeys,
+        max_slippage_bps: u16,
+        venue: VenueParams,
+    ) -> Instruction {
         let mut accounts = vec![
             AccountMeta::new(keys.owner, true),
             AccountMeta::new_readonly(config_address(), false),
@@ -453,7 +591,7 @@ impl PhoenixHarness {
             AccountMeta::new_readonly(event_authority(), false),
             AccountMeta::new_readonly(PROGRAM_ID, false),
         ];
-        accounts.extend(self.venue_tail(keys, true));
+        accounts.extend(self.venue_tail(keys, true, &venue));
         Instruction {
             program_id: PROGRAM_ID,
             accounts,
@@ -461,7 +599,7 @@ impl PhoenixHarness {
                 instruction::CLOSE_POLICY,
                 &ClosePolicyParams {
                     max_slippage_bps,
-                    venue: self.venue_params(),
+                    venue,
                 },
             ),
         }
@@ -604,32 +742,7 @@ impl PhoenixHarness {
                 ],
                 data: compute_discriminant("global:create_permission").to_vec(),
             };
-            #[derive(BorshSerialize)]
-            struct SetPermissionData {
-                permission: u64,
-                expires_at_timestamp: Option<i64>,
-                allowed_signer_actions: Option<i64>,
-            }
-            let mut data = compute_discriminant("global:set_permission").to_vec();
-            data.extend(
-                borsh::to_vec(&SetPermissionData {
-                    permission: STOP_LOSS_PERMISSION,
-                    expires_at_timestamp: None,
-                    allowed_signer_actions: None,
-                })
-                .unwrap(),
-            );
-            let set = Instruction {
-                program_id: *PHOENIX_PROGRAM_ID,
-                accounts: vec![
-                    AccountMeta::new_readonly(*PHOENIX_PROGRAM_ID, false),
-                    AccountMeta::new_readonly(*PHOENIX_LOG_AUTHORITY, false),
-                    AccountMeta::new(permission, false),
-                    AccountMeta::new_readonly(payer, true),
-                    AccountMeta::new_readonly(executor, false),
-                ],
-                data,
-            };
+            let set = set_permission_ix(payer, executor, STOP_LOSS_PERMISSION);
             expect_ok(self.send(vec![create, set], "payer"));
         }
         (executor, permission)
@@ -692,6 +805,36 @@ impl PhoenixHarness {
             data,
         };
         self.send(vec![ix], EXECUTOR_SEED)
+    }
+}
+
+/// Phoenix `set_permission` (Rise SDK localnet tests).
+fn set_permission_ix(authority: Pubkey, user: Pubkey, permission: u64) -> Instruction {
+    #[derive(BorshSerialize)]
+    struct SetPermissionData {
+        permission: u64,
+        expires_at_timestamp: Option<i64>,
+        allowed_signer_actions: Option<i64>,
+    }
+    let mut data = compute_discriminant("global:set_permission").to_vec();
+    data.extend(
+        borsh::to_vec(&SetPermissionData {
+            permission,
+            expires_at_timestamp: None,
+            allowed_signer_actions: None,
+        })
+        .unwrap(),
+    );
+    Instruction {
+        program_id: *PHOENIX_PROGRAM_ID,
+        accounts: vec![
+            AccountMeta::new_readonly(*PHOENIX_PROGRAM_ID, false),
+            AccountMeta::new_readonly(*PHOENIX_LOG_AUTHORITY, false),
+            AccountMeta::new(get_permission_address(&authority, &user).unwrap(), false),
+            AccountMeta::new_readonly(authority, true),
+            AccountMeta::new_readonly(user, false),
+        ],
+        data,
     }
 }
 

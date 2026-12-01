@@ -131,10 +131,12 @@ pub struct Venue<'a> {
 }
 
 impl<'a> Venue<'a> {
+    /// The simulated exchange charges its own fee and ignores Flight.
     pub fn load(
         tail: &'a [AccountInfo],
         _params: &VenueParams,
         mode: VenueMode,
+        _route: super::FlightRoute,
     ) -> Result<Self, ProgramError> {
         let venue = match (mode, tail) {
             (VenueMode::Trading, [market, trader, ..]) => Self {

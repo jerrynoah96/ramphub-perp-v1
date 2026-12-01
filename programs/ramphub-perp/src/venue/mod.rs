@@ -17,6 +17,8 @@ use pinocchio::pubkey::Pubkey;
 #[cfg(not(feature = "stub-venue"))]
 pub mod phoenix;
 #[cfg(not(feature = "stub-venue"))]
+pub mod phoenix_flight;
+#[cfg(not(feature = "stub-venue"))]
 pub mod phoenix_layout;
 #[cfg(feature = "stub-venue")]
 pub mod stub;
@@ -33,6 +35,26 @@ pub enum VenueMode {
     Trading,
     /// Trading plus the accounts needed to move collateral (create, close).
     Funding,
+}
+
+/// The Flight builder that collects the protocol fee (from the config).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FlightSettings {
+    pub builder_authority: Pubkey,
+    pub builder_trader_account: Pubkey,
+    /// Builder fee charged on every order routed through Flight.
+    pub fee_bps: u16,
+}
+
+/// Whether an instruction routes its market orders through Flight.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FlightRoute {
+    /// Flight is disabled in the config: the tail must not carry it.
+    Off,
+    /// Flight is enabled and this instruction must use it.
+    Required(FlightSettings),
+    /// Flight is enabled but optional (closing is never blocked by it).
+    Optional(FlightSettings),
 }
 
 /// Mark price and market parameters.

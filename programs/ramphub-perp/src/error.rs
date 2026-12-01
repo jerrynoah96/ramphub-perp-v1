@@ -43,6 +43,8 @@ pub enum RamphubError {
     InsufficientLiquidity = 6027,
     MarginExceeded = 6028,
     InvalidEventAuthority = 6029,
+    /// Flight is enabled in the config but the venue accounts omit it.
+    FlightRequired = 6030,
 }
 
 impl From<RamphubError> for ProgramError {

@@ -7,6 +7,8 @@
 
 use bytemuck::{Pod, Zeroable};
 
+use crate::venue::{FlightRoute, FlightSettings};
+
 /// Highest builder fee the admin can configure (0.10%).
 pub const MAX_FLIGHT_FEE_BPS: u16 = 10;
 /// Default maximum mark price age in slots (about 10 seconds).
@@ -49,5 +51,23 @@ impl Config {
 
     pub fn new_policies_paused(&self) -> bool {
         self.new_policies_paused != 0
+    }
+
+    /// Flight routing for an instruction; `required` is false only where the
+    /// owner must never be blocked by Flight (closing).
+    pub fn flight_route(&self, required: bool) -> FlightRoute {
+        if !self.flight_enabled() {
+            return FlightRoute::Off;
+        }
+        let settings = FlightSettings {
+            builder_authority: self.flight_builder_authority,
+            builder_trader_account: self.flight_builder_trader_account,
+            fee_bps: self.flight_fee_bps.min(MAX_FLIGHT_FEE_BPS),
+        };
+        if required {
+            FlightRoute::Required(settings)
+        } else {
+            FlightRoute::Optional(settings)
+        }
     }
 }

@@ -59,13 +59,17 @@ pub fn process(accounts: &[AccountInfo], data: &[u8]) -> ProgramResult {
         return Err(RamphubError::SlippageTooHigh.into());
     }
 
-    let (max_price_age_slots, event_authority_bump) = {
+    let (max_price_age_slots, event_authority_bump, flight_route) = {
         let config = load::<Config>(config_info, &ID, &account::CONFIG)?;
         crate::pda::verify_with_bump(config_info, &[CONFIG_SEED], config.bump)?;
-        (config.max_price_age_slots, config.event_authority_bump)
+        (
+            config.max_price_age_slots,
+            config.event_authority_bump,
+            config.flight_route(true),
+        )
     };
 
-    let venue = Venue::load(tail, &params.venue, VenueMode::Trading)?;
+    let venue = Venue::load(tail, &params.venue, VenueMode::Trading, flight_route)?;
     let clock = Clock::get()?;
 
     let mut policy = load_mut::<Policy>(policy_info, &ID, &account::POLICY)?;

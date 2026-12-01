@@ -74,13 +74,17 @@ pub fn process(accounts: &[AccountInfo], data: &[u8]) -> ProgramResult {
     require_system_program(system_program)?;
     require_token_program(token_program)?;
 
-    let (max_price_age_slots, event_authority_bump) = {
+    let (max_price_age_slots, event_authority_bump, flight_route) = {
         let config = load::<Config>(config_info, &ID, &account::CONFIG)?;
         crate::pda::verify_with_bump(config_info, &[CONFIG_SEED], config.bump)?;
         if config.new_policies_paused() {
             return Err(RamphubError::NewPoliciesPaused.into());
         }
-        (config.max_price_age_slots, config.event_authority_bump)
+        (
+            config.max_price_age_slots,
+            config.event_authority_bump,
+            config.flight_route(true),
+        )
     };
 
     if params.collateral == 0 {
@@ -97,7 +101,7 @@ pub fn process(accounts: &[AccountInfo], data: &[u8]) -> ProgramResult {
     let tip_vault_bump = crate::pda::verify(tip_vault, &[TIP_VAULT_SEED, policy_info.key()])?;
 
     // Venue and collateral account.
-    let venue = Venue::load(tail, &params.venue, VenueMode::Funding)?;
+    let venue = Venue::load(tail, &params.venue, VenueMode::Funding, flight_route)?;
     let mint = venue.collateral_mint()?;
     require_owner_collateral(owner_collateral, owner.key(), &mint)?;
 

@@ -35,18 +35,25 @@ use phoenix_rise::ix::types::{
 };
 use pinocchio::ProgramResult;
 use pinocchio::account_info::AccountInfo;
-use pinocchio::cpi::{get_return_data, invoke};
-use pinocchio::instruction::{AccountMeta, Instruction, Signer};
+use pinocchio::cpi::{get_return_data, invoke, slice_invoke_signed};
+use pinocchio::instruction::{AccountMeta, Instruction, Seed, Signer};
 use pinocchio::program_error::ProgramError;
 use pinocchio::pubkey::{Pubkey, find_program_address};
 
+use super::phoenix_flight::{
+    FLIGHT_GLOBAL_STATE, FLIGHT_PROGRAM_ID, FLIGHT_TRADER_ONBOARDING_AUTHORITY,
+    MARKET_ORDER_MAX_LEN, ONBOARD_TRADER_ACCOUNTS, PROXY_ACCOUNTS, PROXY_PREFIX_LEN,
+    encode_market_order, encode_onboard_trader, encode_proxy_prefix,
+};
 use super::phoenix_layout::{self, GlobalKeys};
 use super::{
-    Fill, FloorRequest, MarketSnapshot, OrderRequest, PositionSnapshot, TraderKeys, VenueMode,
+    Fill, FlightRoute, FloorRequest, MarketSnapshot, OrderRequest, PositionSnapshot, TraderKeys,
+    VenueMode,
 };
 use crate::checks::token_account;
 use crate::error::RamphubError;
 use crate::math::slippage_limit;
+use crate::pda::ONBOARDER_SEED;
 
 /// Phoenix Eternal (mainnet).
 pub const PHOENIX_PROGRAM_ID: Pubkey =
@@ -84,6 +91,26 @@ pub const TRADING_ACCOUNTS: usize = 11;
 /// Funding-mode tail length before the arena accounts.
 pub const FUNDING_ACCOUNTS: usize = 21;
 
+/// Flight builder accounts in the tail when orders are routed through Flight.
+pub const FLIGHT_ACCOUNTS: usize = 5;
+/// Onboarding accounts for [`ONBOARD_DELEGATED`].
+pub const DELEGATED_ONBOARDING_ACCOUNTS: usize = 2;
+/// Onboarding accounts for [`ONBOARD_FLIGHT`].
+pub const FLIGHT_ONBOARDING_ACCOUNTS: usize = 4;
+
+/// The parent trader must already be onboarded.
+pub const ONBOARD_NONE: u8 = 0;
+/// Register the parent and enable it with `SetTraderCapabilitiesDelegated`,
+/// signed by the program's onboarder PDA holding Phoenix's trader-onboarding
+/// permission (DECISIONS.md D-007, option 3).
+pub const ONBOARD_DELEGATED: u8 = 1;
+/// Create and onboard the parent through Flight `onboard_trader`, signed by
+/// the onboarder PDA set as the builder's onboarder signer (D-007, option 1).
+pub const ONBOARD_FLIGHT: u8 = 2;
+/// `max_positions` of a parent the program registers (the smallest cross
+/// margin size the Phoenix API accepts).
+pub const PARENT_MAX_POSITIONS: u32 = 32;
+
 /// Venue-specific instruction parameters.
 #[derive(Clone, Debug, Default, PartialEq, Eq, BorshSerialize, BorshDeserialize)]
 pub struct VenueParams {
@@ -91,6 +118,37 @@ pub struct VenueParams {
     pub global_trader_index_count: u8,
     /// Number of Phoenix active trader buffer accounts in the tail.
     pub active_trader_buffer_count: u8,
+    /// The tail carries the Flight builder accounts and market orders are
+    /// routed through Flight with the configured builder fee.
+    pub flight: bool,
+    /// How `create_policy` onboards a missing parent trader
+    /// (`ONBOARD_NONE`, `ONBOARD_DELEGATED` or `ONBOARD_FLIGHT`).
+    pub onboarding: u8,
+}
+
+/// Flight builder accounts.
+struct Flight<'a> {
+    program: &'a AccountInfo,
+    global_state: &'a AccountInfo,
+    builder_authority: &'a AccountInfo,
+    builder_trader_account: &'a AccountInfo,
+    builder_state: &'a AccountInfo,
+    fee_bps: u16,
+}
+
+/// Accounts used to onboard a new parent trader.
+enum Onboarding<'a> {
+    None,
+    Delegated {
+        onboarder: &'a AccountInfo,
+        permission: &'a AccountInfo,
+    },
+    Flight {
+        onboarder: &'a AccountInfo,
+        onboarding_authority: &'a AccountInfo,
+        risk_permission: &'a AccountInfo,
+        market_permission: &'a AccountInfo,
+    },
 }
 
 /// Collateral-movement accounts (funding mode only).
@@ -136,7 +194,23 @@ struct Funding<'a> {
 /// 19. withdraw_queue (w)
 /// 20. associated_token_program
 ///
-/// followed in both modes by `global_trader_index_count` global trader index
+/// With `VenueParams::flight`, the Flight accounts follow:
+///
+/// * flight_program
+/// * flight_global_state
+/// * builder_authority (must match the config)
+/// * builder_trader_account (w) (must match the config)
+/// * builder_state (w)
+///
+/// `create_policy` may then add onboarding accounts:
+///
+/// * `ONBOARD_DELEGATED`: onboarder PDA `[b"onboarder"]`, its Phoenix
+///   permission account (w)
+/// * `ONBOARD_FLIGHT` (needs the Flight accounts): onboarder PDA, Flight
+///   trader-onboarding authority, risk-authority permission (w),
+///   market-authority permission (w)
+///
+/// and every tail ends with `global_trader_index_count` global trader index
 /// accounts (w) and `active_trader_buffer_count` active trader buffer
 /// accounts (w).
 pub struct Venue<'a> {
@@ -152,6 +226,8 @@ pub struct Venue<'a> {
     conditional_orders: &'a AccountInfo,
     system_program: &'a AccountInfo,
     funding: Option<Funding<'a>>,
+    flight: Option<Flight<'a>>,
+    onboarding: Onboarding<'a>,
     global_trader_index: &'a [AccountInfo],
     active_trader_buffer: &'a [AccountInfo],
     /// Byte offset of this market's entry in the perp asset map.
@@ -171,6 +247,11 @@ fn require_key(account: &AccountInfo, expected: &Pubkey) -> ProgramResult {
     require(account.key() == expected)
 }
 
+/// The program's onboarder signer PDA `[b"onboarder"]` and its bump.
+fn onboarder_address() -> (Pubkey, u8) {
+    find_program_address(&[ONBOARDER_SEED], &crate::ID)
+}
+
 fn trader_address(authority: &Pubkey, subaccount_index: u8) -> Pubkey {
     let schema = [PARENT_SUBACCOUNT_INDEX, subaccount_index];
     find_program_address(&[TRADER_SEED, authority, &schema], &PHOENIX_PROGRAM_ID).0
@@ -181,18 +262,83 @@ impl<'a> Venue<'a> {
         tail: &'a [AccountInfo],
         params: &VenueParams,
         mode: VenueMode,
+        route: FlightRoute,
     ) -> Result<Self, ProgramError> {
         let fixed = match mode {
             VenueMode::Trading => TRADING_ACCOUNTS,
             VenueMode::Funding => FUNDING_ACCOUNTS,
         };
+        let settings = match (route, params.flight) {
+            (FlightRoute::Required(_), false) => {
+                return Err(RamphubError::FlightRequired.into());
+            }
+            (FlightRoute::Off, true) => return Err(invalid()),
+            (FlightRoute::Required(settings) | FlightRoute::Optional(settings), true) => {
+                Some(settings)
+            }
+            (_, false) => None,
+        };
+        let flight_count = if params.flight { FLIGHT_ACCOUNTS } else { 0 };
+        let onboarding_count = match (params.onboarding, mode, params.flight) {
+            (ONBOARD_NONE, _, _) => 0,
+            (ONBOARD_DELEGATED, VenueMode::Funding, _) => DELEGATED_ONBOARDING_ACCOUNTS,
+            (ONBOARD_FLIGHT, VenueMode::Funding, true) => FLIGHT_ONBOARDING_ACCOUNTS,
+            _ => return Err(invalid()),
+        };
         let gti_count = params.global_trader_index_count as usize;
         let atb_count = params.active_trader_buffer_count as usize;
-        if gti_count == 0 || atb_count == 0 || tail.len() != fixed + gti_count + atb_count {
+        let before_arenas = fixed + flight_count + onboarding_count;
+        if gti_count == 0 || atb_count == 0 || tail.len() != before_arenas + gti_count + atb_count {
             return Err(invalid());
         }
-        let (accounts, arenas) = tail.split_at(fixed);
+        let (accounts, arenas) = tail.split_at(before_arenas);
         let (global_trader_index, active_trader_buffer) = arenas.split_at(gti_count);
+        let flight = settings.map(|settings| Flight {
+            program: &accounts[fixed],
+            global_state: &accounts[fixed + 1],
+            builder_authority: &accounts[fixed + 2],
+            builder_trader_account: &accounts[fixed + 3],
+            builder_state: &accounts[fixed + 4],
+            fee_bps: settings.fee_bps,
+        });
+        let first = fixed + flight_count;
+        let onboarding = match params.onboarding {
+            ONBOARD_DELEGATED => Onboarding::Delegated {
+                onboarder: &accounts[first],
+                permission: &accounts[first + 1],
+            },
+            ONBOARD_FLIGHT => Onboarding::Flight {
+                onboarder: &accounts[first],
+                onboarding_authority: &accounts[first + 1],
+                risk_permission: &accounts[first + 2],
+                market_permission: &accounts[first + 3],
+            },
+            _ => Onboarding::None,
+        };
+        if let (Some(flight), Some(settings)) = (&flight, &settings) {
+            require_key(flight.program, &FLIGHT_PROGRAM_ID)?;
+            require_key(flight.global_state, &FLIGHT_GLOBAL_STATE)?;
+            require_key(flight.builder_authority, &settings.builder_authority)?;
+            require_key(
+                flight.builder_trader_account,
+                &settings.builder_trader_account,
+            )?;
+            require(flight.builder_state.is_owned_by(&FLIGHT_PROGRAM_ID))?;
+        }
+        match &onboarding {
+            Onboarding::None => {}
+            Onboarding::Delegated { onboarder, .. } => {
+                require_key(onboarder, &onboarder_address().0)?;
+            }
+            Onboarding::Flight {
+                onboarder,
+                onboarding_authority,
+                ..
+            } => {
+                require_key(onboarder, &onboarder_address().0)?;
+                require_key(onboarding_authority, &FLIGHT_TRADER_ONBOARDING_AUTHORITY)?;
+            }
+        }
 
         let funding = match mode {
             VenueMode::Trading => None,
@@ -222,6 +368,8 @@ impl<'a> Venue<'a> {
             conditional_orders: &accounts[9],
             system_program: &accounts[10],
             funding,
+            flight,
+            onboarding,
             global_trader_index,
             active_trader_buffer,
             market_offset: 0,
@@ -400,10 +548,9 @@ impl<'a> Venue<'a> {
         .0;
         require_key(self.conditional_orders, &conditional_orders)?;
 
-        // The parent must exist and be onboarded (D-007).
-        if self.parent_trader.data_is_empty() {
-            return Err(RamphubError::TraderNotReady.into());
-        }
+        // The parent must be onboarded, by this instruction if requested
+        // (D-007).
+        self.onboard_parent(payer, authority)?;
         let parent_ready = Self::with_trader_header(self.parent_trader, |header| {
             header.authority() == authority.key() && header.is_ready()
         })?;
@@ -412,7 +559,13 @@ impl<'a> Venue<'a> {
         }
 
         if self.child_trader.data_is_empty() {
-            self.register_child(payer, authority)?;
+            self.register_trader(
+                payer,
+                authority,
+                self.child_trader,
+                px::RegisterTraderArgs::new(1, PARENT_SUBACCOUNT_INDEX, CHILD_SUBACCOUNT_INDEX)
+                    .with_disable_collateral_sweep(true),
+            )?;
             self.sync_child(authority, authority_signer)?;
         }
         let child_ready = Self::with_trader_header(self.child_trader, |header| {
@@ -433,26 +586,175 @@ impl<'a> Venue<'a> {
         })
     }
 
+    /// Onboard a missing or not yet enabled parent with the requested path.
+    /// Does nothing when no onboarding accounts were supplied.
+    fn onboard_parent(&self, payer: &AccountInfo, authority: &AccountInfo) -> ProgramResult {
+        if matches!(self.onboarding, Onboarding::None) {
+            if self.parent_trader.data_is_empty() {
+                return Err(RamphubError::TraderNotReady.into());
+            }
+            return Ok(());
+        }
+        let missing = self.parent_trader.data_is_empty();
+        if !missing && Self::with_trader_header(self.parent_trader, |header| header.is_ready())? {
+            return Ok(());
+        }
+        let (_, bump) = onboarder_address();
+        let bump_seed = [bump];
+        let seeds = [Seed::from(ONBOARDER_SEED), Seed::from(&bump_seed[..])];
+        let signer = [Signer::from(&seeds[..])];
+        match &self.onboarding {
+            Onboarding::None => Ok(()),
+            Onboarding::Delegated {
+                onboarder,
+                permission,
+            } => {
+                if missing {
+                    self.register_trader(
+                        payer,
+                        authority,
+                        self.parent_trader,
+                        px::RegisterTraderArgs::new(
+                            PARENT_MAX_POSITIONS as u64,
+                            PARENT_SUBACCOUNT_INDEX,
+                            PARENT_SUBACCOUNT_INDEX,
+                        ),
+                    )?;
+                }
+                self.enable_delegated(onboarder, permission, &signer)
+            }
+            Onboarding::Flight {
+                onboarder,
+                onboarding_authority,
+                risk_permission,
+                market_permission,
+            } => {
+                if !missing {
+                    // Flight creates the trader account itself.
+                    return Err(RamphubError::TraderNotReady.into());
+                }
+                self.flight_onboard(
+                    payer,
+                    authority,
+                    [
+                        onboarder,
+                        onboarding_authority,
+                        risk_permission,
+                        market_permission,
+                    ],
+                    &signer,
+                )
+            }
+        }
+    }
+
     #[inline(never)]
-    fn register_child(&self, payer: &AccountInfo, authority: &AccountInfo) -> ProgramResult {
+    fn register_trader(
+        &self,
+        payer: &AccountInfo,
+        authority: &AccountInfo,
+        trader_account: &AccountInfo,
+        args: px::RegisterTraderArgs,
+    ) -> ProgramResult {
         let register = px::RegisterTrader {
             phoenix_program: self.phoenix_program,
             log_authority: self.log_authority,
             global_config: self.global_config,
             payer,
             trader: authority,
-            trader_account: self.child_trader,
+            trader_account,
             system_program: self.system_program,
         };
         let mut scratch = CpiScratch::<
             { px::RegisterTrader::ACCOUNT_COUNT },
             { px::RegisterTrader::DATA_LEN },
         >::new(self.phoenix_program);
-        register.invoke(
-            px::RegisterTraderArgs::new(1, PARENT_SUBACCOUNT_INDEX, CHILD_SUBACCOUNT_INDEX)
-                .with_disable_collateral_sweep(true),
+        register.invoke(args, &mut scratch)
+    }
+
+    #[inline(never)]
+    fn enable_delegated(
+        &self,
+        onboarder: &AccountInfo,
+        permission: &AccountInfo,
+        onboarder_signer: &[Signer],
+    ) -> ProgramResult {
+        let enable = px::SetTraderCapabilitiesDelegated {
+            phoenix_program: self.phoenix_program,
+            log_authority: self.log_authority,
+            global_config: self.global_config,
+            authority: onboarder,
+            permission_account: permission,
+            trader_account: self.parent_trader,
+            global_trader_index: self.global_trader_index,
+            active_trader_buffer: self.active_trader_buffer,
+        };
+        let mut scratch = CpiScratch::<
+            MAX_CPI_ACCOUNTS,
+            { px::SetTraderCapabilitiesDelegated::DATA_LEN },
+        >::new(self.phoenix_program);
+        enable.invoke_signed(
+            px::SetTraderCapabilitiesDelegatedArgs,
+            onboarder_signer,
             &mut scratch,
         )
+    }
+
+    /// Flight `onboard_trader`: creates the parent trader and enables it.
+    #[inline(never)]
+    fn flight_onboard(
+        &self,
+        payer: &AccountInfo,
+        authority: &AccountInfo,
+        [
+            onboarder,
+            onboarding_authority,
+            risk_permission,
+            market_permission,
+        ]: [&AccountInfo; 4],
+        onboarder_signer: &[Signer],
+    ) -> ProgramResult {
+        let flight = self.flight.as_ref().ok_or_else(invalid)?;
+        let mut infos: [&AccountInfo; MAX_CPI_ACCOUNTS] = [self.phoenix_program; MAX_CPI_ACCOUNTS];
+        let mut metas: [AccountMeta; MAX_CPI_ACCOUNTS] =
+            core::array::from_fn(|_| AccountMeta::readonly(self.phoenix_program.key()));
+        let fixed: [(&AccountInfo, bool, bool); ONBOARD_TRADER_ACCOUNTS] = [
+            (flight.global_state, false, false),
+            (self.phoenix_program, false, false),
+            (flight.builder_authority, false, false),
+            (flight.builder_state, true, false),
+            (onboarder, false, true),
+            (onboarding_authority, false, false),
+            (self.log_authority, false, false),
+            (self.global_config, false, false),
+            (payer, true, true),
+            (authority, false, false),
+            (self.parent_trader, true, false),
+            (self.system_program, false, false),
+            (risk_permission, true, false),
+            (market_permission, true, false),
+        ];
+        let mut count = 0;
+        for (account, writable, signer) in fixed.into_iter().chain(
+            self.global_trader_index
+                .iter()
+                .chain(self.active_trader_buffer)
+                .map(|account| (account, true, false)),
+        ) {
+            if count == MAX_CPI_ACCOUNTS {
+                return Err(invalid());
+            }
+            infos[count] = account;
+            metas[count] = AccountMeta::new(account.key(), writable, signer);
+            count += 1;
+        }
+        let data = encode_onboard_trader(PARENT_MAX_POSITIONS, 0);
+        let instruction = Instruction {
+            program_id: flight.program.key(),
+            accounts: &metas[..count],
+            data: &data,
+        };
+        slice_invoke_signed(&instruction, &infos[..count], onboarder_signer)
     }
 
     #[inline(never)]
@@ -675,8 +977,86 @@ impl<'a> Venue<'a> {
         })
     }
 
-    #[inline(never)]
     fn market_order(
+        &self,
+        authority: &AccountInfo,
+        authority_signer: &[Signer],
+        request: OrderRequest,
+    ) -> ProgramResult {
+        match &self.flight {
+            Some(flight) => self.flight_market_order(flight, authority, authority_signer, request),
+            None => self.native_market_order(authority, authority_signer, request),
+        }
+    }
+
+    /// The market order wrapped in Flight `proxy_instruction_with_fee_override`
+    /// so the builder fee configured by the admin (at most
+    /// `MAX_FLIGHT_FEE_BPS`) is charged on the fill.
+    #[inline(never)]
+    fn flight_market_order(
+        &self,
+        flight: &Flight<'a>,
+        authority: &AccountInfo,
+        authority_signer: &[Signer],
+        request: OrderRequest,
+    ) -> ProgramResult {
+        let mut data = [0u8; PROXY_PREFIX_LEN + MARKET_ORDER_MAX_LEN];
+        let prefix = encode_proxy_prefix(flight.fee_bps as u64, &mut data);
+        let len = prefix + encode_market_order(&request, &mut data[prefix..]);
+
+        let mut infos: [&AccountInfo; MAX_CPI_ACCOUNTS] = [self.phoenix_program; MAX_CPI_ACCOUNTS];
+        let mut metas: [AccountMeta; MAX_CPI_ACCOUNTS] =
+            core::array::from_fn(|_| AccountMeta::readonly(self.phoenix_program.key()));
+        // Flight accounts, then `PlaceMarketOrder`'s accounts verbatim.
+        let flight_accounts: [(&AccountInfo, bool, bool); PROXY_ACCOUNTS] = [
+            (flight.global_state, false, false),
+            (self.phoenix_program, false, false),
+            (flight.builder_authority, false, false),
+            (flight.builder_trader_account, true, false),
+            (flight.builder_state, false, false),
+            (authority, false, false),
+        ];
+        let order_accounts: [(&AccountInfo, bool, bool); 6] = [
+            (self.phoenix_program, false, false),
+            (self.log_authority, false, false),
+            (self.global_config, true, false),
+            (authority, false, true),
+            (self.child_trader, true, false),
+            (self.perp_asset_map, true, false),
+        ];
+        let book_accounts: [(&AccountInfo, bool, bool); 2] = [
+            (self.orderbook, true, false),
+            (self.spline_collection, true, false),
+        ];
+        let mut count = 0;
+        for (account, writable, signer) in flight_accounts
+            .into_iter()
+            .chain(order_accounts)
+            .chain(
+                self.global_trader_index
+                    .iter()
+                    .chain(self.active_trader_buffer)
+                    .map(|account| (account, true, false)),
+            )
+            .chain(book_accounts)
+        {
+            if count == MAX_CPI_ACCOUNTS {
+                return Err(invalid());
+            }
+            infos[count] = account;
+            metas[count] = AccountMeta::new(account.key(), writable, signer);
+            count += 1;
+        }
+        let instruction = Instruction {
+            program_id: flight.program.key(),
+            accounts: &metas[..count],
+            data: &data[..len],
+        };
+        slice_invoke_signed(&instruction, &infos[..count], authority_signer)
+    }
+
+    #[inline(never)]
+    fn native_market_order(
         &self,
         authority: &AccountInfo,
         authority_signer: &[Signer],
