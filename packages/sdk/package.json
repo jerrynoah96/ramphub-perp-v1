@@ -1,0 +1,26 @@
+{
+  "name": "@ramphub-perp/sdk",
+  "version": "0.1.0",
+  "private": true,
+  "description": "TypeScript client for the Ramphub Perp program: instruction builders, account and event decoders, Phoenix venue accounts and step previews",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "default": "./src/index.ts"
+    }
+  },
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "@ramphub-perp/curve-math": "workspace:*",
+    "@solana/kit": "^8.4.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "~6.0.3",
+    "vitest": "^5.0.3"
+  }
+}

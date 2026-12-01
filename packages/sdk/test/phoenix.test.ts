@@ -1,0 +1,90 @@
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+
+import { address } from "@solana/kit";
+import { describe, expect, it } from "vitest";
+
+import {
+  CHILD_SUBACCOUNT_INDEX,
+  GLOBAL_CONFIG_DISCRIMINATOR,
+  PERP_ASSET_MAP_DISCRIMINATOR,
+  PARENT_SUBACCOUNT_INDEX,
+  associatedTokenAddress,
+  bytesToHex,
+  conditionalOrdersAddress,
+  decodePerpMarkets,
+  phoenixTraderAddress,
+  ticksToUsd,
+  usdToTicks,
+} from "../src/index.js";
+
+const prefix = new Uint8Array(
+  readFileSync(
+    fileURLToPath(
+      new URL(
+        "../../../programs/ramphub-perp/tests/fixtures/mainnet-perp-asset-map.prefix.bin",
+        import.meta.url,
+      ),
+    ),
+  ),
+);
+
+const sha8 = (preimage: string) => createHash("sha256").update(preimage).digest("hex").slice(0, 16);
+
+describe("Phoenix account readers", () => {
+  it("discriminators", () => {
+    expect(bytesToHex(GLOBAL_CONFIG_DISCRIMINATOR)).toBe(sha8("account:global_configuration"));
+    expect(bytesToHex(PERP_ASSET_MAP_DISCRIMINATOR)).toBe(sha8("account:perp_asset_map"));
+  });
+
+  it("reads the mainnet perp asset map snapshot like the program", () => {
+    const markets = decodePerpMarkets(prefix);
+    // 45 slots, one tombstone (same as the Rust reader test).
+    expect(markets).toHaveLength(44);
+    const bySymbol = new Map(markets.map((m) => [m.symbol, m]));
+    for (const [symbol, leverage, decimals] of [
+      ["SOL", 15n, 2],
+      ["BTC", 20n, 4],
+      ["ETH", 20n, 3],
+    ] as const) {
+      const market = bySymbol.get(symbol);
+      expect(market, symbol).toBeDefined();
+      expect(market!.tier0MaxLeverage).toBe(leverage);
+      expect(market!.baseLotDecimals).toBe(decimals);
+      expect(market!.tickSize).toBe(100n);
+      expect(market!.maintenanceFactorBps).toBe(5_000);
+      expect(market!.markPriceTicks).toBeGreaterThan(0n);
+    }
+    const sol = bySymbol.get("SOL")!;
+    // Round trip through USD.
+    expect(usdToTicks(ticksToUsd(sol.markPriceTicks, sol), sol)).toBe(sol.markPriceTicks);
+  });
+});
+
+describe("Phoenix PDAs", () => {
+  // Rise localnet fixture: taker0's authority, trader account and fake USDC ATA.
+  const taker0 = address("7isfNVgkf2Wz22DRuB1Yipdk7pLz3wVG8vroJCCQpVKX");
+
+  it("trader PDA matches the Rise fixture", async () => {
+    expect(await phoenixTraderAddress(taker0, PARENT_SUBACCOUNT_INDEX)).toBe(
+      "GHkq1eHeZGi96RmGPZ23e3BDEcdfpPzsPwpYdm17SWgc",
+    );
+    expect(await phoenixTraderAddress(taker0, CHILD_SUBACCOUNT_INDEX)).not.toBe(
+      "GHkq1eHeZGi96RmGPZ23e3BDEcdfpPzsPwpYdm17SWgc",
+    );
+  });
+
+  it("associated token address matches the Rise fixture", async () => {
+    expect(
+      await associatedTokenAddress(taker0, address("CN3tY5cGA7CwgEZsgdTW7FaLXkK9NkdtDbb9ix6U11vT")),
+    ).toBe("3GZzGngsEc9fLD2C8VJuzE57nULwUJUrA2gLhDHy1bSm");
+  });
+
+  it("conditional orders PDA is derived from the trader", async () => {
+    const a = await conditionalOrdersAddress(
+      address("GHkq1eHeZGi96RmGPZ23e3BDEcdfpPzsPwpYdm17SWgc"),
+    );
+    expect(a).toMatch(/^[1-9A-HJ-NP-Za-km-z]{32,44}$/);
+  });
+});

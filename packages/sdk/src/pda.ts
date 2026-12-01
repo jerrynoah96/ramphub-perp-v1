@@ -1,0 +1,53 @@
+/** Program-derived addresses of the Ramphub Perp program. */
+
+import { getProgramDerivedAddress, type Address } from "@solana/kit";
+
+import { addressBytes } from "./codec.js";
+import { PROGRAM_ID, SEEDS } from "./constants.js";
+
+export function u64Seed(value: bigint): Uint8Array {
+  const out = new Uint8Array(8);
+  new DataView(out.buffer).setBigUint64(0, value, true);
+  return out;
+}
+
+async function pda(seeds: (string | Uint8Array)[], programId: Address = PROGRAM_ID) {
+  const [address, bump] = await getProgramDerivedAddress({ programAddress: programId, seeds });
+  return { address, bump: bump as number };
+}
+
+export const findConfigAddress = (programId?: Address) => pda([SEEDS.config], programId);
+
+export const findPolicyAddress = (owner: Address, policyId: bigint, programId?: Address) =>
+  pda([SEEDS.policy, addressBytes(owner), u64Seed(policyId)], programId);
+
+export const findAuthorityAddress = (policy: Address, programId?: Address) =>
+  pda([SEEDS.authority, addressBytes(policy)], programId);
+
+export const findTipVaultAddress = (policy: Address, programId?: Address) =>
+  pda([SEEDS.tipVault, addressBytes(policy)], programId);
+
+export const findEventAuthorityAddress = (programId?: Address) =>
+  pda([SEEDS.eventAuthority], programId);
+
+export const findOnboarderAddress = (programId?: Address) => pda([SEEDS.onboarder], programId);
+
+/** Every program PDA of one policy. */
+export interface PolicyAddresses {
+  policy: Address;
+  authority: Address;
+  tipVault: Address;
+}
+
+export async function findPolicyAddresses(
+  owner: Address,
+  policyId: bigint,
+  programId?: Address,
+): Promise<PolicyAddresses> {
+  const policy = (await findPolicyAddress(owner, policyId, programId)).address;
+  const [authority, tipVault] = await Promise.all([
+    findAuthorityAddress(policy, programId),
+    findTipVaultAddress(policy, programId),
+  ]);
+  return { policy, authority: authority.address, tipVault: tipVault.address };
+}
