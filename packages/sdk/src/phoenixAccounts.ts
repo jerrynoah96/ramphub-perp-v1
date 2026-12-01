@@ -99,34 +99,62 @@ function readSymbol(bytes: Uint8Array): string {
 }
 
 /**
- * Every active perp market in a perp asset map. Accepts the full account or a
- * prefix that covers the used slots.
+ * Decode one perp asset map entry (`PAM_ENTRY_LEN` bytes); `null` for a
+ * tombstoned slot or a spot collateral collection.
  */
-export function decodePerpMarkets(data: Uint8Array): PhoenixMarket[] {
+export function decodePerpMarketEntry(entry: Uint8Array): PhoenixMarket | null {
+  if (entry.length < PAM_ENTRY_LEN) throw new Error("perp asset map entry too short");
+  const r = new ByteReader(entry);
+  if (r.u8(ENTRY.tombstoned) !== 0 || r.u8(ENTRY.variant) !== 0) return null;
+  return {
+    symbol: readSymbol(r.bytes(ENTRY.symbol, 16)),
+    assetId: r.u16(ENTRY.assetIdLower) | (r.u16(ENTRY.assetIdUpper) << 16),
+    marketAccount: r.address(ENTRY.marketAccount),
+    markPriceTicks: r.u64(ENTRY.markTicks),
+    markPriceSlot: r.u64(ENTRY.markSlot),
+    tickSize: r.u64(ENTRY.tickSize),
+    baseLotDecimals: r.i8(ENTRY.baseLotDecimals),
+    tier0MaxLeverage: r.u64(ENTRY.tier0MaxLeverage),
+    tier0UpperBoundLots: r.u64(ENTRY.tier0UpperBound),
+    maintenanceFactorBps: r.u16(ENTRY.riskFactor0),
+  };
+}
+
+/**
+ * Every active perp market with its slot index. Accepts the full account or
+ * a prefix that covers the used slots.
+ */
+export function perpMarketSlots(data: Uint8Array): { slot: number; market: PhoenixMarket }[] {
   if (!bytesEqual(data.subarray(0, 8), PERP_ASSET_MAP_DISCRIMINATOR)) {
     throw new Error("not a Phoenix perp asset map");
   }
-  const r = new ByteReader(data);
-  const slots = r.u32(32);
+  const slots = new ByteReader(data).u32(32);
   if (slots > PAM_MAX_ASSETS) throw new Error("perp asset map slots out of range");
-  const markets: PhoenixMarket[] = [];
+  const out: { slot: number; market: PhoenixMarket }[] = [];
   for (let slot = 0; slot < slots; slot++) {
-    const at = PAM_HEADER_LEN + slot * PAM_ENTRY_LEN;
-    if (r.u8(at + ENTRY.tombstoned) !== 0 || r.u8(at + ENTRY.variant) !== 0) continue;
-    markets.push({
-      symbol: readSymbol(r.bytes(at + ENTRY.symbol, 16)),
-      assetId: r.u16(at + ENTRY.assetIdLower) | (r.u16(at + ENTRY.assetIdUpper) << 16),
-      marketAccount: r.address(at + ENTRY.marketAccount),
-      markPriceTicks: r.u64(at + ENTRY.markTicks),
-      markPriceSlot: r.u64(at + ENTRY.markSlot),
-      tickSize: r.u64(at + ENTRY.tickSize),
-      baseLotDecimals: r.i8(at + ENTRY.baseLotDecimals),
-      tier0MaxLeverage: r.u64(at + ENTRY.tier0MaxLeverage),
-      tier0UpperBoundLots: r.u64(at + ENTRY.tier0UpperBound),
-      maintenanceFactorBps: r.u16(at + ENTRY.riskFactor0),
-    });
+    const at = perpMarketEntryOffset(slot);
+    const market = decodePerpMarketEntry(data.subarray(at, at + PAM_ENTRY_LEN));
+    if (market) out.push({ slot, market });
   }
-  return markets;
+  return out;
+}
+
+export function perpMarketEntryOffset(slot: number): number {
+  return PAM_HEADER_LEN + slot * PAM_ENTRY_LEN;
+}
+
+/** Every active perp market in a perp asset map. */
+export function decodePerpMarkets(data: Uint8Array): PhoenixMarket[] {
+  return perpMarketSlots(data).map((entry) => entry.market);
+}
+
+/** Market view used by `previewStep`. */
+export function marketView(market: PhoenixMarket) {
+  return {
+    markPrice: market.markPriceTicks,
+    priceSlot: market.markPriceSlot,
+    maxMultiplier: Number(market.tier0MaxLeverage) * 100,
+  };
 }
 
 /** USD value of one tick for one whole base unit, as the Phoenix docs define it. */
@@ -145,4 +173,40 @@ export function usdToTicks(
 ) {
   const scale = 10 ** market.baseLotDecimals;
   return BigInt(Math.round((usd * 1_000_000) / (Number(market.tickSize) * scale)));
+}
+
+/** `sha256("account:trader")[..8]`. */
+export const PHOENIX_TRADER_DISCRIMINATOR = hexToBytes("296149696ed67009");
+const TRADER_HEADER_LEN = 224;
+const TRADER_POSITION_ENTRY_LEN = 40;
+/** Raw asset ids at or above this index are header extensions, not positions. */
+const POSITION_ENTRY_ASSET_INDEX_BOUND = 0xff00_0000;
+
+export interface TraderPosition {
+  assetId: number;
+  baseLots: bigint;
+}
+
+/** Open positions of a Phoenix trader account (the Rise `Trader::positions`). */
+export function decodeTraderPositions(data: Uint8Array): TraderPosition[] {
+  if (!bytesEqual(data.subarray(0, 8), PHOENIX_TRADER_DISCRIMINATOR)) {
+    throw new Error("not a Phoenix trader account");
+  }
+  const r = new ByteReader(data);
+  const len = r.u64(TRADER_HEADER_LEN);
+  const capacity = r.u64(TRADER_HEADER_LEN + 8);
+  if (len > capacity) throw new Error("trader position map length exceeds capacity");
+  const out: TraderPosition[] = [];
+  for (let i = 0; i < Number(len); i++) {
+    const at = TRADER_HEADER_LEN + 16 + i * TRADER_POSITION_ENTRY_LEN;
+    const index = r.u32(at); // low 32 bits of the raw asset id
+    if (index >= POSITION_ENTRY_ASSET_INDEX_BOUND) continue;
+    out.push({ assetId: index, baseLots: r.i64(at + 8) });
+  }
+  return out;
+}
+
+/** Signed position of `assetId` in base lots (0 when flat). */
+export function traderBaseLots(data: Uint8Array, assetId: number): bigint {
+  return decodeTraderPositions(data).find((p) => p.assetId === assetId)?.baseLots ?? 0n;
 }

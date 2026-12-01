@@ -88,3 +88,25 @@ describe("Phoenix PDAs", () => {
     expect(a).toMatch(/^[1-9A-HJ-NP-Za-km-z]{32,44}$/);
   });
 });
+
+describe("Phoenix trader positions", () => {
+  it("match the Rise trader view on the shared sample", async () => {
+    const { readFileSync: read } = await import("node:fs");
+    const vectors = JSON.parse(
+      read(
+        fileURLToPath(new URL("../../../test-vectors/program-codec.json", import.meta.url)),
+        "utf8",
+      ),
+    );
+    const { decodeTraderPositions, traderBaseLots, hexToBytes } = await import("../src/index.js");
+    const data = hexToBytes(vectors.phoenixTrader.hex);
+    const positions = decodeTraderPositions(data).map((p) => ({
+      assetId: p.assetId,
+      baseLots: p.baseLots.toString(),
+    }));
+    expect(positions).toEqual(vectors.phoenixTrader.positions);
+    expect(traderBaseLots(data, 7)).toBe(-1234n);
+    expect(traderBaseLots(data, 99)).toBe(0n);
+    expect(bytesToHex(data.subarray(0, 8))).toBe(sha8("account:trader"));
+  });
+});

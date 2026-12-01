@@ -151,7 +151,9 @@ export interface VenueTailInput {
   funding: boolean;
   exchange: PhoenixExchangeKeys;
   market: PhoenixMarketKeys;
-  traders: PolicyVenueAddresses;
+  /** The authority token accounts are only needed in funding mode. */
+  traders: Pick<PolicyVenueAddresses, "parentTrader" | "childTrader" | "conditionalOrders"> &
+    Partial<Pick<PolicyVenueAddresses, "authorityUsdc" | "authorityPhoenix">>;
   collateral?: CollateralKeys;
   /** Route orders through this Flight builder. */
   flight?: FlightBuilderKeys | null;
@@ -187,6 +189,9 @@ export async function venueTail(input: VenueTailInput): Promise<AccountMeta[]> {
   ];
   if (input.funding) {
     const collateral = input.collateral ?? MAINNET_COLLATERAL;
+    if (!traders.authorityUsdc || !traders.authorityPhoenix) {
+      throw new Error("funding mode needs the authority token accounts");
+    }
     accounts.push(
       ro(EMBER_PROGRAM_ID),
       ro(collateral.emberState),

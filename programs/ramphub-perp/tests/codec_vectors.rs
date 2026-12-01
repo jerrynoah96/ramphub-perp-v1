@@ -427,6 +427,40 @@ fn errors() -> Value {
     Value::Object(map)
 }
 
+/// A synthetic Phoenix trader account with two positions (and the native
+/// SOL extension entry, which is not a position), decoded with the Rise view
+/// so the TypeScript reader is checked against it.
+fn sample_phoenix_trader() -> Value {
+    use phoenix_rise::accounts::discriminants::PhoenixAccount;
+    use phoenix_rise::accounts::trader::Trader;
+    const HEADER: usize = 224;
+    let entries: [(u64, i64); 3] = [(7, -1_234), (0x00FF_FFFF_FF00_0001, 99), (3, 55)];
+    let len = HEADER + 16 + 40 * entries.len();
+    // u64-backed buffer: the Rise view borrows with alignment requirements.
+    let mut words = vec![0u64; len.div_ceil(8)];
+    let data: &mut [u8] = bytemuck::cast_slice_mut(&mut words);
+    let data = &mut data[..len];
+    data[..8].copy_from_slice(&PhoenixAccount::Trader.discriminant());
+    data[HEADER..HEADER + 8].copy_from_slice(&(entries.len() as u64).to_le_bytes());
+    data[HEADER + 8..HEADER + 16].copy_from_slice(&(entries.len() as u64).to_le_bytes());
+    for (i, (asset, lots)) in entries.iter().enumerate() {
+        let at = HEADER + 16 + 40 * i;
+        data[at..at + 8].copy_from_slice(&asset.to_le_bytes());
+        data[at + 8..at + 16].copy_from_slice(&lots.to_le_bytes());
+    }
+    let trader = Trader::try_from_account_bytes(data).unwrap();
+    let positions: Vec<Value> = trader
+        .positions()
+        .map(|(asset, position)| {
+            json!({
+                "assetId": asset,
+                "baseLots": position.base_lot_position().as_inner().to_string(),
+            })
+        })
+        .collect();
+    json!({ "hex": hex(data), "positions": positions })
+}
+
 fn vectors() -> Value {
     let (policy, policy_fields) = sample_policy();
     let (config, config_fields) = sample_config();
@@ -499,6 +533,7 @@ fn vectors() -> Value {
             },
         },
         "params": params(),
+        "phoenixTrader": sample_phoenix_trader(),
     })
 }
 

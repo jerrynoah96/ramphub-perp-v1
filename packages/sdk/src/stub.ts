@@ -180,3 +180,14 @@ export function decodeStubMarket(bytes: Uint8Array): StubMarket {
     baseLotDecimals: r.i8(160),
   };
 }
+
+/** Signed position of a stub trader in base lots. */
+export function stubTraderBaseLots(bytes: Uint8Array): bigint {
+  if (
+    bytes.length !== 128 ||
+    !bytesEqual(bytes.subarray(0, 8), ACCOUNT_DISCRIMINATORS.stubTrader)
+  ) {
+    throw new Error("not a stub trader");
+  }
+  return new ByteReader(bytes).i64(80);
+}
