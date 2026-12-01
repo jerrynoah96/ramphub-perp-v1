@@ -278,6 +278,64 @@ impl PhoenixHarness {
         decode_fixture_instruction(ix).expect("fixture instruction decodes")
     }
 
+    /// Replace the fixture maker's resting orders on this market with bids
+    /// at `(usd, base units)` levels (Rise multi-limit-order builder).
+    pub fn place_maker_bids(&mut self, levels: &[(f64, f64)]) {
+        use phoenix_rise::ix::cancel_orders::{CancelAllParams, create_cancel_all_ix};
+        use phoenix_rise::ix::multi_limit_order::{
+            MultiLimitOrderParams, create_place_multi_limit_order_ix,
+        };
+        use phoenix_rise::ix::order_packet::CondensedOrder;
+        let maker = self.ctx.actor("orderbookTrader");
+        let authority = parse_pubkey(&maker.pubkey).unwrap();
+        let trader = parse_pubkey(&maker.trader_account).unwrap();
+        let (gti, atb) = self.arenas();
+        let perp_asset_map = self.address(&self.ctx.fixture.addresses.perp_asset_map);
+        let spline = self.address(&self.market.spline);
+        let lots_per_unit = 10f64.powi(self.market.base_lot_decimals as i32);
+        let cancel: Instruction = create_cancel_all_ix(
+            CancelAllParams::builder()
+                .trader(authority)
+                .trader_account(trader)
+                .perp_asset_map(perp_asset_map)
+                .orderbook(self.orderbook())
+                .spline_collection(spline)
+                .global_trader_index(gti.clone())
+                .active_trader_buffer(atb.clone())
+                .build()
+                .unwrap(),
+        )
+        .unwrap()
+        .into();
+        let place: Instruction = create_place_multi_limit_order_ix(
+            MultiLimitOrderParams::builder()
+                .trader(authority)
+                .trader_account(trader)
+                .perp_asset_map(perp_asset_map)
+                .orderbook(self.orderbook())
+                .spline_collection(spline)
+                .global_trader_index(gti)
+                .active_trader_buffer(atb)
+                .bids(
+                    levels
+                        .iter()
+                        .map(|&(usd, units)| CondensedOrder {
+                            price_in_ticks: self.ticks(usd),
+                            size_in_base_lots: (units * lots_per_unit) as u64,
+                            last_valid_slot: None,
+                        })
+                        .collect(),
+                )
+                .asks(vec![])
+                .symbol(self.symbol)
+                .build()
+                .unwrap(),
+        )
+        .unwrap()
+        .into();
+        expect_ok(self.send(vec![cancel, place], &maker.seed));
+    }
+
     pub fn arenas(&self) -> (Vec<Pubkey>, Vec<Pubkey>) {
         let addresses = &self.ctx.fixture.addresses;
         (

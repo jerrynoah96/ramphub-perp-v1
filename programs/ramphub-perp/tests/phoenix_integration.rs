@@ -306,6 +306,50 @@ fn native_stop_closes_without_the_crank_and_the_owner_withdraws() {
     assert_eq!(h.policy(&keys).status(), Some(PolicyStatus::Closed));
 }
 
+/// A gap below the stop and past the trade slippage bound (1%): the only
+/// bids are at $138.00, under the $138.10 that a 1% bound below the $139.50
+/// stop allows. The native stop still fills in full, because its own
+/// execution bound is wide (DECISIONS.md D-028).
+#[test]
+fn native_stop_fills_after_a_gap_past_the_trade_slippage() {
+    let Some(mut h) = PhoenixHarness::setup("SOL") else {
+        return;
+    };
+    let (keys, _) = h.open_policy("owner-gap", COLLATERAL, h.long_curve(ENTRY));
+    let asset = asset_id(&h, &keys);
+    h.ping_conditionals(&keys);
+    h.move_price(ENTRY * 0.92);
+    h.place_maker_bids(&[(138.0, 20.0)]);
+    let (index, _) = h.active_conditionals(&keys)[0];
+    expect_ok(h.execute_conditional(&keys, index, Direction::LessThan));
+    assert_eq!(h.child_lots(&keys, asset), 0, "the floor closed everything");
+
+    let meta = expect_ok(h.crank(&keys));
+    assert_eq!(step_events(&meta)[0].action, StepAction::FloorHit as u8);
+    assert_eq!(h.policy(&keys).status(), Some(PolicyStatus::Closing));
+}
+
+/// Past the stop with no executor running: the next rebalance closes the
+/// position itself and pays the crank for it.
+#[test]
+fn rebalance_closes_past_the_stop_when_the_floor_did_not_fire() {
+    let Some(mut h) = PhoenixHarness::setup("SOL") else {
+        return;
+    };
+    let (keys, _) = h.open_policy("owner-past", COLLATERAL, h.long_curve(ENTRY));
+    let asset = asset_id(&h, &keys);
+    h.move_price(ENTRY * 0.92);
+    let meta = expect_ok(h.crank(&keys));
+    let event = step_events(&meta)[0];
+    assert_eq!(event.action, StepAction::FloorHit as u8);
+    assert_eq!(event.base_lots_after, 0);
+    assert!(event.tip_paid > 0);
+    assert!(event.equity > 0);
+    assert_eq!(h.child_lots(&keys, asset), 0);
+    assert!(h.active_conditionals(&keys).is_empty(), "floor cancelled");
+    assert_eq!(h.policy(&keys).status(), Some(PolicyStatus::Closing));
+}
+
 #[test]
 fn rebalance_rejects_substituted_venue_accounts() {
     let Some(mut h) = PhoenixHarness::setup("SOL") else {

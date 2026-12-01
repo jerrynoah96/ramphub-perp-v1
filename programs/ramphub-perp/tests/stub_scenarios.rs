@@ -132,6 +132,37 @@ fn scenario_a_steps_down_to_the_stop() {
     assert_eq!(h.policy(&keys.policy).status(), Some(PolicyStatus::Closed));
 }
 
+/// The price gaps past the stop and the native floor never fires (no
+/// executor ran): the next rebalance closes the position itself.
+#[test]
+fn rebalance_closes_a_position_past_its_stop_when_the_floor_did_not_fire() {
+    let prices = [99.0, 98.0, 97.0, 96.0, 95.0, 94.0, 93.0, 92.0, 91.0];
+    let (mut h, owner, keys, equities) = drive(fixture_curve(), &prices);
+    let equity_at_91 = *equities.last().unwrap();
+    h.advance_slots(1);
+    h.set_price(ticks(89.0));
+    let crank = h.funded_signer();
+    let meta = expect_ok(h.rebalance(&crank, &keys));
+    let event = step_events(&meta)[0];
+    assert_eq!(event.action, StepAction::FloorHit as u8);
+    assert_eq!(event.base_lots_after, 0);
+    assert!(event.tip_paid > 0, "closing is work the crank is paid for");
+    assert!(event.equity > 0 && event.equity < equity_at_91);
+    let trader = h.stub_trader(&keys.trader);
+    assert_eq!(trader.base_lots, 0);
+    assert_eq!(trader.floor_active, 0);
+    assert_eq!(h.policy(&keys.policy).status(), Some(PolicyStatus::Closing));
+
+    // Nothing left to do for the crank; the owner collects the equity.
+    h.advance_slots(1);
+    assert!(h.rebalance(&crank, &keys).is_err());
+    let ix = h.close_policy_ix(&owner.pubkey(), &keys, &owner.usdc, 100);
+    expect_ok(h.send(&[ix], &[&owner.keypair]));
+    let returned = h.token_balance(&owner.usdc) as i64 - (900 * USDC) as i64;
+    assert_eq!(returned, event.equity);
+    assert_eq!(h.policy(&keys.policy).status(), Some(PolicyStatus::Closed));
+}
+
 #[test]
 fn scenario_b_steps_up_to_take_profit() {
     let prices = [

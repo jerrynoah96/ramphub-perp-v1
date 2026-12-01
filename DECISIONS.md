@@ -436,3 +436,63 @@ ticket, positions panel) in the style traders already know from perp DEXs.
 - **Scale:** the price scale follows the candles; "Fit zones" stretches it to
   show the stop, take-profit and every zone, which flattens the candles, so
   it is off by default.
+
+## D-027 A local Phoenix exchange mirrored from the live market
+
+Trading on Phoenix itself means mainnet (gated for program-owned traders,
+B-003, and real funds, which need the owner's approval). Locally, the app,
+crank and indexer instead run against Phoenix's real programs:
+
+- **Exchange:** `phoenix-localnet snapshot` (crates/phoenix-localnet) builds
+  the Rise localnet exchange with Phoenix, Ember, Hawkeye and Flight dumped
+  from mainnet, plus the program, in LiteSVM exactly as the integration tests
+  do, and writes the accounts for `solana-test-validator --account-dir`. It
+  applies mainnet's settings where the fixture differs: gated, no deposit
+  cooldown, mainnet's first leverage tier and maintenance factor (read from
+  Phoenix's markets view at start). The fixture's tick sizes stay (finer than
+  mainnet for SOL and ETH). It removes the fixture's spline makers, grants the
+  program's onboarder PDA Phoenix's onboarding permission (what Ellipsis Labs
+  would grant, B-003) and a local executor the stop-loss permission, builds
+  at today's clock (Phoenix accrues funding per interval from its stored
+  timestamps), and skips LiteSVM's feature accounts and standard programs so
+  the validator keeps its own.
+- **Live data:** `ramphub-localnet up --venue phoenix` streams Phoenix's
+  WebSocket (`marketStatsV2`, `orderbook`) and `phoenix-localnet mirror`
+  writes, every 2 s per market, the live mark and oracle prices
+  (`update_oracle_prices_with_ordering`) and the top 15 levels of the live
+  book as the fixture maker's orders (cancel all, multi limit order). Phoenix
+  computes its own mark from them (oracle, perp price and clamped book mid),
+  matches traders against the copied book with its own engine, fees and
+  margin, and accrues funding itself. Test controls hold a market at a price
+  and shift the whole live book with it.
+- **Executor:** Phoenix runs the conditional-order executor on mainnet; the
+  mirror plays it locally, submitting only what Phoenix accepts in
+  simulation.
+- **Rejected:** forking mainnet state (surfpool or `--clone`): the exchange is
+  gated for our traders and a fork freezes the book and oracle, which only
+  Phoenix's keys can update; simulating a book in the stub venue: real
+  matching and margin are the point.
+
+## D-028 The native stop's execution bound, and a crank backstop
+
+Found on the local Phoenix exchange (D-027): Phoenix executes a triggered
+position conditional order as an immediate-or-cancel order that must fill
+in full within its execution price. The floor used the trade slippage bound
+(1% past the trigger), so a gap of more than 1% through the stop left the
+position open (`IOC order does not meet minimum requirements`).
+
+- The stop leg's execution price is now 50% past the trigger
+  (`FLOOR_SLIPPAGE_BPS`): the floor's job is to get out, and an unfilled stop
+  is worse than a poor fill. The take-profit keeps the policy's slippage
+  bound; missing it on a gap leaves a winning position open.
+- Backstop: when the mark is at or past the stop and the position is still
+  open (the floor missed, or no executor ran), `rebalance` closes the whole
+  position with a reduce-only order inside the policy's slippage bound,
+  cancels the floor, records `FloorHit` and pays the tip. A partial fill
+  keeps a floor on the rest and the next rebalance tries again.
+- Tests: `native_stop_fills_after_a_gap_past_the_trade_slippage` fails with a
+  1% bound and passes with the new one on the real binaries;
+  `rebalance_closes_past_the_stop_when_the_floor_did_not_fire` (real Phoenix)
+  and `rebalance_closes_a_position_past_its_stop_when_the_floor_did_not_fire`
+  (stub). THREAT_MODEL.md must record that a gap past 50% still leaves the
+  floor unfilled until the crank or the owner closes.

@@ -138,6 +138,13 @@ pub fn step(
         return Err(RamphubError::InvalidVenueAccounts.into());
     }
 
+    // At or past the stop with the position still open: the native floor did
+    // not fill (a gap past its execution bound, or no executor). Close it here
+    // with the policy's normal slippage bound.
+    if side.adverse_reached(mark, policy.stop_price) {
+        return close_past_stop(policy, ctx, side, mark, lots_before, &market, event);
+    }
+
     let curve = policy.curve().map_err(curve_error)?;
     let max_multiplier = market.max_multiplier.min(policy.max_multiplier);
     let evaluation = evaluate(&curve, &state, mark, max_multiplier);
@@ -224,6 +231,71 @@ pub fn step(
     event.notional_after = notional_u64(notional(event.base_lots_after, price_per_lot));
     event.equity = equity_i64(equity_after);
     finish(policy, event, action, resized)
+}
+
+/// Close the whole position with a reduce-only order. Fully closed: the
+/// floor is recorded as hit and the owner takes over. Partly filled (thin
+/// book): the remainder keeps a native floor and the next step tries again.
+fn close_past_stop(
+    policy: &mut Policy,
+    ctx: &StepContext<'_, '_>,
+    side: Side,
+    mark: u64,
+    lots_before: i64,
+    market: &MarketSnapshot,
+    mut event: StepEvent,
+) -> Result<StepOutcome, ProgramError> {
+    if policy.last_resize_slot == ctx.clock.slot {
+        return Err(RamphubError::AlreadyResizedThisSlot.into());
+    }
+    let current_lots = lots_before.unsigned_abs();
+    let buy = side == Side::Short;
+    let fill = ctx.venue.place_order(
+        ctx.authority,
+        ctx.signer,
+        OrderRequest {
+            buy,
+            base_lots: current_lots,
+            limit_price: slippage_limit(mark, buy, policy.max_slippage_bps),
+            reduce_only: true,
+        },
+    )?;
+    if fill.base_lots == 0 {
+        return Err(RamphubError::OrderNotFilled.into());
+    }
+    let lots_after = current_lots - fill.base_lots;
+    let action = if lots_after == 0 {
+        ctx.venue.cancel_floor(ctx.authority, ctx.signer)?;
+        policy.status = PolicyStatus::Closing as u8;
+        StepAction::FloorHit
+    } else {
+        ctx.venue.set_floor(
+            ctx.payer,
+            ctx.authority,
+            ctx.signer,
+            FloorRequest {
+                side,
+                stop_price: policy.stop_price,
+                take_profit_price: policy.take_profit_price,
+                position_base_lots: lots_after,
+                max_slippage_bps: policy.max_slippage_bps,
+            },
+        )?;
+        StepAction::StepDown
+    };
+    let equity = ctx.venue.position(market)?.equity;
+    let price_per_lot = market.price_per_lot();
+    policy.position_base_lots = signed_lots(side, lots_after);
+    policy.last_equity = equity_i64(equity);
+    policy.last_price = mark;
+    policy.last_update_slot = ctx.clock.slot;
+    policy.last_resize_slot = ctx.clock.slot;
+    event.action = action as u8;
+    event.multiplier_after = policy.effective_multiplier;
+    event.base_lots_after = policy.position_base_lots;
+    event.notional_after = notional_u64(notional(event.base_lots_after, price_per_lot));
+    event.equity = equity_i64(equity);
+    finish(policy, event, action, true)
 }
 
 fn finish(

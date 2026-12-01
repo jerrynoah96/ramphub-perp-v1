@@ -109,6 +109,13 @@ pub struct Fill {
     pub quote_lots: u64,
 }
 
+/// Execution bound of the native stop, in bps past its trigger. Phoenix
+/// executes a triggered stop as an immediate-or-cancel order that must fill
+/// in full within this bound, so a gap past a tight bound would leave the
+/// position open. The floor's job is to get out, so its bound is wide; the
+/// take-profit keeps the policy's normal slippage bound (DECISIONS.md D-028).
+pub const FLOOR_SLIPPAGE_BPS: u16 = 5_000;
+
 /// Native stop-loss and take-profit covering the whole position.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FloorRequest {
