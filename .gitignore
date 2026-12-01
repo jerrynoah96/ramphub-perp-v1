@@ -38,6 +38,7 @@ blob-report/
 *.key
 
 # Local tooling
+.localnet/
 .tools/
 .DS_Store
 .idea/

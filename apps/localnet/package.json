@@ -1,0 +1,34 @@
+{
+  "name": "@ramphub-perp/localnet",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Local validator with the simulated-venue program: config, mock USDC, stub markets, faucet and price controls for development, tests and demos",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "default": "./src/index.ts"
+    }
+  },
+  "bin": {
+    "ramphub-localnet": "./src/cli.ts"
+  },
+  "scripts": {
+    "start": "tsx src/cli.ts up",
+    "cli": "tsx src/cli.ts",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "@ramphub-perp/sdk": "workspace:*",
+    "@solana-program/system": "^0.15.0",
+    "@solana-program/token": "^0.17.0",
+    "@solana/kit": "^8.4.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "tsx": "^4.20.0",
+    "typescript": "~6.0.3",
+    "vitest": "^5.0.3"
+  }
+}
