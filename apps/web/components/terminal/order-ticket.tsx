@@ -132,6 +132,7 @@ export function OrderTicket({
   busy,
   onCustomize,
   onReview,
+  onTour,
 }: {
   market: Market;
   inputs: TicketInputs;
@@ -143,6 +144,8 @@ export function OrderTicket({
   busy: boolean;
   onCustomize: () => void;
   onReview: () => void;
+  /** Shows the guided tour again. */
+  onTour?: () => void;
 }) {
   const long = inputs.side === "long";
   const issue = (field: DraftIssue["field"]) => view.issues.find((i) => i.field === field);
@@ -302,7 +305,7 @@ export function OrderTicket({
         </div>
       </div>
 
-      <div className="grid grid-cols-2 gap-2">
+      <div className="grid grid-cols-2 gap-2" data-tour="floor">
         <TicketField
           label="Stop-loss"
           info="Rests on the exchange and closes everything at this price, even if no one ever rebalances."
@@ -358,7 +361,7 @@ export function OrderTicket({
         />
       </div>
 
-      <div className="flex flex-col gap-1.5">
+      <div className="flex flex-col gap-1.5" data-tour="curve">
         <div className="flex items-center justify-between">
           <span className="flex items-center gap-1 text-[12px] text-muted-foreground">
             Protection
@@ -479,7 +482,7 @@ export function OrderTicket({
           value={`≈ ${formatUsd(priceUsd)}`}
           info="Fills near the current price, or not at all if price moves more than 1% first."
         />
-        <div data-testid="worst-case">
+        <div data-testid="worst-case" data-tour="worst-case">
           <Row
             label="If your stop hits"
             value={view.worstCaseUsd !== null ? `≈ ${formatUsd(view.worstCaseUsd)}` : "--"}
@@ -526,6 +529,15 @@ export function OrderTicket({
       )}
       {blocker && inputs.amount && (
         <p className="-mt-1 text-center text-[11px] text-destructive">{blocker}</p>
+      )}
+      {onTour && (
+        <button
+          type="button"
+          onClick={onTour}
+          className={cn(linkButton, "self-center text-[11px]")}
+        >
+          New here? Take the tour
+        </button>
       )}
     </div>
   );

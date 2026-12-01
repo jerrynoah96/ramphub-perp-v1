@@ -13,6 +13,8 @@ test("open a protected trade with a preset in a few clicks", async ({ page }) =>
     await locator.click();
   };
 
+  // A first-time user sees the tour and skips it.
+  await click(page.getByRole("button", { name: "Skip tour" }));
   await click(page.getByRole("textbox", { name: "Amount" }));
   await page.keyboard.type("100");
   await expect(page.getByRole("textbox", { name: "Stop-loss" })).not.toHaveValue("");

@@ -19,6 +19,7 @@ import { Button } from "../ui/button";
 import { Skeleton } from "../ui/misc";
 import { BottomPanel } from "./bottom-panel";
 import { CandleChart, type ChartLine } from "./candle-chart";
+import { GuidedTour, useTour } from "./guided-tour";
 import { OrderTicket, type TicketInputs } from "./order-ticket";
 import { TickerBar } from "./ticker-bar";
 import { useCandles } from "./use-candles";
@@ -47,6 +48,7 @@ export function TradeTerminal() {
   const [editorOpen, setEditorOpen] = useState(0);
   const [reviewOpen, setReviewOpen] = useState(false);
   const [probe, setProbe] = useState<bigint | null>(null);
+  const tour = useTour();
 
   const market = venue?.markets.find((m) => m.symbol === inputs.symbol) ?? venue?.markets[0];
   const candles = useCandles(market?.symbol, timeframe);
@@ -188,6 +190,7 @@ export function TradeTerminal() {
           busy={pending}
           onCustomize={() => setEditorOpen((n) => n + 1)}
           onReview={() => setReviewOpen(true)}
+          onTour={tour.replay}
         />
       </aside>
 
@@ -223,6 +226,7 @@ export function TradeTerminal() {
         busy={pending}
         onConfirm={openTrade}
       />
+      <GuidedTour open={tour.open && !reviewOpen && editorOpen === 0} onClose={tour.close} />
       <span className="sr-only" aria-live="polite">
         {view.worstCaseUsd !== null
           ? `If your stop hits, you leave with about ${formatUsd(view.worstCaseUsd)}.`
