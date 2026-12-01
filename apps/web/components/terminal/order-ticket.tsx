@@ -5,7 +5,13 @@ import { RotateCcw, ShieldAlert, SlidersHorizontal } from "lucide-react";
 import { useId } from "react";
 
 import { explainError } from "@/lib/explain";
-import { formatLeverage, formatPercent, formatUsd, priceInputValue } from "@/lib/format";
+import {
+  formatLeverage,
+  formatPercent,
+  formatPrice,
+  formatUsd,
+  priceInputValue,
+} from "@/lib/format";
 import { marketRisk, markPriceUsd, priceDecimals, type Market } from "@/lib/market";
 import { PRESET_LABELS, PRESET_SHAPES, PRESET_STYLES, type PresetStyle } from "@/lib/presets";
 import { parseUsd, type DraftIssue, type TradeView } from "@/lib/trade";
@@ -29,6 +35,11 @@ export interface TicketInputs {
   custom: CurveParams | null;
 }
 
+const linkButton = cn(
+  "rounded px-1 text-[11px] font-medium text-protect hover:underline",
+  focusRing,
+);
+
 function TicketField({
   label,
   info,
@@ -39,6 +50,7 @@ function TicketField({
   error,
   action,
   placeholder,
+  fix,
 }: {
   label: string;
   info?: string;
@@ -49,6 +61,8 @@ function TicketField({
   error?: string;
   action?: React.ReactNode;
   placeholder?: string;
+  /** A one-click fix shown with the error. */
+  fix?: { label: string; apply: () => void };
 }) {
   const id = useId();
   return (
@@ -82,9 +96,16 @@ function TicketField({
         {suffix && <span className="shrink-0 text-[12px] text-muted-foreground">{suffix}</span>}
       </div>
       {error ? (
-        <p id={`${id}-e`} className="text-[11px] text-destructive">
-          {error}
-        </p>
+        <div className="flex flex-col items-start gap-1">
+          <p id={`${id}-e`} role="alert" className="text-[11px] leading-4 text-destructive">
+            {error}
+          </p>
+          {fix && (
+            <button type="button" className={linkButton} onClick={fix.apply}>
+              {fix.label}
+            </button>
+          )}
+        </div>
       ) : hint ? (
         <p id={`${id}-h`} className="text-[11px] text-muted-foreground">
           {hint}
@@ -115,11 +136,6 @@ function Row({
     </div>
   );
 }
-
-const linkButton = cn(
-  "rounded px-1 text-[11px] font-medium text-protect hover:underline",
-  focusRing,
-);
 
 export function OrderTicket({
   market,
@@ -239,7 +255,20 @@ export function OrderTicket({
           inputs.amount && amountIssue?.field === "amount"
             ? amountIssue.message
             : short
-              ? "More than your balance"
+              ? `More than your ${formatUsd(usdcBalance!)} balance. Lower it, or use all of it.`
+              : undefined
+        }
+        fix={
+          inputs.amount && amountIssue?.field === "amount" && amountIssue.fix
+            ? {
+                label: amountIssue.fix.label,
+                apply: () => set({ amount: String(amountIssue.fix!.usd) }),
+              }
+            : short
+              ? {
+                  label: `Use ${formatUsd(usdcBalance!)}`,
+                  apply: () => set({ amount: String(Math.floor(usdcBalance! * 100) / 100) }),
+                }
               : undefined
         }
       />
@@ -317,6 +346,14 @@ export function OrderTicket({
             ) : undefined
           }
           error={stopIssue?.field === "stop" ? stopIssue.message : undefined}
+          fix={
+            stopIssue?.field === "stop" && stopIssue.fix
+              ? {
+                  label: `Use ${formatPrice(stopIssue.fix.usd)}`,
+                  apply: () => set({ stop: priceInputValue(stopIssue.fix!.usd, decimals) }),
+                }
+              : undefined
+          }
           action={
             inputs.stop !== null ? (
               <button
@@ -342,21 +379,19 @@ export function OrderTicket({
             ) : undefined
           }
           error={tpIssue?.field === "takeProfit" ? tpIssue.message : undefined}
-          action={
-            tpIssue?.field === "takeProfit" && tpIssue.fix ? (
-              <button
-                type="button"
-                className={linkButton}
-                onClick={() =>
-                  set({
-                    takeProfit:
-                      tpIssue.fix!.usd === null ? "" : priceInputValue(tpIssue.fix!.usd, decimals),
-                  })
+          fix={
+            tpIssue?.field === "takeProfit" && tpIssue.fix
+              ? {
+                  label: tpIssue.fix.label,
+                  apply: () =>
+                    set({
+                      takeProfit:
+                        tpIssue.fix!.usd === null
+                          ? ""
+                          : priceInputValue(tpIssue.fix!.usd, decimals),
+                    }),
                 }
-              >
-                {tpIssue.fix.usd === null ? "Remove" : "Fix"}
-              </button>
-            ) : undefined
+              : undefined
           }
         />
       </div>

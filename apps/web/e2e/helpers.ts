@@ -34,3 +34,20 @@ export async function connect(page: Page) {
     page.getByRole("button", { name: /^[1-9A-HJ-NP-Za-km-z]{4}\.\.\.[1-9A-HJ-NP-Za-km-z]{4}$/ }),
   ).toBeVisible();
 }
+
+/** Mark the first-run tour as seen (for tests about something else). */
+export async function noTour(page: Page) {
+  await page.addInitScript(() => {
+    try {
+      localStorage.setItem("bp-tour-done", "1");
+    } catch {
+      // ignore
+    }
+  });
+}
+
+/** The order ticket's main button (Long SOL / Short SOL / Enter a size). */
+export const ticketButton = (page: Page) =>
+  page.getByRole("complementary", { name: "Order ticket" }).getByRole("button", {
+    name: /^(Long|Short) [A-Z]+$/,
+  });

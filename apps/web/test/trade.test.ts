@@ -49,6 +49,11 @@ describe("deriveTrade", () => {
     expect(deriveTrade(draft({ amount: "5" }), SOL).issues[0]).toMatchObject({
       field: "amount",
       message: "Put in at least $10.",
+      fix: { label: "Use $10", usd: 10 },
+    });
+    expect(deriveTrade(draft({ takeProfit: "abc" }), SOL).issues[0]).toMatchObject({
+      field: "takeProfit",
+      fix: { label: "Remove it", usd: null },
     });
     const noStop = deriveTrade(draft({ stop: "" }), SOL).issues.find((i) => i.field === "stop");
     expect(noStop).toMatchObject({ fix: { label: "Suggest one" } });

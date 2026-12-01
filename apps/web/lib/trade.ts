@@ -81,7 +81,7 @@ export function parseUsd(text: string): number | null {
 }
 
 export type DraftIssue =
-  | { field: "amount"; message: string }
+  | { field: "amount"; message: string; fix?: { label: string; usd: number } }
   | { field: "stop"; message: string; fix?: { label: string; usd: number } }
   | { field: "takeProfit"; message: string; fix?: { label: string; usd: number | null } }
   | { field: "leverage"; message: string; fix?: { label: string; leverage: number } }
@@ -134,7 +134,11 @@ export function deriveTrade(draft: Draft, market: Market): TradeView {
 
   if (amount === null) issues.push({ field: "amount", message: "Enter how much USDC to put in." });
   else if (amount < MIN_COLLATERAL_USD) {
-    issues.push({ field: "amount", message: `Put in at least $${MIN_COLLATERAL_USD}.` });
+    issues.push({
+      field: "amount",
+      message: `Put in at least $${MIN_COLLATERAL_USD}.`,
+      fix: { label: `Use $${MIN_COLLATERAL_USD}`, usd: MIN_COLLATERAL_USD },
+    });
   }
   if (draft.leverage > risk.maxMultiplier) {
     issues.push({
@@ -166,7 +170,11 @@ export function deriveTrade(draft: Draft, market: Market): TradeView {
   }
   const takeProfitUsd = parseUsd(draft.takeProfit);
   if (draft.takeProfit.trim() !== "" && takeProfitUsd === null) {
-    issues.push({ field: "takeProfit", message: "Enter a price, or leave it empty for none." });
+    issues.push({
+      field: "takeProfit",
+      message: "That isn't a price. Enter one, or leave it empty for no take-profit.",
+      fix: { label: "Remove it", usd: null },
+    });
     return base;
   }
   if (takeProfitUsd !== null) {
