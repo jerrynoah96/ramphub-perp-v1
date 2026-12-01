@@ -14,7 +14,14 @@ export interface ChainAccount {
 }
 
 export type SendResult =
-  | { ok: true; signature: string; events: StepEvent[]; logs: string[] }
+  | {
+      ok: true;
+      signature: string;
+      events: StepEvent[];
+      logs: string[];
+      /** Compute units the transaction used, when the cluster reports it. */
+      unitsConsumed?: bigint;
+    }
   | { ok: false; code: number | null; message: string; logs: string[] };
 
 export interface Chain {

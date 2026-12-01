@@ -3,6 +3,7 @@
 import type { Address } from "@solana/kit";
 import {
   conditionalOrdersAddress,
+  splineAddress,
   stubTraderAddress,
   stubTraderBaseLots,
   stubVenue,
@@ -32,12 +33,22 @@ export interface VenueBuilder {
 export class PhoenixVenueBuilder implements VenueBuilder {
   private readonly markets: Map<Address, PhoenixMarketKeys>;
 
+  /** Markets not listed are derived from the orderbook (spline PDA). */
   constructor(
     private readonly chain: Chain,
     private readonly exchange: PhoenixExchangeKeys,
-    markets: PhoenixMarketKeys[],
+    markets: PhoenixMarketKeys[] = [],
   ) {
     this.markets = new Map(markets.map((m) => [m.orderbook, m]));
+  }
+
+  private async market(orderbook: Address): Promise<PhoenixMarketKeys> {
+    let market = this.markets.get(orderbook);
+    if (!market) {
+      market = { symbol: "", orderbook, spline: await splineAddress(orderbook) };
+      this.markets.set(orderbook, market);
+    }
+    return market;
   }
 
   async position(policy: Policy): Promise<bigint | null> {
@@ -46,8 +57,7 @@ export class PhoenixVenueBuilder implements VenueBuilder {
   }
 
   async trading(policy: Policy, _authority: Address, config: Config): Promise<VenueAccounts> {
-    const market = this.markets.get(policy.market);
-    if (!market) throw new Error(`unknown Phoenix market ${policy.market}`);
+    const market = await this.market(policy.market);
     const input: VenueTailInput = {
       funding: false,
       exchange: this.exchange,

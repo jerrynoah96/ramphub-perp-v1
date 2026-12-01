@@ -153,6 +153,7 @@ function result(
     signature: getSignatureFromTransaction(tx),
     events: stepEventsFromInnerInstructions(inner),
     logs: outcome.logs(),
+    unitsConsumed: outcome.computeUnitsConsumed(),
   };
 }
 

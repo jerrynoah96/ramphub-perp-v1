@@ -39,6 +39,24 @@ export function computeUnitLimit(units: number): Instruction {
   return { programAddress: COMPUTE_BUDGET_PROGRAM, accounts: [], data };
 }
 
+/** `SetComputeUnitPrice` (priority fee per compute unit, in micro-lamports). */
+export function computeUnitPrice(microLamports: bigint): Instruction {
+  const data = new Uint8Array(9);
+  data[0] = 3;
+  new DataView(data.buffer).setBigUint64(1, microLamports, true);
+  return { programAddress: COMPUTE_BUDGET_PROGRAM, accounts: [], data };
+}
+
+/** Solana's per-transaction compute ceiling, used for the simulation. */
+export const MAX_COMPUTE_UNITS = 1_400_000;
+
+/** Limit to send with after a simulation used `units`: 20% headroom plus a margin. */
+export function sendLimit(units: bigint | undefined, fallback: number): number {
+  if (units === undefined || units === 0n) return fallback;
+  const padded = Math.ceil(Number(units) * 1.2) + 10_000;
+  return Math.min(padded, MAX_COMPUTE_UNITS);
+}
+
 /** Errors that only mean someone else got there first or the market moved. */
 const BENIGN_ERRORS = new Set<number>([
   PROGRAM_ERRORS.NothingToDo.code,
@@ -52,7 +70,10 @@ export interface CrankOptions {
   venue: VenueBuilder;
   markets: MarketSource;
   planner?: PlannerOptions;
+  /** Compute limit when the simulation does not report usage. */
   computeUnits?: number;
+  /** Priority fee in micro-lamports per compute unit (0 = none). */
+  priorityFeeMicroLamports?: bigint;
   /** Plan and simulate, but never send. */
   dryRun?: boolean;
   log?: (entry: Record<string, unknown>) => void;
@@ -190,18 +211,21 @@ export class Crank {
   ) {
     const { authority, tipVault } = await this.pdas(candidate.address);
     const venue = await this.options.venue.trading(candidate.policy, authority, config);
-    const instructions = [
-      computeUnitLimit(this.options.computeUnits ?? 1_000_000),
-      await rebalanceInstruction({
-        caller: this.chain.payer,
-        policy: candidate.address,
-        authority,
-        tipVault,
-        venue,
-        programId: this.programId,
-      }),
+    const rebalance = await rebalanceInstruction({
+      caller: this.chain.payer,
+      policy: candidate.address,
+      authority,
+      tipVault,
+      venue,
+      programId: this.programId,
+    });
+    const fee = this.options.priorityFeeMicroLamports ?? 0n;
+    const withBudget = (units: number) => [
+      computeUnitLimit(units),
+      ...(fee > 0n ? [computeUnitPrice(fee)] : []),
+      rebalance,
     ];
-    const simulation = await this.chain.simulate(instructions);
+    const simulation = await this.chain.simulate(withBudget(MAX_COMPUTE_UNITS));
     if (!simulation.ok) {
       this.recordFailure(candidate, simulation, report);
       return;
@@ -210,7 +234,9 @@ export class Crank {
       report.simulatedOnly.push(candidate.address);
       return;
     }
-    const result = await this.chain.send(instructions);
+    // The priority fee is paid on the limit, so send with what the step needs.
+    const limit = sendLimit(simulation.unitsConsumed, this.options.computeUnits ?? 1_000_000);
+    const result = await this.chain.send(withBudget(limit));
     if (!result.ok) {
       this.recordFailure(candidate, result, report);
       return;
