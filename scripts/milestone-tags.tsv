@@ -1,2 +1,3 @@
 # tag	commit	message
 v0.1-curve-math	4d52b18fb7cae3f6626ef3f457175b1929f472b3	Milestone 2: curve-math in Rust and TypeScript with shared fixture vectors
+v0.2-program-stubbed	83f00a88370123e8acf811afd238e9be07e5a577	Milestone 3: program accounts and instructions with the venue stubbed
