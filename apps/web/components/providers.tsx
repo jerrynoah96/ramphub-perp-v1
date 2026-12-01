@@ -19,6 +19,8 @@ import {
 import { Toaster } from "sonner";
 
 import { config } from "@/lib/config";
+import { recordPrice } from "@/lib/history";
+import { markPriceUsd } from "@/lib/market";
 import { loadVenue, type Venue } from "@/lib/markets";
 import { sendWithWallet, type Sent, type Stage } from "@/lib/send";
 
@@ -158,6 +160,7 @@ function VenueProvider({ children }: { children: React.ReactNode }) {
       loadVenue().then(
         (next) => {
           if (cancelled) return;
+          for (const market of next.markets) recordPrice(market.symbol, markPriceUsd(market));
           setVenue(next);
           setError(null);
         },
