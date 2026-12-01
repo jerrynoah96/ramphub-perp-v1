@@ -625,6 +625,11 @@ impl<'a> Venue<'a> {
                             PARENT_SUBACCOUNT_INDEX,
                         ),
                     )?;
+                    // An ungated exchange registers traders ready to trade
+                    // and refuses delegated capability changes.
+                    if Self::with_trader_header(self.parent_trader, |header| header.is_ready())? {
+                        return Ok(());
+                    }
                 }
                 self.enable_delegated(onboarder, permission, &signer)
             }
@@ -989,8 +994,14 @@ impl<'a> Venue<'a> {
         request: OrderRequest,
     ) -> ProgramResult {
         match &self.flight {
-            Some(flight) => self.flight_market_order(flight, authority, authority_signer, request),
-            None => self.native_market_order(authority, authority_signer, request),
+            // Flight then moves the builder fee out of the child's
+            // collateral, which Phoenix refuses within its deposit cooldown.
+            // No resize (least of all a step down) may wait for a fee, so the
+            // fee is waived until the cooldown ends (D-020).
+            Some(flight) if !self.in_deposit_cooldown()? => {
+                self.flight_market_order(flight, authority, authority_signer, request)
+            }
+            _ => self.native_market_order(authority, authority_signer, request),
         }
     }
 
