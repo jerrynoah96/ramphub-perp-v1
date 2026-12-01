@@ -8,7 +8,7 @@
 | 1   | Research and spike                                          | done; harness run blocked by B-001 |                      |
 | 2   | `curve-math` (Rust + TypeScript) with shared vectors        | done                               | v0.1-curve-math      |
 | 3   | Program accounts and instructions, Phoenix CPI stubbed      | done                               | v0.2-program-stubbed |
-| 4   | Phoenix CPI integration on the local harness                | not started                        |                      |
+| 4   | Phoenix CPI integration on the local harness                | code done; run blocked by B-001    | v0.3-phoenix-cpi     |
 | 5   | Flight Code integration and fee config                      | not started                        |                      |
 | 6   | Crank bot and indexer                                       | not started                        |                      |
 | 7   | Frontend: new trade, curve editor, what-if, position, close | not started                        |                      |
@@ -43,9 +43,21 @@
   33 LiteSVM tests including fixture scenarios A to E matched exactly against a
   curve-math replica. Run with `scripts/test-program.sh`.
 
+- M4: real Phoenix venue (`venue/phoenix.rs`): PDA trader attach, isolated
+  child registration and sync, Ember + Phoenix deposit, market orders,
+  100% position conditional order as the native floor (D-016), Hawkeye equity,
+  sweep/withdraw/Ember back to the owner, re-runnable close for queued
+  withdrawals (D-017), strict account validation (D-018). Unit tests check the
+  in-place account readers against the Rise views on a mainnet perp asset map
+  snapshot. Eight integration tests (`tests/phoenix_integration.rs`: open with
+  native floor, onboarding required, step down with reduce-only, step up,
+  conditional-slot reuse, close, native stop without crank, spoofed accounts)
+  compile and skip here; they run with `scripts/test-integration.sh` once
+  B-001 is resolved.
+
 ## Next
 
-- M4: real Phoenix venue (CPI through `phoenix-rise`) and harness tests.
+- M5: Flight Code integration and fee config.
 
 ## Known issues
 

@@ -69,11 +69,15 @@ config.
 `[b"authority", policy]`. Its Phoenix cross-margin parent account
 (`trader_pda_index = 0`, `subaccount_index = 0`) is only the deposit and
 withdrawal landing account. The position lives in an isolated child subaccount
-(`subaccount_index = 1`, `max_positions = 1`) that is synced from the parent and
-funded with `TransferCollateral`; closing sweeps it back with
-`TransferCollateralChildToParent`. This mirrors the Rise
-`register_subaccount_sync_transfer_and_market_order` and
-`close_subaccount_position_and_sweep` examples.
+(`subaccount_index = 1`, `max_positions = 1`) that is synced from the parent.
+Collateral is deposited straight into the child (the Rise transaction builder's
+`IsolatedCollateralFlow::Deposit` path); closing sweeps it back with
+`TransferCollateralChildToParent` and withdraws from the parent. This mirrors
+the Rise `register_subaccount_sync_transfer_and_market_order` and
+`close_subaccount_position_and_sweep` examples. The child is registered with
+`disable_collateral_sweep` so nobody can move its collateral to the parent
+between steps (Phoenix allows permissionless child-to-parent sweeps
+otherwise).
 
 **Evidence from Rise:** the typed CPI wrappers in `phoenix-rise-ix::cpi` write
 explicit signer flags (`write_account(.., is_signer = true)` for the trader
@@ -221,3 +225,68 @@ config after deployment. The admin can change the Flight fee (capped at
 10 bps), the staleness threshold and a pause flag that only blocks
 `create_policy`; rebalances, curve edits, closes and tip withdrawals are never
 pausable.
+
+## D-016 Native floor: one position conditional order at 100%
+
+**Decision:** the stop-loss and take-profit are a single Phoenix
+`PlacePositionConditionalOrder` on the isolated child with `size_percent = 100`,
+an IOC stop leg and an IOC take-profit leg, each with an execution price
+`max_slippage_bps` beyond its trigger. The Rise SDK documents this shape as the
+full-position TP/SL ("both triggers share one position conditional and cancel
+together when one executes"). The child's conditional-orders account
+(`["conditional_orders", child]`, capacity 8 like the Rise default) is created
+by `create_policy`.
+
+Every resize, curve edit and close cancels every active conditional order of
+the market and places a fresh one, instead of trusting that a percent-sized
+order follows later size changes. That costs two extra CPIs per resize but
+cannot leave part of a grown position unprotected. Phoenix's executor fires the
+order without any Ramphub Perp involvement; the next `rebalance` records
+`FloorHit` or `TakeProfitHit` and hands the policy to its owner.
+
+**Rejected:** the legacy `PlaceStopLoss` account (deprecated since Rise 0.6.4
+and scheduled for removal); fixed-lot conditional orders (would need a resize
+on every step anyway and expose a window if one were missed).
+
+**To verify on real binaries (B-001):** that cancelled slots are reused
+(`repeated_resizes_reuse_conditional_order_slots` performs 12 replacements on
+an 8-slot account) and that the executor closes 100% after a step-up.
+
+## D-017 Collateral path and late withdrawals
+
+Owner USDC -> authority USDC ATA (owner-signed SPL transfer) -> Ember deposit
+-> authority Phoenix-token ATA -> Phoenix deposit into the child, all signed by
+the authority PDA, in `create_policy`. Closing reverses it: sweep child to
+parent, withdraw `min(free, withdrawable)` from the parent (Hawkeye
+`ViewMargin`), approve Ember and convert back to USDC, then transfer every
+unit to the owner's USDC account. The authority's ATAs are created
+idempotently with the owner as payer and are only ever spent by the program
+towards the owner.
+
+Phoenix can queue a withdrawal (withdraw cooldown or rate limit) so the tokens
+arrive later. `close_policy` is therefore re-runnable on a closed policy: it
+only sweeps and forwards whatever has arrived (event action `Withdraw`) and
+fails with `NothingToDo` when there is nothing. Funds can only ever go to the
+recorded owner.
+
+## D-018 Phoenix venue validation and known limits
+
+Accounts the program reads are pinned: Phoenix, Hawkeye, Ember and the ATA
+program by id; the global configuration and log authority by mainnet address;
+the perp asset map, first arena accounts, canonical mint, global vault and
+withdraw queue against the global configuration; USDC and the canonical mint
+against the Ember state; the market by locating its orderbook in the perp
+asset map; parent, child and orderbook against the policy. Accounts that are
+only forwarded (spline, other arenas) are validated by Phoenix. The perp asset
+map is read in place at offsets derived from the Rise layouts and checked
+against the Rise views on a mainnet snapshot in unit tests (the Rise iterator
+copies 1.6 KB per market, too much for the SBF stack budget).
+
+Known limits, tracked for M10:
+
+- The market maximum leverage is the first leverage tier's. Phoenix lowers it
+  for positions above `tier0_upper_bound`; such an increase would be rejected
+  by Phoenix (the step fails and is retried) rather than over-leveraging.
+- `create_policy` and `close_policy` carry 30+ accounts, so mainnet
+  transactions need an address lookup table (the crank and frontend build one
+  per market).
