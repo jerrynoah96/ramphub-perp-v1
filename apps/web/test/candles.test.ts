@@ -65,7 +65,7 @@ describe("candles", () => {
     expect(stitchCandles(remote, local)).toEqual([
       remote[0],
       remote[1],
-      { time: 120, open: 101, high: 104, low: 101, close: 104 },
+      { time: 120, open: 101, high: 104, low: 101, close: 104, volume: 9 },
       local[1],
     ]);
     expect(stitchCandles(remote, [])).toBe(remote);

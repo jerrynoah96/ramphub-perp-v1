@@ -421,13 +421,18 @@ ticket, positions panel) in the style traders already know from perp DEXs.
   tools, indicators) but needs an approved licence and may not be committed
   to a public repository (B-006); the TradingView embed widget, which only
   shows TradingView's own symbols and cannot draw the curve.
-- **Data:** Phoenix's public candles (`/v1/candles/{symbol}`, 1m to 1d, with
-  USD volume) for history, display only; the program never reads them. On
-  the local network the simulated markets start at Phoenix's live price, so
-  the chart shows Phoenix's candles up to the bucket where the cluster's own
-  prices begin (control API `/history`) and the local candles after it. The
-  cluster can random-walk its prices (`--noise`, 3 bps in `dev-local.sh`) so
-  the live candles move. Prices seen in the browser fill any gaps.
+- **Data:** live everywhere. Phoenix's public candles (`/v1/candles/{symbol}`,
+  1m to 1d, with USD volume) give the history, display only; the program
+  never reads them. On the local network the simulated markets follow
+  Phoenix's live mark price on every 2 s refresh (`ramphub-localnet up
+--live`, used by `dev-local.sh`), so the chain, the crank and the chart see
+  the real market. The chart shows Phoenix's candles up to the bucket where
+  the cluster's own prices begin (control API `/history`, which is what the
+  program saw) and the local candles after it, with Phoenix's volume for the
+  same buckets. Test controls (control API `/price`, `/path`) hold a market
+  at a chosen price to force a step down, step up or pullback; `/live` hands
+  it back. If Phoenix does not answer, the market holds its last price;
+  `--noise` random-walks instead, for offline use.
 - **Scale:** the price scale follows the candles; "Fit zones" stretches it to
   show the stop, take-profit and every zone, which flattens the candles, so
   it is off by default.

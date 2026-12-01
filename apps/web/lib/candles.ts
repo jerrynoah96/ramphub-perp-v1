@@ -1,9 +1,10 @@
 /**
  * Candles for the chart. History comes from Phoenix's public candles (display
  * only, never trusted by the program). On the local network the simulated
- * markets start at Phoenix's live price, so their own prices (the control
- * API's history) continue Phoenix's candles from the moment the cluster
- * started. Prices seen while the app is open fill any gaps.
+ * markets follow Phoenix's live price, so their own prices (the control
+ * API's history, which is what the program sees) continue Phoenix's candles
+ * from the moment the cluster started. Prices seen while the app is open
+ * fill any gaps.
  */
 
 import { config } from "./config";
@@ -131,11 +132,17 @@ export async function loadHistory(symbol: string): Promise<Sample[]> {
 
 /**
  * Remote history up to the bucket where local prices begin, then local
- * candles. Volume only exists for the remote part.
+ * candles, which take the remote volume of the same bucket (the local
+ * cluster follows the live price, so that is the market's real volume).
  */
-export function stitchCandles(remote: Candle[], local: Candle[]): Candle[] {
-  const first = local[0];
-  if (!first) return remote;
+export function stitchCandles(remote: Candle[], ownPrices: Candle[]): Candle[] {
+  if (ownPrices.length === 0) return remote;
+  const volumes = new Map(remote.map((c) => [c.time, c.volume]));
+  const local = ownPrices.map((c) => {
+    const volume = volumes.get(c.time);
+    return volume === undefined ? c : { ...c, volume };
+  });
+  const first = local[0]!;
   const before = remote.filter((c) => c.time < first.time);
   // Open the first local candle at the last remote close so they join up.
   const seam = before.at(-1);

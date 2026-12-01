@@ -1,7 +1,7 @@
 "use client";
 
 import { FlaskConical, X } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
 
 import { config } from "@/lib/config";
@@ -25,9 +25,13 @@ async function control(path: string, body: unknown) {
   );
 }
 
+type Modes = Record<string, "live" | "manual">;
+
 /**
- * Local network only: move the simulated market and fund the wallet, so a
- * step down, a step up or a pullback can be watched end to end.
+ * Local network only. The simulated markets follow Phoenix's live price;
+ * moving one here holds it at that price (manual) until it is handed back,
+ * so a step down, a step up or a pullback can be forced and watched end to
+ * end. Also funds the wallet.
  */
 export function DevPanel() {
   const { venue, refresh } = useVenue();
@@ -35,6 +39,22 @@ export function DevPanel() {
   const [open, setOpen] = useState(false);
   const [symbol, setSymbol] = useState("SOL");
   const [busy, setBusy] = useState(false);
+  const [modes, setModes] = useState<Modes>({});
+  useEffect(() => {
+    if (!open || !config.controlUrl) return;
+    let cancelled = false;
+    const load = () =>
+      fetchJson<Modes>(`${config.controlUrl}/modes`).then(
+        (next) => !cancelled && setModes(next),
+        () => undefined,
+      );
+    void load();
+    const timer = setInterval(load, 3_000);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [open]);
   if (!config.controlUrl) return null;
   const market = venue?.markets.find((m) => m.symbol === symbol) ?? venue?.markets[0];
   const price = market ? markPriceUsd(market) : 0;
@@ -45,6 +65,7 @@ export function DevPanel() {
     try {
       const usd = Number((price * factor).toFixed(4));
       await control("/price", { symbol: market.symbol, usd });
+      setModes((m) => ({ ...m, [market.symbol]: "manual" }));
       refresh();
     } catch (error) {
       toast.error("Couldn't move the price", { description: (error as Error).message });
@@ -52,6 +73,22 @@ export function DevPanel() {
       setBusy(false);
     }
   };
+
+  const followLive = async () => {
+    if (!market) return;
+    setBusy(true);
+    try {
+      setModes((await control("/live", { symbol: market.symbol })) as Modes);
+      refresh();
+    } catch (error) {
+      toast.error("Couldn't switch back to the live price", {
+        description: (error as Error).message,
+      });
+    } finally {
+      setBusy(false);
+    }
+  };
+  const mode = market ? modes[market.symbol] : undefined;
 
   const fund = async () => {
     if (!address) return;
@@ -98,7 +135,8 @@ export function DevPanel() {
         </Button>
       </div>
       <p className="mb-3 text-xs text-muted-foreground">
-        Local network only. Moves the simulated market; the crank reacts within a few seconds.
+        Local network only. Markets follow Phoenix's live price; a move here holds the market at
+        your price until you switch it back. The crank reacts within a few seconds.
       </p>
       <label className="mb-1 block text-xs font-medium" htmlFor="dev-market">
         Market
@@ -118,6 +156,22 @@ export function DevPanel() {
           </option>
         ))}
       </select>
+      {mode && (
+        <div className="mb-3 flex items-center justify-between gap-2 text-xs">
+          <span className="flex items-center gap-1.5">
+            <span
+              aria-hidden
+              className={cn("h-1.5 w-1.5 rounded-full", mode === "live" ? "bg-long" : "bg-floor")}
+            />
+            {mode === "live" ? "Following the live price" : "Held at your price"}
+          </span>
+          {mode === "manual" && (
+            <Button variant="ghost" size="sm" className="h-7" disabled={busy} onClick={followLive}>
+              Back to live
+            </Button>
+          )}
+        </div>
+      )}
       <div className="mb-3 grid grid-cols-4 gap-1">
         {[0.95, 0.99, 1.01, 1.05].map((factor) => (
           <Button
