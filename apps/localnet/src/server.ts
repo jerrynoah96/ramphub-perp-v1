@@ -1,6 +1,7 @@
 /**
  * Local control API for development, demos and browser tests: the
- * deployment, a faucet, and the stub markets' prices. Listens on 127.0.0.1
+ * deployment, a faucet, and the stub markets' prices (following Phoenix's
+ * live price unless set by hand). Listens on 127.0.0.1
  * only and exists only for the local cluster; nothing on a real cluster has
  * an equivalent.
  */
@@ -69,6 +70,15 @@ export async function handle(
   const { rpc, deployment, admin, feed } = context;
   if (method === "GET" && path === "/deployment") return deployment;
   if (method === "GET" && path === "/prices") return feed.prices();
+  if (method === "GET" && path === "/modes") return feed.modes();
+  if (method === "POST" && path === "/live") {
+    const symbol =
+      payload.symbol === undefined
+        ? undefined
+        : marketBySymbol(deployment, String(payload.symbol)).symbol;
+    feed.follow(symbol);
+    return feed.modes();
+  }
   if (method === "GET" && path === "/history") {
     const symbol = String(query.get("symbol") ?? "");
     const since = Number(query.get("since") ?? 0);

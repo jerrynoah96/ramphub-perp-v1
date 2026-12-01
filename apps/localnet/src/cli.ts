@@ -34,9 +34,11 @@ const DEPLOYMENT_PATH = join(STATE_DIR, "deployment.json");
 
 const USAGE = `ramphub-localnet <command> [options]
 
-  up [--port 8899] [--control-port 8788] [--keep] [--noise <bps>]
+  up [--port 8899] [--control-port 8788] [--keep] [--live] [--noise <bps>]
                                                     start and bootstrap (--keep reuses the ledger;
-                                                    --noise random-walks prices on every refresh)
+                                                    --live follows Phoenix's mark price until a
+                                                    market is set by hand; --noise random-walks
+                                                    prices instead, for offline use)
   fund <wallet> [--sol 10] [--usdc 1000]            fund a wallet
   price <SYMBOL> <usd>                              set a market price (cluster must be up)
 `;
@@ -67,6 +69,7 @@ async function up(argv: string[]) {
       keep: { type: "boolean", default: false },
       interval: { type: "string", default: "2000" },
       noise: { type: "string", default: "0" },
+      live: { type: "boolean", default: false },
     },
   });
   const rpcPort = Number(values.port);
@@ -115,6 +118,8 @@ async function up(argv: string[]) {
 
   const feed = new PriceFeed(rpc, deployment, admin, (event) => log({ ...event }), {
     noiseBps: Number(values.noise),
+    // Phoenix's mark price on every refresh; a slow answer skips one refresh.
+    ...(values.live ? { live: (symbols: string[]) => livePrices(symbols, 1_500) } : {}),
   });
   feed.start(Number(values.interval));
   const controlPort = Number(values["control-port"]);

@@ -157,7 +157,15 @@ export interface FeedOptions {
   noiseBps?: number;
   /** Samples kept per market (2 s apart: 10,800 = six hours). */
   historyLimit?: number;
+  /**
+   * Follow a live price on every refresh (Phoenix's mark price in the CLI).
+   * A market set by hand (`set`, `queuePath`) stays where it was put until
+   * `follow` hands it back. Markets the source has no price for hold still.
+   */
+  live?: (symbols: string[]) => Promise<Map<string, number>>;
 }
+
+export type PriceMode = "live" | "manual";
 
 /** Standard normal sample (Box-Muller). */
 function gaussian(): number {
@@ -170,6 +178,8 @@ export class PriceFeed {
   private readonly targets = new Map<string, number>();
   private readonly paths = new Map<string, number[]>();
   private readonly samples = new Map<string, HistorySample[]>();
+  /** Markets moved by hand: not following the live price. */
+  private readonly pinned = new Set<string>();
   private timer: NodeJS.Timeout | null = null;
   private queue: Promise<unknown> = Promise.resolve();
 
@@ -223,6 +233,7 @@ export class PriceFeed {
   set(symbol: string, usd: number): Promise<Address[]> {
     const market = marketBySymbol(this.deployment, symbol);
     this.paths.delete(market.symbol);
+    this.pinned.add(market.symbol);
     return this.exclusive(async () => {
       this.onEvent({ event: "price", symbol: market.symbol, usd });
       return this.publish(market, usd);
@@ -233,6 +244,27 @@ export class PriceFeed {
   queuePath(symbol: string, prices: number[]) {
     const market = marketBySymbol(this.deployment, symbol);
     this.paths.set(market.symbol, [...prices]);
+    this.pinned.add(market.symbol);
+  }
+
+  /** Hand `symbol` (every market if omitted) back to the live price. */
+  follow(symbol?: string) {
+    const symbols = symbol
+      ? [marketBySymbol(this.deployment, symbol).symbol]
+      : this.deployment.markets.map((m) => m.symbol);
+    for (const s of symbols) {
+      this.pinned.delete(s);
+      this.paths.delete(s);
+    }
+  }
+
+  /** Whether each market follows the live price or was set by hand. */
+  modes(): Record<string, PriceMode> {
+    const out: Record<string, PriceMode> = {};
+    for (const market of this.deployment.markets) {
+      out[market.symbol] = this.options.live && !this.pinned.has(market.symbol) ? "live" : "manual";
+    }
+    return out;
   }
 
   /** Current target prices in USD. */
@@ -244,14 +276,24 @@ export class PriceFeed {
     });
   }
 
-  tick(): Promise<void> {
+  async tick(): Promise<void> {
+    // Fetch outside the queue so a slow source never delays a manual move.
+    const following = this.deployment.markets
+      .map((m) => m.symbol)
+      .filter((s) => !this.pinned.has(s));
+    const live =
+      this.options.live && following.length > 0
+        ? await this.options.live(following).catch(() => new Map<string, number>())
+        : new Map<string, number>();
     return this.exclusive(async () => {
       for (const market of this.deployment.markets) {
         const next = this.paths.get(market.symbol)?.shift();
         if (next !== undefined) this.onEvent({ event: "price", symbol: market.symbol, usd: next });
-        let usd = next ?? (await this.target(market));
+        // Pinned in the meantime: the live price no longer applies.
+        const livePrice = this.pinned.has(market.symbol) ? undefined : live.get(market.symbol);
+        let usd = next ?? livePrice ?? (await this.target(market));
         const noise = this.options.noiseBps ?? 0;
-        if (next === undefined && noise > 0) {
+        if (next === undefined && livePrice === undefined && !this.options.live && noise > 0) {
           // A random walk at the market's tick precision.
           const step = (Number(market.tickSize) * 10 ** market.baseLotDecimals) / 1e6;
           usd = Math.max(

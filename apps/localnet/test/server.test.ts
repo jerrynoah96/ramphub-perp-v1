@@ -50,6 +50,18 @@ describe("control API", () => {
     ]);
   });
 
+  it("reports and resets which markets follow the live price", async () => {
+    const followed: (string | undefined)[] = [];
+    const feed = {
+      modes: () => ({ SOL: "live" as const }),
+      follow: (symbol?: string) => followed.push(symbol),
+    };
+    expect(await handle(context(feed), "GET", "/modes", {})).toEqual({ SOL: "live" });
+    await handle(context(feed), "POST", "/live", { symbol: "sol" });
+    await handle(context(feed), "POST", "/live", {});
+    expect(followed).toEqual(["SOL", undefined]);
+  });
+
   it("rejects bad requests with a reason", async () => {
     const c = context();
     await expect(handle(c, "POST", "/price", { symbol: "DOGE", usd: 1 })).rejects.toThrow(

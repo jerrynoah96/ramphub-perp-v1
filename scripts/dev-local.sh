@@ -30,7 +30,7 @@ if [ ! -f target/deploy-stub/ramphub_perp.so ]; then
 fi
 
 rm -rf "$state" && mkdir -p "$logs"
-(cd apps/localnet && exec pnpm exec tsx src/cli.ts up --noise "${LOCALNET_NOISE_BPS:-3}") >"$logs/localnet.log" 2>&1 &
+(cd apps/localnet && exec pnpm exec tsx src/cli.ts up --live) >"$logs/localnet.log" 2>&1 &
 pids+=($!)
 echo -n "starting the local cluster"
 until grep -q '"event":"ready"' "$logs/localnet.log" 2>/dev/null; do
