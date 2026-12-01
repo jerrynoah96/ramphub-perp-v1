@@ -7,6 +7,7 @@
 
 import {
   appendTransactionMessageInstructions,
+  assertIsTransactionWithBlockhashLifetime,
   compressTransactionMessageUsingAddressLookupTables,
   createSolanaRpc,
   createTransactionMessage,
@@ -30,7 +31,12 @@ import {
   type Signature,
   type SolanaRpcApi,
 } from "@solana/kit";
-import { PROGRAM_ID, stepEventsFromRpcTransaction, transactionFailure } from "@ramphub-perp/sdk";
+import {
+  PROGRAM_ID,
+  sendAndConfirm,
+  stepEventsFromRpcTransaction,
+  transactionFailure,
+} from "@ramphub-perp/sdk";
 
 import type { Chain, ChainAccount, SendResult } from "./chain.js";
 
@@ -57,9 +63,6 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 function decodeBase64([data]: readonly [Base64EncodedBytes | string, string]): Uint8Array {
   return new Uint8Array(Buffer.from(data, "base64"));
 }
-
-/** Order of commitments, weakest first. */
-const COMMITMENT_RANK: Record<Commitment, number> = { processed: 0, confirmed: 1, finalized: 2 };
 
 export class RpcChain implements Chain {
   readonly rpc: Rpc<SolanaRpcApi>;
@@ -157,6 +160,7 @@ export class RpcChain implements Chain {
       (m) => compressTransactionMessageUsingAddressLookupTables(m, tables),
     );
     const transaction = await signTransactionMessageWithSigners(message);
+    assertIsTransactionWithBlockhashLifetime(transaction);
     const size = getTransactionSize(transaction);
     const limit = getTransactionSizeLimit(transaction);
     if (size > limit) {
@@ -203,47 +207,26 @@ export class RpcChain implements Chain {
   }
 
   async send(instructions: Instruction[]): Promise<SendResult> {
-    const blockhash = await this.latestBlockhash();
     let transaction;
     try {
-      transaction = await this.build(instructions, blockhash);
+      transaction = await this.build(instructions, await this.latestBlockhash());
     } catch (error) {
       return { ok: false, code: null, message: (error as Error).message, logs: [] };
     }
-    const wire = getBase64EncodedWireTransaction(transaction);
-    const signature = getSignatureFromTransaction(transaction);
-    const broadcast = () =>
-      this.rpc
-        .sendTransaction(wire, { encoding: "base64", skipPreflight: true, maxRetries: 0n })
-        .send();
-    await broadcast();
-
-    const deadline = Date.now() + (this.options.confirmTimeoutMs ?? 60_000);
-    const interval = this.options.pollIntervalMs ?? 500;
-    let polls = 0;
-    for (;;) {
-      await sleep(interval);
-      const { value } = await this.rpc.getSignatureStatuses([signature]).send();
-      const status = value[0];
-      if (status?.err) return this.fetchResult(signature);
-      if (
-        status?.confirmationStatus &&
-        COMMITMENT_RANK[status.confirmationStatus] >= COMMITMENT_RANK[this.commitment]
-      ) {
-        return this.fetchResult(signature);
-      }
-      const height = await this.rpc.getBlockHeight({ commitment: this.commitment }).send();
-      if (height > blockhash.lastValidBlockHeight || Date.now() > deadline) {
-        return {
-          ok: false,
-          code: null,
-          message: `transaction ${signature} was not confirmed before its blockhash expired`,
-          logs: [],
-        };
-      }
-      // Rebroadcast every few polls: RPC nodes drop transactions under load.
-      if (++polls % 4 === 0) await broadcast().catch(() => undefined);
+    const confirmation = await sendAndConfirm(this.rpc, transaction, {
+      commitment: this.commitment,
+      timeoutMs: this.options.confirmTimeoutMs ?? 60_000,
+      pollIntervalMs: this.options.pollIntervalMs ?? 500,
+    });
+    if (confirmation.status === "expired") {
+      return {
+        ok: false,
+        code: null,
+        message: `transaction ${confirmation.signature} was not confirmed before its blockhash expired`,
+        logs: [],
+      };
     }
+    return this.fetchResult(confirmation.signature);
   }
 
   private failure(err: unknown, logs: readonly string[]): SendResult {

@@ -158,7 +158,7 @@ export interface StubMarket {
 
 export function decodeStubMarket(bytes: Uint8Array): StubMarket {
   if (
-    bytes.length !== 168 ||
+    bytes.length !== STUB_MARKET_SIZE ||
     !bytesEqual(bytes.subarray(0, 8), ACCOUNT_DISCRIMINATORS.stubMarket)
   ) {
     throw new Error("not a stub market");
@@ -181,13 +181,67 @@ export function decodeStubMarket(bytes: Uint8Array): StubMarket {
   };
 }
 
-/** Signed position of a stub trader in base lots. */
-export function stubTraderBaseLots(bytes: Uint8Array): bigint {
+export const STUB_MARKET_SIZE = 168;
+export const STUB_TRADER_SIZE = 128;
+/** Offset of the market key in a stub trader (for `memcmp` filters). */
+export const STUB_TRADER_MARKET_OFFSET = 40;
+
+/** The simulated exchange's isolated account for one policy authority. */
+export interface StubTrader {
+  authority: Address;
+  market: Address;
+  /** Cash collateral in quote lots. */
+  collateral: bigint;
+  /** Signed position in base lots. */
+  baseLots: bigint;
+  costBasis: bigint;
+  /** Native floor: stop and take-profit trigger prices in ticks. */
+  stopPrice: bigint;
+  takeProfitPrice: bigint;
+  /** Size the native floor closes when it fires, in base lots. */
+  floorSizeLots: bigint;
+  /** `0` none, `1` stop executed, `2` take-profit executed. */
+  triggered: number;
+  floorActive: boolean;
+  /** `0` long, `1` short. */
+  floorSide: number;
+}
+
+export function decodeStubTrader(bytes: Uint8Array): StubTrader {
   if (
-    bytes.length !== 128 ||
+    bytes.length !== STUB_TRADER_SIZE ||
     !bytesEqual(bytes.subarray(0, 8), ACCOUNT_DISCRIMINATORS.stubTrader)
   ) {
     throw new Error("not a stub trader");
   }
-  return new ByteReader(bytes).i64(80);
+  const r = new ByteReader(bytes);
+  return {
+    authority: r.address(8),
+    market: r.address(STUB_TRADER_MARKET_OFFSET),
+    collateral: r.i64(72),
+    baseLots: r.i64(80),
+    costBasis: r.i64(88),
+    stopPrice: r.u64(96),
+    takeProfitPrice: r.u64(104),
+    floorSizeLots: r.u64(112),
+    triggered: r.u8(120),
+    floorActive: r.u8(121) !== 0,
+    floorSide: r.u8(122),
+  };
+}
+
+/** Whether the stub market's mark has crossed the trader's native floor. */
+export function stubFloorCrossed(trader: StubTrader, markPrice: bigint): boolean {
+  if (!trader.floorActive || trader.baseLots === 0n) return false;
+  const long = trader.floorSide === 0;
+  const stop = long ? markPrice <= trader.stopPrice : markPrice >= trader.stopPrice;
+  const takeProfit =
+    trader.takeProfitPrice !== 0n &&
+    (long ? markPrice >= trader.takeProfitPrice : markPrice <= trader.takeProfitPrice);
+  return stop || takeProfit;
+}
+
+/** Signed position of a stub trader in base lots. */
+export function stubTraderBaseLots(bytes: Uint8Array): bigint {
+  return decodeStubTrader(bytes).baseLots;
 }

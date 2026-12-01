@@ -15,4 +15,5 @@ export * from "./pda.js";
 export * from "./phoenix.js";
 export * from "./phoenixAccounts.js";
 export * from "./preview.js";
+export * from "./send.js";
 export * from "./stub.js";
