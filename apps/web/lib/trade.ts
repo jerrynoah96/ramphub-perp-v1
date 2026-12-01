@@ -1,0 +1,276 @@
+/**
+ * Everything the new-trade screen derives from the trader's choices: the
+ * curve (a preset or their own), whether it passes the program's checks,
+ * position size, fees and the worst case if the stop is hit.
+ */
+
+import {
+  newCurve,
+  validate,
+  type Curve,
+  type CurveError,
+  type CurveParams,
+  type Side,
+} from "@ramphub-perp/curve-math";
+
+import {
+  lotNotional,
+  marketRisk,
+  quoteToUsd,
+  ticksToUsd,
+  usdToQuote,
+  usdToTicks,
+  type Market,
+} from "./market";
+import { buildPreset, type Preset, type PresetStyle } from "./presets";
+import { normalPerp, opening, pathBetween, project, type ProjectionInput } from "./projection";
+
+export interface Draft {
+  symbol: string;
+  side: Side;
+  /** Collateral in dollars, as typed. */
+  amount: string;
+  /** Hundredths of leverage. */
+  leverage: number;
+  stop: string;
+  takeProfit: string;
+  style: PresetStyle | "custom";
+  /** The trader's own curve once they customise. */
+  custom: CurveParams | null;
+}
+
+export const MIN_COLLATERAL_USD = 10;
+
+/** A first stop: about 40% of the margin away, never more than 10%. */
+export function defaultStopUsd(side: Side, priceUsd: number, leverage: number): number {
+  const distance = Math.min(0.1, 0.4 / (leverage / 100));
+  return side === "long" ? priceUsd * (1 - distance) : priceUsd * (1 + distance);
+}
+
+/**
+ * The widest stop, from `defaultStopUsd` inwards, with which the Balanced
+ * preset passes at this leverage; `defaultStopUsd` when none does (the
+ * leverage itself then needs to come down, which the screen offers).
+ */
+export function suggestStopUsd(side: Side, market: Market, leverage: number): number {
+  const priceUsd = ticksToUsd(market.markPriceTicks, market);
+  const widest = Math.min(0.1, 0.4 / (leverage / 100));
+  for (const share of [1, 0.8, 0.6, 0.45, 0.35, 0.25]) {
+    const distance = widest * share;
+    const usd = side === "long" ? priceUsd * (1 - distance) : priceUsd * (1 + distance);
+    const preset = buildPreset("balanced", {
+      side,
+      entry: market.markPriceTicks,
+      stop: usdToTicks(usd, market),
+      takeProfit: 0n,
+      startMultiplier: leverage,
+      risk: marketRisk(market),
+    });
+    if (preset.safeStartMultiplier === null && validate(preset.params, marketRisk(market)).ok) {
+      return usd;
+    }
+  }
+  return defaultStopUsd(side, priceUsd, leverage);
+}
+
+export function parseUsd(text: string): number | null {
+  const cleaned = text.replace(/[$,\s]/g, "");
+  if (cleaned === "") return null;
+  const value = Number(cleaned);
+  return Number.isFinite(value) && value > 0 ? value : null;
+}
+
+export type DraftIssue =
+  | { field: "amount"; message: string }
+  | { field: "stop"; message: string; fix?: { label: string; usd: number } }
+  | { field: "takeProfit"; message: string; fix?: { label: string; usd: number | null } }
+  | { field: "leverage"; message: string; fix?: { label: string; leverage: number } }
+  | { field: "curve"; error: CurveError };
+
+export interface TradeView {
+  entry: bigint;
+  entryUsd: number;
+  collateral: bigint;
+  params: CurveParams | null;
+  curve: Curve | null;
+  preset: Preset | null;
+  issues: DraftIssue[];
+  /** Notional at the start, in dollars. */
+  positionUsd: number;
+  openFeeUsd: number;
+  /** What the trader would get back if price went straight to the stop. */
+  worstCaseUsd: number | null;
+  /** A normal perp with the same opening at the stop: 0 when liquidated first. */
+  normalAtStopUsd: number | null;
+  input: ProjectionInput | null;
+}
+
+function curveIssues(params: CurveParams, market: Market): DraftIssue[] {
+  const result = validate(params, marketRisk(market));
+  return result.ok ? [] : [{ field: "curve", error: result.error }];
+}
+
+export function deriveTrade(draft: Draft, market: Market): TradeView {
+  const risk = marketRisk(market);
+  const entry = market.markPriceTicks;
+  const entryUsd = ticksToUsd(entry, market);
+  const amount = parseUsd(draft.amount);
+  const collateral = amount ? usdToQuote(amount) : 0n;
+  const issues: DraftIssue[] = [];
+  const base: TradeView = {
+    entry,
+    entryUsd,
+    collateral,
+    params: null,
+    curve: null,
+    preset: null,
+    issues,
+    positionUsd: amount ? (amount * draft.leverage) / 100 : 0,
+    openFeeUsd: amount ? ((amount * draft.leverage) / 100) * (market.takerFeePpm / 1e6) : 0,
+    worstCaseUsd: null,
+    normalAtStopUsd: null,
+    input: null,
+  };
+
+  if (amount === null) issues.push({ field: "amount", message: "Enter how much USDC to put in." });
+  else if (amount < MIN_COLLATERAL_USD) {
+    issues.push({ field: "amount", message: `Put in at least $${MIN_COLLATERAL_USD}.` });
+  }
+  if (draft.leverage > risk.maxMultiplier) {
+    issues.push({
+      field: "leverage",
+      message: `${market.symbol} allows at most ${market.maxLeverage}x.`,
+      fix: { label: `Use ${market.maxLeverage}x`, leverage: risk.maxMultiplier },
+    });
+  }
+  if (entry === 0n) return base;
+
+  const stopUsd = parseUsd(draft.stop);
+  const suggestion = suggestStopUsd(draft.side, market, draft.leverage);
+  if (stopUsd === null) {
+    issues.push({
+      field: "stop",
+      message: "A stop is required: it closes the trade even if nothing else runs.",
+      fix: { label: "Suggest one", usd: suggestion },
+    });
+    return base;
+  }
+  const wrongSide = draft.side === "long" ? stopUsd >= entryUsd : stopUsd <= entryUsd;
+  if (wrongSide) {
+    issues.push({
+      field: "stop",
+      message: `For a ${draft.side}, the stop goes ${draft.side === "long" ? "below" : "above"} the current price.`,
+      fix: { label: "Suggest one", usd: suggestion },
+    });
+    return base;
+  }
+  const takeProfitUsd = parseUsd(draft.takeProfit);
+  if (draft.takeProfit.trim() !== "" && takeProfitUsd === null) {
+    issues.push({ field: "takeProfit", message: "Enter a price, or leave it empty for none." });
+    return base;
+  }
+  if (takeProfitUsd !== null) {
+    const wrong = draft.side === "long" ? takeProfitUsd <= entryUsd : takeProfitUsd >= entryUsd;
+    if (wrong) {
+      issues.push({
+        field: "takeProfit",
+        message: `For a ${draft.side}, the take-profit goes ${draft.side === "long" ? "above" : "below"} the current price.`,
+        fix: { label: "Remove it", usd: null },
+      });
+      return base;
+    }
+  }
+
+  const stop = usdToTicks(stopUsd, market);
+  const takeProfit = takeProfitUsd === null ? 0n : usdToTicks(takeProfitUsd, market);
+  let params: CurveParams;
+  let preset: Preset | null = null;
+  if (draft.style === "custom" && draft.custom) {
+    // The trader's own levels, with today's trade settings around them.
+    params = {
+      ...draft.custom,
+      side: draft.side,
+      entryPrice: entry,
+      startMultiplier: draft.leverage,
+      stopPrice: stop,
+      takeProfitPrice: takeProfit,
+    };
+  } else {
+    const style = draft.style === "custom" ? "balanced" : draft.style;
+    preset = buildPreset(style, {
+      side: draft.side,
+      entry,
+      stop,
+      takeProfit,
+      startMultiplier: draft.leverage,
+      risk,
+    });
+    params = preset.params;
+    if (preset.reachableTakeProfit !== null) {
+      issues.push({
+        field: "takeProfit",
+        message: "This take-profit is farther than the boost levels can safely reach.",
+        fix: {
+          label: `Move it to ${ticksToUsd(preset.reachableTakeProfit, market).toFixed(2)}`,
+          usd: ticksToUsd(preset.reachableTakeProfit, market),
+        },
+      });
+    } else if (preset.safeStartMultiplier !== null) {
+      issues.push({
+        field: "leverage",
+        message: `With this stop, ${(draft.leverage / 100).toFixed(1)}x could be liquidated before your first step down.`,
+        fix: {
+          label: `Use ${(preset.safeStartMultiplier / 100).toFixed(1)}x`,
+          leverage: preset.safeStartMultiplier,
+        },
+      });
+    }
+  }
+  if (!issues.some((i) => i.field === "leverage" || i.field === "takeProfit")) {
+    issues.push(...curveIssues(params, market));
+  }
+  const curve = newCurve(params);
+  const view: TradeView = { ...base, params, preset, curve: curve.ok ? curve.value : null };
+  if (!curve.ok || collateral === 0n) return view;
+
+  const input: ProjectionInput = {
+    curve: curve.value,
+    risk,
+    feePpm: market.takerFeePpm,
+    minOrderNotional: lotNotional(entry, market),
+  };
+  const open = opening(input, entry, collateral);
+  const toStop = project(input, open, pathBetween(curve.value, entry, stop));
+  const last = toStop.at(-1);
+  const normal = normalPerp(input, open, stop);
+  return {
+    ...view,
+    input,
+    worstCaseUsd: last ? quoteToUsd(last.equity) : null,
+    normalAtStopUsd: quoteToUsd(normal.equity),
+  };
+}
+
+/** Protected and normal positions at a hypothetical price. */
+export function whatIf(view: TradeView, price: bigint) {
+  if (!view.input || !view.curve) return null;
+  const open = opening(view.input, view.entry, view.collateral);
+  const steps = project(view.input, open, pathBetween(view.curve, view.entry, price));
+  const last = steps.at(-1) ?? open;
+  const notional = (last.size * price) / 1_000_000_000n;
+  const normal = normalPerp(view.input, open, price);
+  return {
+    protected: {
+      equityUsd: quoteToUsd(last.equity),
+      leverage: last.outcome ? 0 : last.multiplier,
+      notionalUsd: last.outcome ? 0 : quoteToUsd(notional),
+      outcome: last.outcome,
+    },
+    normal: {
+      equityUsd: quoteToUsd(normal.equity),
+      leverage: normal.leverage,
+      notionalUsd: quoteToUsd(normal.notional),
+      liquidated: normal.liquidated,
+    },
+  };
+}
