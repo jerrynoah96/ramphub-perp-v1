@@ -62,3 +62,94 @@ repository-local git config. The development container's global config signs
 commits with a key registered to a different identity, which would show as
 unverified under this author, so commit signing is disabled in the repository
 config.
+
+## D-006 Program-owned Phoenix trader per policy
+
+**Decision:** every policy gets its own trader authority PDA
+`[b"authority", policy]`. Its Phoenix cross-margin parent account
+(`trader_pda_index = 0`, `subaccount_index = 0`) is only the deposit and
+withdrawal landing account. The position lives in an isolated child subaccount
+(`subaccount_index = 1`, `max_positions = 1`) that is synced from the parent and
+funded with `TransferCollateral`; closing sweeps it back with
+`TransferCollateralChildToParent`. This mirrors the Rise
+`register_subaccount_sync_transfer_and_market_order` and
+`close_subaccount_position_and_sweep` examples.
+
+**Evidence from Rise:** the typed CPI wrappers in `phoenix-rise-ix::cpi` write
+explicit signer flags (`write_account(.., is_signer = true)` for the trader
+slot) and expose `invoke_signed`, so a PDA can sign every trader action through
+Pinocchio seeds. `RegisterTrader` only requires the payer's signature (the
+trader authority is a read-only, non-signer account), so the program can create
+the PDA's trader accounts.
+
+**Rejected:** using the owner's own wallet as the Phoenix trader with the
+program as `position_authority` (fails the "program-owned isolated account"
+requirement and mixes Ramphub positions with the user's other Phoenix
+activity); one shared program trader for all policies (no isolation).
+
+## D-007 Phoenix onboarding for PDA traders
+
+Phoenix creates new traders without trading capabilities; something with
+onboarding rights must enable them (the local fixture does it with the exchange
+admin's `SetTraderCapabilities`; mainnet uses invite codes, referral activation,
+builder onboarding, or Flight onboarding). Options for a PDA authority, all of
+which work because the authority never has to sign off-chain:
+
+1. **Flight `onboard_trader` (preferred).** The Ramphub Perp Flight builder
+   sets its onboarder signer to the program PDA `[b"onboarder"]`
+   (`set_onboarder_signer`). `create_policy` then CPIs Flight `onboard_trader`
+   signing with that PDA, so onboarding is atomic and permissionless.
+2. **Phoenix builder onboarding API** (`/v1/exchange/build-register-ixs` +
+   `send-register-ixs`): the trader authority is just a public key, so the
+   frontend can register and onboard the derived PDA before `create_policy`.
+3. **Delegated trader-onboarding permission** granted by Phoenix's risk
+   authority to the program PDA (`OnboardTraderDelegated`, as in the Rise
+   `trader-onboarder` example).
+
+`create_policy` therefore supports *attach* (the PDA trader already exists and
+is ready, verified on-chain) and *onboard through Flight* (when the Flight
+accounts are supplied). The local tests use attach after a fixture-admin
+capability grant, which is exactly what path 2 produces on mainnet. The precise
+request to Ellipsis Labs is in `BLOCKERS.md` (B-003).
+
+## D-008 Canonical price source and staleness
+
+The program reads the mark price from Phoenix's `PerpAssetMap`
+(`PerpAssetMetadata::oracle_price().mark_price.price`, a `TicksAtSlot`) for the
+policy's asset id, the same mark price Phoenix uses for margin. A price is
+rejected as stale when `current_slot - price.slot > config.max_price_age_slots`.
+The off-chain market data API (`perp-api.phoenix.trade`) is only used by the
+frontend for display and is never trusted by the program. The mainnet snapshot
+in the Rise fixtures shows the mark price updated within one slot of the
+snapshot slot.
+
+## D-009 Equity and position reads
+
+- **Equity** = collateral + unrealized PnL + unsettled funding of the isolated
+  child account, read through Hawkeye `ViewMargin` CPI return data (the
+  canonical Phoenix view program used by the Rise examples). Phoenix keeps
+  collateral in its global trader index arenas rather than the trader account,
+  so recomputing it locally would duplicate Phoenix's margin engine.
+- **Position size** is read directly from the child trader account
+  (`phoenix_rise::accounts::trader::Trader::positions()`), which is cheaper than
+  a second Hawkeye call.
+
+## D-010 Liquidation model used for curve safety
+
+From `phoenix-rise-math`: initial margin = notional / max leverage of the
+leverage tier, maintenance margin = `risk_factors[0]` (bps, 5000 on mainnet)
+times initial margin. A position with leverage `L` sized at price `S` is
+liquidated (long) at `S * (1 - 1/L) / (1 - mmr)` where
+`mmr = risk_factor / max_leverage` is the maintenance margin as a fraction of
+notional (short: `S * (1 + 1/L) / (1 + mmr)`). Mainnet values from the bundled
+`PerpAssetMap` snapshot (slot 428272682): SOL 15x, BTC and ETH 20x, risk factor
+5000 bps for all three. Minimum order size is one base lot.
+
+## D-011 Fee schedule used for fee-enabled test vectors
+
+Phoenix's public market API sample bundled with Rise (`rust/types/src/market.rs`,
+slot 396561188, ETH market) reports `takerFeeMicro = 200` and
+`makerFeeMicro = 0`, i.e. a 2 bps taker fee and no maker fee. Resizes are market
+orders, so the fee-enabled vectors charge 2 bps on every resize. The rate is a
+vector input so it can be updated without code changes when Phoenix changes its
+schedule (the live value is not reachable from the development environment).

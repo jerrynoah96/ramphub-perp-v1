@@ -40,3 +40,40 @@ frontend uses it for markets, prices, depth and candles, and falls back to
 bundled sample data when it is unreachable, so every screen and test still
 works offline. No action is needed unless you want live data during local
 development from this environment.
+
+## B-003 Phoenix onboarding of program-owned (PDA) traders on mainnet
+
+**Status:** open (does not block local development)
+
+Each Ramphub Perp policy trades through a Phoenix trader whose authority is a
+program PDA. New Phoenix traders start without trading capabilities, so mainnet
+needs one of the onboarding paths in `DECISIONS.md` D-007.
+
+**Request to send to Ellipsis Labs (copy as is):**
+
+> Ramphub Perp is an on-chain program that opens Phoenix perps positions from
+> program-owned trader accounts: each user position has its own trader
+> authority, a PDA of our program, with an isolated subaccount. We would like to
+> onboard those PDA authorities atomically from our program. Could you please:
+>
+> 1. Register Ramphub Perp as a Flight builder (builder authority: the key we
+>    send you separately) and confirm that `set_onboarder_signer` may point at a
+>    PDA of our program (`[b"onboarder"]` of our program id), so that our program
+>    can co-sign Flight `onboard_trader` through `invoke_signed` when a user
+>    opens a position. Our program needs these capabilities on the onboarded
+>    traders: PlaceLimitOrder, PlaceMarketOrder, RiskReducingTrade,
+>    RiskIncreasingTrade, DepositCollateral, WithdrawCollateral, plus the
+>    ability to register an isolated subaccount (`RegisterTrader` with
+>    `subaccount_index = 1`) and sync it with `SyncParentToChild`, and to place
+>    and cancel position conditional orders.
+> 2. Or, if you prefer, grant trader-onboarding permission to that PDA through a
+>    Phoenix permission account (`["permission", risk_authority, our_pda]`) so we
+>    can call `OnboardTraderDelegated` as in your `trader-onboarder` example.
+> 3. Confirm that Phoenix accepts CPI calls whose trader authority is a PDA
+>    signer (no on-curve or top-level-signer requirement) for deposits,
+>    withdrawals, market orders, isolated subaccounts and conditional orders.
+
+**What to do once granted:** put the builder authority and builder trader
+account in `config/mainnet.json` and run
+`scripts/admin/configure-flight.sh mainnet` (sets the onboarder signer and the
+program's fee configuration). No program changes are needed.
