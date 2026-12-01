@@ -1,0 +1,14 @@
+target
+node_modules
+dist
+build
+.next
+out
+coverage
+playwright-report
+test-results
+pnpm-lock.yaml
+Cargo.lock
+*.so
+test-vectors/curve-math.exact.json
+test-vectors/curve-math.random.json

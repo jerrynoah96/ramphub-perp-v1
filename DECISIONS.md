@@ -106,8 +106,8 @@ which work because the authority never has to sign off-chain:
    authority to the program PDA (`OnboardTraderDelegated`, as in the Rise
    `trader-onboarder` example).
 
-`create_policy` therefore supports *attach* (the PDA trader already exists and
-is ready, verified on-chain) and *onboard through Flight* (when the Flight
+`create_policy` therefore supports _attach_ (the PDA trader already exists and
+is ready, verified on-chain) and _onboard through Flight_ (when the Flight
 accounts are supplied). The local tests use attach after a fixture-admin
 capability grant, which is exactly what path 2 produces on mainnet. The precise
 request to Ellipsis Labs is in `BLOCKERS.md` (B-003).

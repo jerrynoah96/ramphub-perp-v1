@@ -210,3 +210,28 @@ fn safety_matches_spec_and_exact_outputs() {
         assert_eq!(produced, exact["safety"][name], "{name}");
     }
 }
+
+#[test]
+fn random_differential_cases_match() {
+    let path = vectors_dir().join("curve-math.random.json");
+    let doc: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    let cases = doc["cases"].as_array().unwrap();
+    assert!(cases.len() >= 200);
+    for case in cases {
+        let mut wrapped = doc.clone();
+        wrapped["curves"] = serde_json::json!({ "__random": case["curve"].clone() });
+        let mut vector = case.clone();
+        vector["curve"] = serde_json::json!("__random");
+        let name = case["name"].as_str().unwrap();
+        assert_eq!(
+            simulation_exact(&run_simulation(&wrapped, &vector)),
+            case["exact"]["simulation"],
+            "{name}"
+        );
+        assert_eq!(
+            safety_exact(&run_safety(&wrapped, &vector)),
+            case["exact"]["safety"],
+            "{name}"
+        );
+    }
+}

@@ -2,31 +2,45 @@
 
 ## Milestones
 
-| #   | Milestone                                                        | Status      | Tag |
-| --- | ---------------------------------------------------------------- | ----------- | --- |
-| 0   | Repository bootstrap (identity, attribution, hooks, docs)        | in progress |     |
-| 1   | Research and spike                                               | in progress |     |
-| 2   | `curve-math` (Rust + TypeScript) with shared vectors             | not started |     |
-| 3   | Program accounts and instructions, Phoenix CPI stubbed           | not started |     |
-| 4   | Phoenix CPI integration on the local harness                     | not started |     |
-| 5   | Flight Code integration and fee config                           | not started |     |
-| 6   | Crank bot and indexer                                            | not started |     |
-| 7   | Frontend: new trade, curve editor, what-if, position, close      | not started |     |
-| 8   | Replay page                                                      | not started |     |
-| 9   | Usability acceptance tests and polish                            | not started |     |
-| 10  | Threat model, fuzz and property tests, security checklist        | not started |     |
-| 11  | Devnet or mainnet smoke test                                     | not started |     |
-| 12  | README, architecture, trust model, roadmap, demo script          | not started |     |
+| #   | Milestone                                                   | Status                             | Tag |
+| --- | ----------------------------------------------------------- | ---------------------------------- | --- |
+| 0   | Repository bootstrap (identity, attribution, hooks, docs)   | done                               |     |
+| 1   | Research and spike                                          | done; harness run blocked by B-001 |     |
+| 2   | `curve-math` (Rust + TypeScript) with shared vectors        | in progress                        |     |
+| 3   | Program accounts and instructions, Phoenix CPI stubbed      | not started                        |     |
+| 4   | Phoenix CPI integration on the local harness                | not started                        |     |
+| 5   | Flight Code integration and fee config                      | not started                        |     |
+| 6   | Crank bot and indexer                                       | not started                        |     |
+| 7   | Frontend: new trade, curve editor, what-if, position, close | not started                        |     |
+| 8   | Replay page                                                 | not started                        |     |
+| 9   | Usability acceptance tests and polish                       | not started                        |     |
+| 10  | Threat model, fuzz and property tests, security checklist   | not started                        |     |
+| 11  | Devnet or mainnet smoke test                                | not started                        |     |
+| 12  | README, architecture, trust model, roadmap, demo script     | not started                        |     |
 
 ## Done
 
-- Read the Rise SDK docs and the three on-chain CPI examples.
-- Installed the Solana SBF toolchain and built the Rise `example-program`.
+- M0: repository-local git identity (`jerrynoah96`), pre-commit gate
+  (key/env file block, gitleaks,
+  rustfmt, clippy, prettier, eslint), tracking documents.
+- M1: read the Rise docs and the three on-chain CPI examples; installed the SBF
+  toolchain (Agave 4.2.2, platform-tools v1.54) and built the Rise
+  `example-program`; chose Pinocchio (D-001); designed the program-owned
+  trader (D-006), onboarding paths (D-007), price source (D-008), equity
+  reads (D-009) and the liquidation model (D-010). Executing the examples and
+  the PDA-trader spike against real Phoenix programs needs the protocol BPFs,
+  which cannot be downloaded from this environment (B-001); the spike steps
+  (register, deposit, market order, reduce-only partial close, stop order) are
+  written as integration tests in M4 so they run as soon as B-001 is resolved.
+- M2: `crates/curve-math` (no_std Rust) and `packages/curve-math-ts` with the
+  shared vectors in `test-vectors/`. All brief fixtures (A to G, band, safety)
+  and fee-enabled variants pass in both languages; 250 random differential
+  cases agree bit for bit; Rust property tests cover the core invariants.
 
 ## Next
 
-- Commit the repository skeleton.
-- Finish the PDA-trader spike design and start `crates/curve-math`.
+- Finish M2 (tag `v0.2-curve-math`).
+- M3: program accounts and instructions with a stub venue.
 
 ## Known issues
 
