@@ -78,16 +78,18 @@
   cooldown, which reverted early closes (D-017); Flight's fee transfer is
   refused within the cooldown (D-020); delegated onboarding fails on an
   ungated exchange (D-022). The harness now gates the fixture like mainnet.
-- M6 (continued): crank JSON-RPC chain, CLI with JSON logs and backoff,
-  planner/config/loop unit tests; SDK decoders for RPC transaction events
-  and failures, Phoenix exchange keys from the API checked against the
-  chain.
+- M6 (done): crank JSON-RPC chain, CLI with JSON logs and backoff,
+  planner/config/loop unit tests and a JSON-RPC end-to-end test against a
+  local validator; `apps/localnet` (stub-venue cluster, mock USDC, markets,
+  price feed acting as the native-floor executor, control API);
+  `apps/admin` (config, Flight onboarder, lookup tables; simulate by
+  default); `apps/indexer` (SQLite, read-only HTTP API, end-to-end tested);
+  SDK direct-chain history reads for the frontend fallback.
 
 ## Next
 
-- M6: local validator package (`apps/localnet`: stub program, mock USDC,
-  markets, faucet, prices) with an RPC end-to-end crank test, admin script
-  for Flight/config, `apps/indexer`.
+- M7: frontend (`apps/web`) on the local cluster: presets, new trade flow,
+  curve editor, what-if slider, position view, close flow, savings report.
 
 ## Known issues
 

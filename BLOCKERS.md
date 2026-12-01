@@ -73,17 +73,9 @@ program's fee configuration). No program changes are needed.
 
 ## B-004 Pushing milestone tags
 
-**Status:** open (does not block development)
-
-The development environment's git proxy accepts pushes to the working branch
-but rejects tag pushes (HTTP 403). Milestone tags are created locally and
-listed with their commits in `scripts/milestone-tags.tsv`.
-
-**Command to run from your machine:**
-
-```sh
-git fetch origin && git checkout main && scripts/push-milestone-tags.sh
-```
+**Status:** resolved (2026-10-02): the tags were pushed from the owner's
+machine. `scripts/push-milestone-tags.sh` remains for workspaces whose git
+proxy refuses tag pushes.
 
 ## B-005 Program deploy keypair
 

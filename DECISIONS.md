@@ -368,3 +368,43 @@ it can deposit, withdraw or increase risk (`tests/phoenix_probe.rs`). The
 harness sets bit 1 so the program is tested against mainnet's rules, and the
 delegated onboarding path stops after registering on an exchange that has
 already made the new trader ready.
+
+## D-023 Local cluster for the simulated venue
+
+The browser demo, the crank and indexer end-to-end tests and the Playwright
+suite run on `solana-test-validator` with the stub-venue build deployed as an
+upgradeable program (so its upgrade authority can initialize the config like
+a real deployment). `apps/localnet` creates a mock USDC mint and SOL, BTC and
+ETH stub markets with Phoenix's tick sizes, lot decimals, leverage,
+maintenance and taker fee, starting at Phoenix's live mark prices when
+reachable. A price feed re-publishes prices every two seconds (the program
+rejects stale ones) and, after every change, fires any native floor the
+price crossed, standing in for Phoenix's conditional-order executor. Price
+moves and the faucet go through a control API bound to 127.0.0.1, which the
+dev frontend and the browser tests call; all writes are serialized through
+the feed so a refresh never overwrites a new price.
+
+**Rejected:** cloning Phoenix into the local validator (its oracle, spline
+and maker accounts need Phoenix's own authorities to move prices, and
+mainnet's exchange is gated); a devnet deployment (Phoenix has no devnet
+environment in the Rise SDK).
+
+## D-024 Indexer storage and sync
+
+The indexer stores policies (latest decoded state) and steps (append-only,
+keyed by policy and step index) in SQLite through Node's built-in
+`node:sqlite`, so it needs no native module. Each sync lists the program's
+policies with `getProgramAccounts` and reads each policy's new signatures
+from a per-policy cursor, decoding step events from the confirmed
+transactions' inner instructions with the same SDK code the frontend uses
+when the indexer is down. The service is read-only, holds no keys and binds
+to 127.0.0.1 by default.
+
+## D-025 Admin tooling simulates by default
+
+`ramphub-admin` and `scripts/admin/configure-flight.sh` only simulate their
+transactions unless `--send` is given, and validate `config/<cluster>.json`
+against the program's own limits before building anything. The deployer's
+powers are limited by the program (D-015, D-019): the fee (at most 10 bps),
+staleness, Flight routing and pausing new policies; none of it touches user
+funds.
