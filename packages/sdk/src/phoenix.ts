@@ -15,6 +15,7 @@ import type { AccountMeta } from "@solana/kit";
 
 import { addressBytes, hexToBytes } from "./codec.js";
 import { Onboarding, type VenueParams } from "./params.js";
+import { COMPUTE_BUDGET_PROGRAM_ID } from "./computeBudget.js";
 import { PROGRAM_ID } from "./constants.js";
 import { findConfigAddress, findEventAuthorityAddress, findOnboarderAddress } from "./pda.js";
 
@@ -273,8 +274,6 @@ export async function setOnboarderSignerInstruction(input: {
     data,
   };
 }
-
-const COMPUTE_BUDGET_PROGRAM_ID = address("ComputeBudget111111111111111111111111111111");
 
 /**
  * Every account shared by the policies of a cluster: programs, Phoenix

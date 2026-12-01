@@ -6,10 +6,13 @@
 
 export * from "./accounts.js";
 export * from "./codec.js";
+export * from "./computeBudget.js";
 export * from "./constants.js";
 export * from "./errors.js";
 export * from "./events.js";
+export * from "./history.js";
 export * from "./instructions.js";
+export * from "./json.js";
 export * from "./params.js";
 export * from "./pda.js";
 export * from "./phoenix.js";

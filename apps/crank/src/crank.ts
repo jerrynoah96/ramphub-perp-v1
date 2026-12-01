@@ -1,8 +1,11 @@
 /** One crank pass: load policies and prices, plan, simulate, send. */
 
-import { address, type Address, type Instruction } from "@solana/kit";
+import type { Address } from "@solana/kit";
 import {
   ACCOUNT_DISCRIMINATORS,
+  MAX_COMPUTE_UNITS,
+  computeUnitLimit,
+  computeUnitPrice,
   POLICY_SIZE,
   PROGRAM_ERRORS,
   PROGRAM_ID,
@@ -28,27 +31,6 @@ import {
   type Skip,
 } from "./planner.js";
 import type { VenueBuilder } from "./venues.js";
-
-const COMPUTE_BUDGET_PROGRAM = address("ComputeBudget111111111111111111111111111111");
-
-/** `SetComputeUnitLimit`. */
-export function computeUnitLimit(units: number): Instruction {
-  const data = new Uint8Array(5);
-  data[0] = 2;
-  new DataView(data.buffer).setUint32(1, units, true);
-  return { programAddress: COMPUTE_BUDGET_PROGRAM, accounts: [], data };
-}
-
-/** `SetComputeUnitPrice` (priority fee per compute unit, in micro-lamports). */
-export function computeUnitPrice(microLamports: bigint): Instruction {
-  const data = new Uint8Array(9);
-  data[0] = 3;
-  new DataView(data.buffer).setBigUint64(1, microLamports, true);
-  return { programAddress: COMPUTE_BUDGET_PROGRAM, accounts: [], data };
-}
-
-/** Solana's per-transaction compute ceiling, used for the simulation. */
-export const MAX_COMPUTE_UNITS = 1_400_000;
 
 /** Limit to send with after a simulation used `units`: 20% headroom plus a margin. */
 export function sendLimit(units: bigint | undefined, fallback: number): number {

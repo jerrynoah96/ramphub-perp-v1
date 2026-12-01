@@ -8,6 +8,7 @@ import { address, generateKeyPairSigner, type Address, type KeyPairSigner } from
 import { beforeEach, describe, expect, it } from "vitest";
 import {
   PolicyStatus,
+  computeUnitLimit,
   StepAction,
   createPolicyInstruction,
   decodePolicy,
@@ -24,7 +25,7 @@ import {
   type PolicyAddresses,
 } from "./sdk.js";
 
-import { Crank, computeUnitLimit } from "../src/crank.js";
+import { Crank } from "../src/crank.js";
 import { StubMarketSource } from "../src/markets.js";
 import { StubVenueBuilder } from "../src/venues.js";
 import { fixtureCurve, ticks } from "./curves.js";
