@@ -10,8 +10,8 @@
 | 3   | Program accounts and instructions, Phoenix CPI stubbed      | done                          | v0.2-program-stubbed |
 | 4   | Phoenix CPI integration on the local harness                | done; passes on live binaries | v0.3-phoenix-cpi     |
 | 5   | Flight Code integration and fee config                      | done; passes on live binaries | v0.4-flight          |
-| 6   | Crank bot and indexer                                       | in progress                   |                      |
-| 7   | Frontend: new trade, curve editor, what-if, position, close | not started                   |                      |
+| 6   | Crank bot and indexer                                       | done                          | v0.5-crank-indexer   |
+| 7   | Frontend: new trade, curve editor, what-if, position, close | in progress                   |                      |
 | 8   | Replay page                                                 | not started                   |                      |
 | 9   | Usability acceptance tests and polish                       | not started                   |                      |
 | 10  | Threat model, fuzz and property tests, security checklist   | not started                   |                      |
@@ -86,15 +86,32 @@
   default); `apps/indexer` (SQLite, read-only HTTP API, end-to-end tested);
   SDK direct-chain history reads for the frontend fallback.
 
+- M7 (in progress): `apps/web` trading terminal (live Phoenix candles,
+  stop/take-profit and zones on the chart, one-page ticket with presets and
+  curve editor, positions/curve/what-if panel), position view, close flow
+  and savings report; open-trade Playwright test (4 clicks, desktop and
+  375 px). The local stack now runs on a local Phoenix exchange: Phoenix's
+  mainnet programs on solana-test-validator, mirrored every 2 s from
+  Phoenix's live prices and order book (`crates/phoenix-localnet`, D-027).
+  Verified end to end: open from the browser, step down, step up, native
+  floor on a 3% gap through the stop.
+- Program fix found on the local exchange (D-028): the native stop now
+  executes up to 50% past its trigger, and a rebalance past the stop closes
+  the position if the floor missed. Real-Phoenix integration suite: 12 tests.
+
 ## Next
 
-- M7: frontend (`apps/web`) on the local cluster: presets, new trade flow,
-  curve editor, what-if slider, position view, close flow, savings report.
+- M7 rest: restyle the positions pages to match the terminal, landing page,
+  first-run tour, order-book panel and live funding in the ticker.
 
 ## Known issues
 
-- Integration tests against real Phoenix programs need network access to a
-  Solana mainnet RPC (B-001); they skip in the cloud container.
+- Integration tests and the local Phoenix exchange need network access to a
+  Solana mainnet RPC (program dumps, cached 24 h in `.phoenix-bpf/`) and to
+  perp-api.phoenix.trade (live data).
+- A price gap of more than 50% through the stop still leaves the native
+  floor unfilled until a rebalance or the owner closes (D-028; THREAT_MODEL
+  entry pending in M10).
 - Live Phoenix parameters differ from the values recorded in D-010/D-011
   (taker fee 3.5 bps, SOL and ETH 25x, BTC 40x): fee-enabled vectors and the
   docs are refreshed in M10.
