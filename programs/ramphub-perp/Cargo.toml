@@ -34,6 +34,8 @@ sha2-const-stable = { workspace = true }
 [dev-dependencies]
 ramphub-curve-math = { workspace = true, features = ["std"] }
 litesvm = { workspace = true }
+phoenix-rise = { workspace = true, features = ["cpi", "ix"] }
+phoenix-rise-litesvm-test = { workspace = true }
 solana-account = { workspace = true }
 solana-clock = { workspace = true }
 solana-instruction = { workspace = true }
