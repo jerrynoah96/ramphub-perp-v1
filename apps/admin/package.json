@@ -1,0 +1,26 @@
+{
+  "name": "@ramphub-perp/admin",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Deployer tooling: program config, Flight onboarder signer and address lookup tables. Simulates unless --send is given; none of it can move user funds",
+  "type": "module",
+  "bin": {
+    "ramphub-admin": "./src/cli.ts"
+  },
+  "scripts": {
+    "cli": "tsx src/cli.ts",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "@ramphub-perp/sdk": "workspace:*",
+    "@solana-program/address-lookup-table": "^0.15.0",
+    "@solana/kit": "^8.4.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "tsx": "^4.20.0",
+    "typescript": "~6.0.3",
+    "vitest": "^5.0.3"
+  }
+}

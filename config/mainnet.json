@@ -1,0 +1,16 @@
+{
+  "cluster": "mainnet-beta",
+  "rpcUrl": "https://api.mainnet-beta.solana.com",
+  "programId": "i7AHKM62Pzuxq1sAPQ3dDFVcG441BWxSXoejJcHWPpc",
+  "phoenixExchangeKeys": "https://perp-api.phoenix.trade/v1/view/exchange/keys",
+  "markets": ["SOL", "BTC", "ETH"],
+  "config": {
+    "maxPriceAgeSlots": 25,
+    "flightEnabled": false,
+    "flightFeeBps": 0,
+    "flightBuilderAuthority": null,
+    "flightBuilderTraderAccount": null,
+    "newPoliciesPaused": false
+  },
+  "lookupTable": null
+}
