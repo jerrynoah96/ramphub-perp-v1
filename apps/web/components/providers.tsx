@@ -1,0 +1,202 @@
+"use client";
+
+import {
+  SelectedWalletAccountContextProvider,
+  useSelectedWalletAccount,
+  useWalletAccountTransactionSendingSigner,
+} from "@solana/react";
+import type { Address, Instruction } from "@solana/kit";
+import type { UiWalletAccount } from "@wallet-standard/react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+  useSyncExternalStore,
+} from "react";
+import { Toaster } from "sonner";
+
+import { config } from "@/lib/config";
+import { loadVenue, type Venue } from "@/lib/markets";
+import { sendWithWallet, type Sent, type Stage } from "@/lib/send";
+
+// ---------------------------------------------------------------------------
+// Theme
+// ---------------------------------------------------------------------------
+
+type Theme = "light" | "dark";
+const ThemeContext = createContext<{ theme: Theme; toggle: () => void }>({
+  theme: "light",
+  toggle: () => undefined,
+});
+
+/** The theme lives on `<html class="dark">` (set before paint by the layout). */
+function subscribeTheme(onChange: () => void) {
+  const observer = new MutationObserver(onChange);
+  observer.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
+  return () => observer.disconnect();
+}
+
+const themeSnapshot = (): Theme =>
+  document.documentElement.classList.contains("dark") ? "dark" : "light";
+
+function ThemeProvider({ children }: { children: React.ReactNode }) {
+  const theme = useSyncExternalStore(subscribeTheme, themeSnapshot, () => "light" as Theme);
+  const toggle = useCallback(() => {
+    const next = themeSnapshot() === "dark" ? "light" : "dark";
+    document.documentElement.classList.toggle("dark", next === "dark");
+    try {
+      localStorage.setItem("bp-theme", next);
+    } catch {
+      // Private mode: the choice lasts for this page only.
+    }
+  }, []);
+  return <ThemeContext.Provider value={{ theme, toggle }}>{children}</ThemeContext.Provider>;
+}
+
+export const useTheme = () => useContext(ThemeContext);
+
+// ---------------------------------------------------------------------------
+// Wallet session
+// ---------------------------------------------------------------------------
+
+export interface Session {
+  account: UiWalletAccount | null;
+  address: Address | null;
+  send: ((instructions: Instruction[], onStage?: (stage: Stage) => void) => Promise<Sent>) | null;
+}
+
+const SessionContext = createContext<Session>({ account: null, address: null, send: null });
+export const useSession = () => useContext(SessionContext);
+
+function ConnectedSession({
+  account,
+  children,
+}: {
+  account: UiWalletAccount;
+  children: React.ReactNode;
+}) {
+  const signer = useWalletAccountTransactionSendingSigner(account, config.chain);
+  const send = useCallback(
+    (instructions: Instruction[], onStage?: (stage: Stage) => void) =>
+      sendWithWallet(signer, instructions, onStage),
+    [signer],
+  );
+  const value = useMemo(
+    () => ({ account, address: account.address as Address, send }),
+    [account, send],
+  );
+  return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;
+}
+
+function SessionProvider({ children }: { children: React.ReactNode }) {
+  const [account] = useSelectedWalletAccount();
+  if (account && account.chains.includes(config.chain)) {
+    return <ConnectedSession account={account}>{children}</ConnectedSession>;
+  }
+  return (
+    <SessionContext.Provider value={{ account: null, address: null, send: null }}>
+      {children}
+    </SessionContext.Provider>
+  );
+}
+
+const WALLET_KEY = "bp-wallet";
+const walletState = {
+  getSelectedWallet: () => {
+    try {
+      return localStorage.getItem(WALLET_KEY);
+    } catch {
+      return null;
+    }
+  },
+  storeSelectedWallet: (key: string) => {
+    try {
+      localStorage.setItem(WALLET_KEY, key);
+    } catch {
+      // Not remembered across reloads.
+    }
+  },
+  deleteSelectedWallet: () => {
+    try {
+      localStorage.removeItem(WALLET_KEY);
+    } catch {
+      // Nothing stored.
+    }
+  },
+};
+
+// ---------------------------------------------------------------------------
+// Markets
+// ---------------------------------------------------------------------------
+
+export interface VenueState {
+  venue: Venue | null;
+  error: string | null;
+  /** Re-read prices now (after a trade or a local price move). */
+  refresh: () => void;
+}
+
+const VenueContext = createContext<VenueState>({
+  venue: null,
+  error: null,
+  refresh: () => undefined,
+});
+export const useVenue = () => useContext(VenueContext);
+
+/** Prices refresh every two seconds while the page is visible. */
+function VenueProvider({ children }: { children: React.ReactNode }) {
+  const [venue, setVenue] = useState<Venue | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    let cancelled = false;
+    const load = () => {
+      if (document.visibilityState === "hidden") return;
+      loadVenue().then(
+        (next) => {
+          if (cancelled) return;
+          setVenue(next);
+          setError(null);
+        },
+        (reason: unknown) => {
+          if (cancelled) return;
+          setError(
+            config.cluster === "localnet"
+              ? "Can't reach the local cluster. Start it with: pnpm --filter @ramphub-perp/localnet start"
+              : `Can't load markets: ${(reason as Error).message}`,
+          );
+        },
+      );
+    };
+    load();
+    const timer = setInterval(load, 2_000);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [tick]);
+  const refresh = useCallback(() => setTick((t) => t + 1), []);
+  const value = useMemo(() => ({ venue, error, refresh }), [venue, error, refresh]);
+  return <VenueContext.Provider value={value}>{children}</VenueContext.Provider>;
+}
+
+export function Providers({ children }: { children: React.ReactNode }) {
+  return (
+    <ThemeProvider>
+      <SelectedWalletAccountContextProvider
+        filterWallets={(wallet) => wallet.chains.includes(config.chain)}
+        stateSync={walletState}
+      >
+        <SessionProvider>
+          <VenueProvider>
+            {children}
+            <Toaster position="bottom-right" richColors closeButton />
+          </VenueProvider>
+        </SessionProvider>
+      </SelectedWalletAccountContextProvider>
+    </ThemeProvider>
+  );
+}
