@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/curve-math", "programs/ramphub-perp"]
+members = ["crates/curve-math", "crates/phoenix-localnet", "programs/ramphub-perp"]
 
 [workspace.package]
 edition = "2024"

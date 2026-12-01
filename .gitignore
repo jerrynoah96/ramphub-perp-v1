@@ -58,3 +58,4 @@ next-env.d.ts
 
 # Playwright output
 apps/web/test-results/
+.localnet-phoenix/

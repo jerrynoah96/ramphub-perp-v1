@@ -103,11 +103,11 @@ const ENTRY_ASSET_ID_LOWER: usize = 960;
 const ENTRY_BASE_LOT_DECIMALS: usize = 962;
 const ENTRY_ASSET_ID_UPPER: usize = 964;
 // `risk_params` after `static_market_params (48)` and `_padding1 (64)`.
-const ENTRY_TIER0_UPPER_BOUND: usize = 1_032;
-const ENTRY_TIER0_MAX_LEVERAGE: usize = 1_040;
+pub const ENTRY_TIER0_UPPER_BOUND: usize = 1_032;
+pub const ENTRY_TIER0_MAX_LEVERAGE: usize = 1_040;
 // After 4 leverage tiers (96), `upnl_risk_factor (8)`,
 // `max_liquidation_size (8)` and 4 transfer fee tiers (64).
-const ENTRY_RISK_FACTOR_0: usize = 1_208;
+pub const ENTRY_RISK_FACTOR_0: usize = 1_208;
 // `short_map_metadata { index_num: u16, is_tombstoned: u8, .. }`.
 const ENTRY_TOMBSTONED: usize = 1_466;
 /// Final byte of every slot: `0` perp, `1` spot collateral.
