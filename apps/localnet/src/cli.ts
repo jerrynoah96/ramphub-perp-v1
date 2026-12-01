@@ -34,7 +34,10 @@ const DEPLOYMENT_PATH = join(STATE_DIR, "deployment.json");
 
 const USAGE = `ramphub-localnet <command> [options]
 
-  up [--port 8899] [--control-port 8788] [--keep]   start and bootstrap (--keep reuses the ledger)
+  up [--port 8899] [--control-port 8788] [--keep] [--noise <bps>]
+                                                    start and bootstrap (--keep reuses the ledger;
+                                                    --noise random-walks prices on every refresh
+                                                    and backfills two hours of chart history)
   fund <wallet> [--sol 10] [--usdc 1000]            fund a wallet
   price <SYMBOL> <usd>                              set a market price (cluster must be up)
 `;
@@ -64,6 +67,7 @@ async function up(argv: string[]) {
       "control-port": { type: "string", default: "8788" },
       keep: { type: "boolean", default: false },
       interval: { type: "string", default: "2000" },
+      noise: { type: "string", default: "0" },
     },
   });
   const rpcPort = Number(values.port);
@@ -110,7 +114,11 @@ async function up(argv: string[]) {
   }
   log({ event: "deployment", path: DEPLOYMENT_PATH, usdcMint: deployment.usdcMint });
 
-  const feed = new PriceFeed(rpc, deployment, admin, (event) => log({ ...event }));
+  const feed = new PriceFeed(rpc, deployment, admin, (event) => log({ ...event }), {
+    noiseBps: Number(values.noise),
+    // Charts open with two hours of candles (display only, never on chain).
+    backfillMs: 2 * 60 * 60 * 1000,
+  });
   feed.start(Number(values.interval));
   const controlPort = Number(values["control-port"]);
   const server = await startControlServer({ rpc, deployment, admin, feed }, controlPort);

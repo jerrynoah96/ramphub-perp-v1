@@ -64,10 +64,16 @@ export async function handle(
   method: string,
   path: string,
   payload: Record<string, unknown>,
+  query: URLSearchParams = new URLSearchParams(),
 ): Promise<unknown> {
   const { rpc, deployment, admin, feed } = context;
   if (method === "GET" && path === "/deployment") return deployment;
   if (method === "GET" && path === "/prices") return feed.prices();
+  if (method === "GET" && path === "/history") {
+    const symbol = String(query.get("symbol") ?? "");
+    const since = Number(query.get("since") ?? 0);
+    return feed.history(symbol, Number.isFinite(since) ? since : 0);
+  }
   if (method === "POST" && path === "/fund") {
     let wallet;
     try {
@@ -101,9 +107,11 @@ export async function handle(
 export function startControlServer(context: ControlContext, port: number): Promise<Server> {
   const server = createServer((request, response) => {
     if (request.method === "OPTIONS") return respond(response, 204, null);
-    const path = new URL(request.url ?? "/", "http://localhost").pathname;
+    const url = new URL(request.url ?? "/", "http://localhost");
     body(request)
-      .then((payload) => handle(context, request.method ?? "GET", path, payload))
+      .then((payload) =>
+        handle(context, request.method ?? "GET", url.pathname, payload, url.searchParams),
+      )
       .then((result) => respond(response, 200, result))
       .catch((error: unknown) => {
         const status = error instanceof HttpError ? error.status : 500;

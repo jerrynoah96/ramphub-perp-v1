@@ -142,9 +142,40 @@ export type FeedEvent =
  * queue, so a price set from the control API is never overwritten by a
  * refresh that read the old one.
  */
+export interface HistorySample {
+  /** Milliseconds since the epoch. */
+  t: number;
+  usd: number;
+}
+
+export interface FeedOptions {
+  /**
+   * Random walk on every refresh, as a standard deviation in basis points
+   * (0 = prices only move when told to). Makes local charts look like a
+   * live market; price moves from the API still land exactly.
+   */
+  noiseBps?: number;
+  /** Samples kept per market (2 s apart: 10,800 = six hours). */
+  historyLimit?: number;
+  /**
+   * With noise on, invent this much history (ms) before the first real
+   * price so charts open with candles. Display only: these prices were never
+   * on chain.
+   */
+  backfillMs?: number;
+}
+
+/** Standard normal sample (Box-Muller). */
+function gaussian(): number {
+  const u = 1 - Math.random();
+  const v = Math.random();
+  return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v);
+}
+
 export class PriceFeed {
   private readonly targets = new Map<string, number>();
   private readonly paths = new Map<string, number[]>();
+  private readonly samples = new Map<string, HistorySample[]>();
   private timer: NodeJS.Timeout | null = null;
   private queue: Promise<unknown> = Promise.resolve();
 
@@ -153,7 +184,49 @@ export class PriceFeed {
     private readonly deployment: Deployment,
     private readonly admin: KeyPairSigner,
     private readonly onEvent: (event: FeedEvent) => void = () => undefined,
+    private readonly options: FeedOptions = {},
   ) {}
+
+  /** Prices published for `symbol` since `since` (ms), oldest first. */
+  history(symbol: string, since = 0): HistorySample[] {
+    const market = marketBySymbol(this.deployment, symbol);
+    return (this.samples.get(market.symbol) ?? []).filter((s) => s.t >= since);
+  }
+
+  private record(symbol: string, usd: number) {
+    const list = this.samples.get(symbol) ?? [];
+    list.push({ t: Date.now(), usd });
+    const limit = this.options.historyLimit ?? 10_800;
+    if (list.length > limit) list.splice(0, list.length - limit);
+    this.samples.set(symbol, list);
+  }
+
+  /** Random-walk backwards from `usd` to fill `durationMs` before now. */
+  private backfill(market: DeployedMarket, usd: number, durationMs: number, intervalMs: number) {
+    const noise = this.options.noiseBps ?? 0;
+    if (noise <= 0 || durationMs <= 0 || this.samples.get(market.symbol)?.length) return;
+    const step = (Number(market.tickSize) * 10 ** market.baseLotDecimals) / 1e6;
+    const count = Math.min(
+      Math.floor(durationMs / intervalMs),
+      this.options.historyLimit ?? 10_800,
+    );
+    const now = Date.now();
+    const list: HistorySample[] = [];
+    let price = usd;
+    for (let i = count; i >= 1; i--) {
+      price = Math.max(
+        step,
+        Math.round((price * (1 + (gaussian() * noise) / 10_000)) / step) * step,
+      );
+      list.push({ t: now - i * intervalMs, usd: price });
+    }
+    // Walked outward from now; reverse so the series ends next to `usd`.
+    const prices = list.map((s) => s.usd).reverse();
+    this.samples.set(
+      market.symbol,
+      list.map((s, i) => ({ t: s.t, usd: prices[i]! })),
+    );
+  }
 
   private exclusive<T>(task: () => Promise<T>): Promise<T> {
     const run = this.queue.then(task, task);
@@ -173,6 +246,7 @@ export class PriceFeed {
   private async publish(market: DeployedMarket, usd: number): Promise<Address[]> {
     this.targets.set(market.symbol, usd);
     await setPrice(this.rpc, this.deployment, this.admin, market, usd);
+    this.record(market.symbol, usd);
     const fired = await executeFloors(this.rpc, this.deployment, this.admin, market);
     for (const trader of fired) this.onEvent({ event: "floor", symbol: market.symbol, trader });
     return fired;
@@ -208,12 +282,32 @@ export class PriceFeed {
       for (const market of this.deployment.markets) {
         const next = this.paths.get(market.symbol)?.shift();
         if (next !== undefined) this.onEvent({ event: "price", symbol: market.symbol, usd: next });
-        await this.publish(market, next ?? (await this.target(market)));
+        let usd = next ?? (await this.target(market));
+        const noise = this.options.noiseBps ?? 0;
+        if (next === undefined && noise > 0) {
+          // A random walk at the market's tick precision.
+          const step = (Number(market.tickSize) * 10 ** market.baseLotDecimals) / 1e6;
+          usd = Math.max(
+            step,
+            Math.round((usd * (1 + (gaussian() * noise) / 10_000)) / step) * step,
+          );
+        }
+        await this.publish(market, usd);
       }
     });
   }
 
   start(intervalMs = 2_000) {
+    const backfillMs = this.options.backfillMs ?? 0;
+    if (backfillMs > 0) {
+      void this.exclusive(async () => {
+        for (const market of this.deployment.markets) {
+          this.backfill(market, await this.target(market), backfillMs, intervalMs);
+        }
+      }).catch((error: unknown) =>
+        this.onEvent({ event: "error", message: (error as Error).message }),
+      );
+    }
     const loop = () =>
       this.tick().catch((error: unknown) =>
         this.onEvent({ event: "error", message: (error as Error).message }),
