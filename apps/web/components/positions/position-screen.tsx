@@ -316,6 +316,7 @@ function PositionBody({
         </div>
         <dl className="grid grid-cols-2 gap-x-4 gap-y-2 px-1 sm:grid-cols-4 lg:flex lg:gap-6 lg:px-0">
           <BarStat
+            testId="your-money"
             label="Your money"
             info="Collateral plus open profit or loss, on the exchange right now."
             sub={

@@ -51,3 +51,35 @@ export const ticketButton = (page: Page) =>
   page.getByRole("complementary", { name: "Order ticket" }).getByRole("button", {
     name: /^(Long|Short) [A-Z]+$/,
   });
+
+export async function setPrice(symbol: string, usd: number) {
+  return control("/price", { symbol, usd });
+}
+
+/** The wallet's USDC on the local cluster, in dollars. */
+export async function usdcBalance(owner: string): Promise<number> {
+  const deployment = (await (await fetch(`${CONTROL}/deployment`)).json()) as { usdcMint: string };
+  const response = await fetch(process.env.LOCALNET_RPC_URL ?? "http://127.0.0.1:8899", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "getTokenAccountsByOwner",
+      params: [
+        owner,
+        { mint: deployment.usdcMint },
+        { encoding: "jsonParsed", commitment: "confirmed" },
+      ],
+    }),
+  });
+  const body = (await response.json()) as {
+    result: {
+      value: { account: { data: { parsed: { info: { tokenAmount: { uiAmount: number } } } } } }[];
+    };
+  };
+  return body.result.value.reduce(
+    (sum, a) => sum + a.account.data.parsed.info.tokenAmount.uiAmount,
+    0,
+  );
+}
