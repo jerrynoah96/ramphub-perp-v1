@@ -6,6 +6,7 @@
  */
 
 import {
+  address,
   appendTransactionMessageInstructions,
   compileTransaction,
   compressTransactionMessageUsingAddressLookupTables,
@@ -17,6 +18,7 @@ import {
   setTransactionMessageFeePayerSigner,
   setTransactionMessageLifetimeUsingBlockhash,
   signAndSendTransactionMessageWithSigners,
+  type Address,
   type AddressesByLookupTableAddress,
   type Instruction,
   type Signature,
@@ -30,6 +32,7 @@ import {
 } from "@ramphub-perp/sdk";
 
 import { config } from "./config";
+import { localDeployment } from "./markets";
 import { getRpc } from "./rpc";
 
 export type Stage = "checking" | "signing" | "confirming";
@@ -79,9 +82,18 @@ function isRejection(error: unknown): boolean {
 }
 
 let tables: Promise<AddressesByLookupTableAddress> | null = null;
+/** The configured table on mainnet; the local deployment's on localnet. */
+async function lookupTableAddress(): Promise<Address | null> {
+  if (config.lookupTable) return config.lookupTable;
+  if (config.cluster !== "localnet") return null;
+  const table = (await localDeployment()).lookupTable;
+  return table ? address(table) : null;
+}
+
 function lookupTables(): Promise<AddressesByLookupTableAddress> {
-  if (!config.lookupTable) return Promise.resolve({});
-  tables ??= fetchAddressesForLookupTables([config.lookupTable], getRpc());
+  tables ??= lookupTableAddress().then((table) =>
+    table ? fetchAddressesForLookupTables([table], getRpc()) : {},
+  );
   return tables;
 }
 

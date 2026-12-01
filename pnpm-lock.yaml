@@ -122,6 +122,9 @@ importers:
       '@ramphub-perp/sdk':
         specifier: workspace:*
         version: link:../../packages/sdk
+      '@solana-program/address-lookup-table':
+        specifier: ^0.15.0
+        version: 0.15.0(@solana/kit@8.4.0(typescript@6.0.3))
       '@solana-program/system':
         specifier: ^0.15.0
         version: 0.15.0(@solana/kit@8.4.0(typescript@6.0.3))

@@ -24,15 +24,23 @@ import {
   type SolanaRpcApi,
 } from "@solana/kit";
 import {
+  findAddressLookupTablePda,
+  getCreateLookupTableInstructionAsync,
+  getExtendLookupTableInstruction,
+} from "@solana-program/address-lookup-table";
+import {
   PHOENIX_GLOBAL_CONFIG,
   decodeGlobalKeys,
   decodePerpMarkets,
+  exchangeKeysFromView,
+  venueLookupTableAddresses,
   type ExchangeKeysView,
 } from "@ramphub-perp/sdk";
 
 import type { Level, PhoenixLive } from "./phoenixLive.js";
 import type { HistorySample, MarketFeed, PriceMode } from "./prices.js";
 import { marketBySymbol } from "./prices.js";
+import { send } from "./tx.js";
 import { REPO_ROOT } from "./validator.js";
 
 /** The Phoenix build of the program (scripts/test-integration.sh builds it). */
@@ -167,6 +175,8 @@ export interface PhoenixDeployment {
   collateral: { usdcMint: Address; emberState: Address; emberVault: Address };
   /** Same shape as Phoenix's `/v1/view/exchange/keys`. */
   exchange: ExchangeKeysView;
+  /** Address lookup table with every venue account (Phoenix transactions need it). */
+  lookupTable: Address | null;
   markets: PhoenixDeployedMarket[];
 }
 
@@ -229,6 +239,7 @@ export async function phoenixDeployment(
       emberState: address(fixture.addresses.emberState),
       emberVault: address(fixture.addresses.emberVault),
     },
+    lookupTable: null,
     exchange: {
       globalConfig: PHOENIX_GLOBAL_CONFIG,
       currentAuthorities: {
@@ -244,6 +255,48 @@ export async function phoenixDeployment(
     },
     markets,
   };
+}
+
+/**
+ * Create the lookup table with every venue account, as `ramphub-admin
+ * create-lookup-table` does on mainnet. Usable from the next slot.
+ */
+export async function createVenueLookupTable(
+  rpc: Rpc<SolanaRpcApi>,
+  admin: KeyPairSigner,
+  deployment: PhoenixDeployment,
+): Promise<Address> {
+  const addresses = await venueLookupTableAddresses({
+    exchange: exchangeKeysFromView(deployment.exchange),
+    markets: deployment.markets.map((m) => ({ orderbook: m.address, spline: m.spline })),
+    collateral: deployment.collateral,
+    programId: deployment.programId,
+  });
+  // `recentSlot` must be in the SlotHashes sysvar, which only holds slots
+  // produced since the validator warped: wait for a few.
+  const start = await rpc.getSlot({ commitment: "confirmed" }).send();
+  let recentSlot = start;
+  for (let i = 0; i < 100 && recentSlot < start + 4n; i++) {
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    recentSlot = await rpc.getSlot({ commitment: "confirmed" }).send();
+  }
+  recentSlot -= 1n;
+  const [table] = await findAddressLookupTablePda({ authority: admin.address, recentSlot });
+  const extend = (chunk: Address[]) =>
+    getExtendLookupTableInstruction({
+      address: table,
+      authority: admin,
+      payer: admin,
+      addresses: chunk,
+    });
+  await send(rpc, admin, [
+    await getCreateLookupTableInstructionAsync({ authority: admin, payer: admin, recentSlot }),
+    extend(addresses.slice(0, 20)),
+  ]);
+  for (let i = 20; i < addresses.length; i += 25) {
+    await send(rpc, admin, [extend(addresses.slice(i, i + 25))]);
+  }
+  return table;
 }
 
 /** A market message for `phoenix-localnet mirror`. */

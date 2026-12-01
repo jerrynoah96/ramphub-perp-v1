@@ -6,7 +6,13 @@
  */
 
 import { address, type Address } from "@solana/kit";
-import { USDC_MINT, decodeStubMarket } from "@ramphub-perp/sdk";
+import {
+  USDC_MINT,
+  decodePerpMarkets,
+  decodeStubMarket,
+  type CollateralKeys,
+  type ExchangeKeysView,
+} from "@ramphub-perp/sdk";
 
 import { config } from "./config";
 import type { Market } from "./market";
@@ -33,15 +39,23 @@ export interface Venue {
 
 /** `.localnet/deployment.json`, as the control API serves it. */
 export interface LocalDeployment {
+  /** `stub`: the simulated venue; `phoenix`: a local Phoenix exchange. */
+  venue: "stub" | "phoenix";
   programId: string;
   usdcMint: string;
   usdcDecimals: number;
   maxPriceAgeSlots: string;
+  /** Local Phoenix only. */
+  exchange?: ExchangeKeysView;
+  collateral?: { usdcMint: string; emberState: string; emberVault: string };
+  onboarding?: "delegated" | "flight";
+  lookupTable?: string | null;
   markets: {
     symbol: string;
     assetId: number;
     address: string;
-    vault: string;
+    /** Stub markets' payout vault. */
+    vault?: string;
     tickSize: string;
     baseLotDecimals: number;
     maxLeverage: number;
@@ -61,8 +75,53 @@ export function localDeployment(): Promise<LocalDeployment> {
   return deployment;
 }
 
+/** The local Phoenix exchange's collateral accounts. */
+export async function localCollateral(): Promise<CollateralKeys> {
+  const d = await localDeployment();
+  if (!d.collateral) throw new Error("the local cluster is not running a Phoenix exchange");
+  return {
+    usdcMint: address(d.collateral.usdcMint),
+    emberState: address(d.collateral.emberState),
+    emberVault: address(d.collateral.emberVault),
+  };
+}
+
+/** Local Phoenix: settings from the deployment, mark prices from the chain. */
+async function localPhoenixVenue(d: LocalDeployment): Promise<Venue> {
+  const { value } = await getRpc()
+    .getAccountInfo(address(d.exchange!.perpAssetMap), {
+      encoding: "base64",
+      commitment: "confirmed",
+    })
+    .send();
+  const onChain = value ? decodePerpMarkets(decodeBase64(value.data)) : [];
+  const markets = d.markets.map((m): Market => {
+    const chain = onChain.find((c) => c.marketAccount === m.address);
+    return {
+      symbol: m.symbol,
+      name: NAMES[m.symbol] ?? m.symbol,
+      venue: "phoenix",
+      address: address(m.address),
+      assetId: m.assetId,
+      tickSize: BigInt(m.tickSize),
+      baseLotDecimals: m.baseLotDecimals,
+      maxLeverage: m.maxLeverage,
+      maintenanceFactorBps: m.maintenanceFactorBps,
+      takerFeePpm: m.takerFeePpm,
+      markPriceTicks: chain?.markPriceTicks ?? 0n,
+      priceSlot: chain?.markPriceSlot ?? 0n,
+    };
+  });
+  return {
+    markets,
+    collateral: { mint: address(d.usdcMint), decimals: d.usdcDecimals, symbol: "USDC" },
+    maxPriceAgeSlots: BigInt(d.maxPriceAgeSlots),
+  };
+}
+
 async function localVenue(): Promise<Venue> {
   const d = await localDeployment();
+  if (d.venue === "phoenix") return localPhoenixVenue(d);
   const addresses = d.markets.map((m) => address(m.address));
   const { value } = await getRpc()
     .getMultipleAccounts(addresses, { encoding: "base64", commitment: "confirmed" })
@@ -83,7 +142,7 @@ async function localVenue(): Promise<Venue> {
       takerFeePpm: m.takerFeePpm,
       markPriceTicks: stub?.markPrice ?? 0n,
       priceSlot: stub?.priceSlot ?? 0n,
-      vault: address(m.vault),
+      vault: address(m.vault!),
     };
   });
   return {

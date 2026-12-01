@@ -28,6 +28,7 @@ import { airdrop, fund } from "./faucet.js";
 import {
   PhoenixFeed,
   PhoenixMirror,
+  createVenueLookupTable,
   loadKey,
   phoenixDeployment,
   readManifest,
@@ -192,14 +193,19 @@ async function upPhoenix(values: {
   const rpc = createSolanaRpc(validator.rpcUrl);
   log({ event: "validator", rpcUrl: validator.rpcUrl });
 
-  const deployment = await phoenixDeployment(rpc, validator.rpcUrl, PHOENIX_DIR);
-  await writeFile(DEPLOYMENT_PATH, `${JSON.stringify(deployment, null, 2)}\n`);
-  await writeFile(EXCHANGE_PATH, `${JSON.stringify(deployment.exchange, null, 2)}\n`);
-  log({ event: "deployment", path: DEPLOYMENT_PATH, venue: "phoenix" });
-
   // The local admin pays SOL; the fixture payer is the fake USDC mint authority.
   const admin = await loadKey(PHOENIX_DIR, "ramphub-admin");
   const mintAuthority = await loadKey(PHOENIX_DIR, "payer");
+  const deployment = await phoenixDeployment(rpc, validator.rpcUrl, PHOENIX_DIR);
+  deployment.lookupTable = await createVenueLookupTable(rpc, admin, deployment);
+  await writeFile(DEPLOYMENT_PATH, `${JSON.stringify(deployment, null, 2)}\n`);
+  await writeFile(EXCHANGE_PATH, `${JSON.stringify(deployment.exchange, null, 2)}\n`);
+  log({
+    event: "deployment",
+    path: DEPLOYMENT_PATH,
+    venue: "phoenix",
+    lookupTable: deployment.lookupTable,
+  });
   const live = new PhoenixLive(
     deployment.markets.map((m) => m.symbol),
     (event) => log({ ...event }),

@@ -21,6 +21,7 @@
   },
   "dependencies": {
     "@ramphub-perp/sdk": "workspace:*",
+    "@solana-program/address-lookup-table": "^0.15.0",
     "@solana-program/system": "^0.15.0",
     "@solana-program/token": "^0.17.0",
     "@solana/kit": "^8.4.0"
