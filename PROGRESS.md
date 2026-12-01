@@ -9,7 +9,7 @@
 | 2   | `curve-math` (Rust + TypeScript) with shared vectors        | done                               | v0.1-curve-math      |
 | 3   | Program accounts and instructions, Phoenix CPI stubbed      | done                               | v0.2-program-stubbed |
 | 4   | Phoenix CPI integration on the local harness                | code done; run blocked by B-001    | v0.3-phoenix-cpi     |
-| 5   | Flight Code integration and fee config                      | not started                        |                      |
+| 5   | Flight Code integration and fee config                      | code done; run blocked by B-001    | v0.4-flight          |
 | 6   | Crank bot and indexer                                       | not started                        |                      |
 | 7   | Frontend: new trade, curve editor, what-if, position, close | not started                        |                      |
 | 8   | Replay page                                                 | not started                        |                      |
@@ -55,9 +55,17 @@
   compile and skip here; they run with `scripts/test-integration.sh` once
   B-001 is resolved.
 
+- M5: Flight routing of market orders with the admin fee as an override
+  (capped at 10 bps, required except on close), validated against the config
+  (D-019); program-driven onboarding of the PDA parent, delegated or through
+  Flight (D-007). Unit tests check the Flight and market order encodings byte
+  for byte against the Rise builders; three more integration tests
+  (`tests/phoenix_flight.rs`: builder fee, account substitution, delegated
+  onboarding) skip here until B-001.
+
 ## Next
 
-- M5: Flight Code integration and fee config.
+- M6: crank bot and indexer.
 
 ## Known issues
 

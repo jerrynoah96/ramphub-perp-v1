@@ -110,10 +110,18 @@ which work because the authority never has to sign off-chain:
    authority to the program PDA (`OnboardTraderDelegated`, as in the Rise
    `trader-onboarder` example).
 
-`create_policy` therefore supports _attach_ (the PDA trader already exists and
-is ready, verified on-chain) and _onboard through Flight_ (when the Flight
-accounts are supplied). The local tests use attach after a fixture-admin
-capability grant, which is exactly what path 2 produces on mainnet. The precise
+`create_policy` supports all three through `VenueParams::onboarding`:
+`ONBOARD_NONE` (attach: the parent exists and is ready, path 2 or an earlier
+policy), `ONBOARD_DELEGATED` (path 3: the program registers the parent with
+`max_positions = 32`, the smallest cross-margin size the Phoenix API accepts,
+then calls `SetTraderCapabilitiesDelegated` signed by `[b"onboarder"]`) and
+`ONBOARD_FLIGHT` (path 1: Flight `onboard_trader` signed by the same PDA,
+which creates and enables the parent). The onboarder PDA can only ever enable
+the parent of the policy being created (its key is derived from the policy's
+authority). Integration tests cover attach and delegated onboarding on the
+fixture; the Flight path needs a Phoenix permission for Flight's onboarding
+authority under the market authority whose bit Rise does not publish, so it
+is unit-tested byte for byte against the Rise builder only. The precise
 request to Ellipsis Labs is in `BLOCKERS.md` (B-003).
 
 ## D-008 Canonical price source and staleness
@@ -290,3 +298,24 @@ Known limits, tracked for M10:
 - `create_policy` and `close_policy` carry 30+ accounts, so mainnet
   transactions need an address lookup table (the crank and frontend build one
   per market).
+
+## D-019 Flight routing and the protocol fee
+
+When the admin enables Flight, every market order of `create_policy`,
+`rebalance` and `update_curve` goes through Flight
+`proxy_instruction_with_fee_override` with the config's fee (capped at
+`MAX_FLIGHT_FEE_BPS` = 10 bps), so the protocol fee is charged on fills and
+credited to the configured builder trader account; the builder's own
+registered fee is never used, so the builder authority cannot raise what users
+pay. These instructions fail with `FlightRequired` when the tail omits Flight,
+and the Flight accounts must match the config (the crank cannot redirect the
+fee). `close_policy` accepts Flight but never requires it: exiting never
+depends on the builder. The native floor and take-profit are placed directly
+on Phoenix, never through Flight, so they keep working whatever happens to
+the builder.
+
+`phoenix-rise` has no CPI wrapper for Flight, and its builders allocate and
+derive PDAs at run time, so the program encodes the proxy and
+`onboard_trader` instructions in place (`venue/phoenix_flight.rs`); unit tests
+compare every byte and account with the Rise builders. Routing adds one CPI
+level (program, Flight, Phoenix, Phoenix log), within Solana's limit.
