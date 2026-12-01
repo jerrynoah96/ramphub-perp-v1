@@ -50,3 +50,6 @@ blob-report/
 *.log
 logs/
 tmp/
+
+# Next.js generated
+next-env.d.ts
