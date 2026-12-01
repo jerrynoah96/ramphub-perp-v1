@@ -46,6 +46,18 @@ const BPF_LOADER_UPGRADEABLE: Pubkey =
     solana_pubkey::pubkey!("BPFLoaderUpgradeab1e11111111111111111111111");
 const NATIVE_LOADER: Pubkey = solana_pubkey::pubkey!("NativeLoader1111111111111111111111111111111");
 const SYSVAR_OWNER: Pubkey = solana_pubkey::pubkey!("Sysvar1111111111111111111111111111111111111");
+const FEATURE_OWNER: Pubkey = solana_pubkey::pubkey!("Feature111111111111111111111111111111111111");
+const CONFIG_OWNER: Pubkey = solana_pubkey::pubkey!("Config1111111111111111111111111111111111111");
+/// Programs LiteSVM ships that the validator provides itself.
+const VALIDATOR_PROGRAMS: [Pubkey; 7] = [
+    solana_pubkey::pubkey!("Stake11111111111111111111111111111111111111"),
+    solana_pubkey::pubkey!("AddressLookupTab1e1111111111111111111111111"),
+    solana_pubkey::pubkey!("TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"),
+    solana_pubkey::pubkey!("TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb"),
+    solana_pubkey::pubkey!("ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL"),
+    solana_pubkey::pubkey!("MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr"),
+    solana_pubkey::pubkey!("Memo1UhkJRfHyvLMcVucJwxXeuD728EqVDDwQDxFMNo"),
+];
 
 /// Seeds of the extra local signers (fixture seed derivation).
 pub const ADMIN_SEED: &str = "ramphub-admin";
@@ -357,13 +369,24 @@ fn initialize_config(ctx: &mut SdkLocalnetContext, admin: Pubkey) -> Result<(), 
         .map_err(|e| format!("initialize config: {:?}\n{}", e.err, e.meta.logs.join("\n")))
 }
 
-/// One `solana account --output json` file per account, skipping sysvars and
-/// builtins (the validator has its own).
+/// One `solana account --output json` file per account: the exchange's state
+/// and the Phoenix and Ramphub Perp programs. Sysvars, builtins, feature
+/// flags and LiteSVM's copies of the standard programs are skipped: the
+/// validator brings its own, and overriding them breaks it.
 fn dump_accounts(svm: &LiteSVM, dir: &Path) -> Result<usize, String> {
+    let skipped: Vec<Pubkey> = VALIDATOR_PROGRAMS
+        .iter()
+        .flat_map(|program| {
+            let data = Pubkey::find_program_address(&[program.as_ref()], &BPF_LOADER_UPGRADEABLE).0;
+            [*program, data]
+        })
+        .collect();
     let mut count = 0;
     for (address, account) in &svm.accounts_db().inner {
         let owner = account.owner();
-        if *owner == NATIVE_LOADER || *owner == SYSVAR_OWNER {
+        if [NATIVE_LOADER, SYSVAR_OWNER, FEATURE_OWNER, CONFIG_OWNER].contains(owner)
+            || skipped.contains(address)
+        {
             continue;
         }
         let file = serde_json::json!({
