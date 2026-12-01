@@ -174,6 +174,7 @@ impl PhoenixHarness {
             [SdkLocalnetProgram::new(PROGRAM_ID, program)],
         );
         ctx.execute_setup();
+        gate_exchange(&mut ctx);
         ctx.svm.warp_to_slot(200);
         let quote_decimals = ctx.fixture_mint("fakeUsdc").decimals;
         let market = ctx.market(symbol);
@@ -431,19 +432,34 @@ impl PhoenixHarness {
 
     /// Register the authority's Phoenix parent trader (any payer may) and,
     /// when `enable`, grant it trading capabilities with the fixture admin, as
-    /// Phoenix onboarding does on mainnet (DECISIONS.md D-007).
+    /// Phoenix onboarding does on mainnet (DECISIONS.md D-007). On the gated
+    /// exchange a trader that is only registered cannot deposit or open.
     pub fn onboard(&mut self, keys: &PolicyKeys, enable: bool) {
-        let mut register = self.fixture_ix("seedTaker0Collateral", "registerTaker0Trader");
-        register.accounts[3] = AccountMeta::new(keys.owner, true);
-        register.accounts[4] = AccountMeta::new_readonly(keys.authority, false);
-        register.accounts[5] = AccountMeta::new(keys.parent_trader, false);
-        expect_ok(self.send(vec![register], keys.owner_seed));
+        self.register_only(keys);
         if enable {
             let mut capabilities =
                 self.fixture_ix("seedTaker0Collateral", "enableTaker0TraderCapabilities");
             capabilities.accounts[5] = AccountMeta::new(keys.parent_trader, false);
             expect_ok(self.send(vec![capabilities], "payer"));
         }
+    }
+
+    /// Change Phoenix's deposit cooldown (slots).
+    pub fn set_deposit_cooldown(&mut self, slots: u64) {
+        let global = *PHOENIX_GLOBAL_CONFIGURATION;
+        let mut account = self.ctx.svm.get_account(&global).expect("global config");
+        account.data[DEPOSIT_COOLDOWN_OFFSET..DEPOSIT_COOLDOWN_OFFSET + 8]
+            .copy_from_slice(&slots.to_le_bytes());
+        self.ctx.svm.set_account(global, account).unwrap();
+    }
+
+    /// Register the authority's Phoenix parent trader, nothing else.
+    pub fn register_only(&mut self, keys: &PolicyKeys) {
+        let mut register = self.fixture_ix("seedTaker0Collateral", "registerTaker0Trader");
+        register.accounts[3] = AccountMeta::new(keys.owner, true);
+        register.accounts[4] = AccountMeta::new_readonly(keys.authority, false);
+        register.accounts[5] = AccountMeta::new(keys.parent_trader, false);
+        expect_ok(self.send(vec![register], keys.owner_seed));
     }
 
     // ------------------------------------------------------------------
@@ -606,8 +622,9 @@ impl PhoenixHarness {
     }
 
     /// A long curve around the current fixture price `entry`: down
-    /// checkpoints at -2% (7x) and -4% (5x), up at +2% (9x), stop at -7%,
-    /// take-profit at +10%, starting at 8x.
+    /// checkpoints at -2% (7x) and -4% (5x), up at +2% (8.5x), stop at -7%,
+    /// take-profit at +10%, starting at 8x. 8.5x is below the highest safe
+    /// multiplier of the up zone (8.7x) on the fixture market's margin rules.
     pub fn long_curve(&self, entry: f64) -> CurveSettings {
         CurveSettings {
             side: 0,
@@ -625,11 +642,41 @@ impl PhoenixHarness {
                 },
                 CheckpointParam {
                     price: self.ticks(entry * 1.02),
-                    multiplier: 900,
+                    multiplier: 850,
                 },
             ],
             recovery_buffer_bps: 0,
             band_bps: 0,
+            safety_margin_bps: 200,
+            pullback: None,
+        }
+    }
+
+    /// A gentler long curve with the default 10% rebalancing band, safe in
+    /// every zone with leverage drifted to the band edge: 5x from entry,
+    /// 4x below -2%, 3x below -4%, 6x above +2%, stop -7%, take-profit +10%.
+    pub fn banded_curve(&self, entry: f64) -> CurveSettings {
+        CurveSettings {
+            side: 0,
+            start_multiplier: 500,
+            stop_price: self.ticks(entry * 0.93),
+            take_profit_price: self.ticks(entry * 1.10),
+            checkpoints: vec![
+                CheckpointParam {
+                    price: self.ticks(entry * 0.98),
+                    multiplier: 400,
+                },
+                CheckpointParam {
+                    price: self.ticks(entry * 0.96),
+                    multiplier: 300,
+                },
+                CheckpointParam {
+                    price: self.ticks(entry * 1.02),
+                    multiplier: 600,
+                },
+            ],
+            recovery_buffer_bps: 50,
+            band_bps: 1_000,
             safety_margin_bps: 200,
             pullback: None,
         }
@@ -836,6 +883,35 @@ fn set_permission_ix(authority: Pubkey, user: Pubkey, permission: u64) -> Instru
         ],
         data,
     }
+}
+
+/// Exchange status byte in the global configuration (`phoenix_layout`).
+pub const EXCHANGE_STATUS_OFFSET: usize = 504;
+/// Status bit set on mainnet (`0b1000_0011` at slot 452732337) but not on
+/// the fixture (`0b1000_0001`): new traders register without the deposit,
+/// withdraw and risk-increase capabilities until onboarded, and delegated
+/// capability changes are allowed (`tests/phoenix_probe.rs`).
+pub const EXCHANGE_GATED: u8 = 0b10;
+
+/// Make the fixture exchange gated like mainnet.
+pub fn gate_exchange(ctx: &mut SdkLocalnetContext) {
+    let global = *PHOENIX_GLOBAL_CONFIGURATION;
+    let mut account = ctx.svm.get_account(&global).expect("global config");
+    account.data[EXCHANGE_STATUS_OFFSET] |= EXCHANGE_GATED;
+    ctx.svm.set_account(global, account).unwrap();
+}
+
+/// Deposit cooldown field of the global configuration (`phoenix_layout`).
+pub const DEPOSIT_COOLDOWN_OFFSET: usize = 512;
+/// The fixture's deposit cooldown (mainnet used 0 at slot 452732337).
+pub const DEPOSIT_COOLDOWN_SLOTS: u64 = 150;
+
+/// Make the fixture exchange ungated again (its default).
+pub fn ungate_exchange(ctx: &mut SdkLocalnetContext) {
+    let global = *PHOENIX_GLOBAL_CONFIGURATION;
+    let mut account = ctx.svm.get_account(&global).expect("global config");
+    account.data[EXCHANGE_STATUS_OFFSET] &= !EXCHANGE_GATED;
+    ctx.svm.set_account(global, account).unwrap();
 }
 
 fn skip<T>(reason: &str) -> Option<T> {

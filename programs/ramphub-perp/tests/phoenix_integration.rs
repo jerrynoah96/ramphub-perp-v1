@@ -45,11 +45,18 @@ fn create_policy_opens_isolated_position_with_native_floor() {
     let lots = h.child_lots(&keys, policy.asset_id);
     assert!(lots > 0, "long position opened");
     assert_eq!(lots, policy.position_base_lots);
+    // Sized at 8x the equity before the trade; the fill's spread and fee
+    // then lower equity, so leverage on the new equity is a little higher.
     let notional = lots as u128 * policy.last_price as u128 * policy.tick_size as u128;
+    let sized_x100 = notional * 100 / COLLATERAL as u128;
+    assert!(
+        (790..=800).contains(&sized_x100),
+        "8x of the deposit, got {sized_x100}"
+    );
     let leverage_x100 = notional * 100 / policy.last_equity as u128;
     assert!(
-        (790..=810).contains(&leverage_x100),
-        "about 8x, got {leverage_x100}"
+        (800..=850).contains(&leverage_x100),
+        "about 8x after costs, got {leverage_x100}"
     );
 
     // One native conditional order: stop below, take-profit above, 100% of
@@ -125,11 +132,21 @@ fn rebalance_steps_down_with_a_reduce_only_order_and_keeps_the_floor() {
     let orders = h.active_conditionals(&keys);
     assert_eq!(orders.len(), 1);
     assert_eq!(orders[0].1.percent(), 100);
+}
 
-    // Nothing more to do at the same price.
-    h.advance_slots(1);
-    h.ctx.move_market_price_usd("SOL", ENTRY * 0.975);
+#[test]
+fn rebalance_rejects_a_no_op_without_paying_a_tip() {
+    let Some(mut h) = PhoenixHarness::setup("SOL") else {
+        return;
+    };
+    // With a 10% band the spread paid on opening does not call for a resize.
+    let (keys, _) = h.open_policy("owner-noop", COLLATERAL, h.banded_curve(ENTRY));
+    let vault_before = h.lamports(&keys.tip_vault);
+    let policy_before = h.policy(&keys);
+    h.move_price(ENTRY);
     expect_error(h.crank(&keys), RamphubError::NothingToDo as u32);
+    assert_eq!(h.lamports(&keys.tip_vault), vault_before);
+    assert_eq!(h.policy(&keys).step_counter, policy_before.step_counter);
 }
 
 #[test]
@@ -145,7 +162,7 @@ fn rebalance_steps_up_with_an_increase_order() {
     let meta = expect_ok(h.crank(&keys));
     let event = step_events(&meta)[0];
     assert_eq!(event.action, StepAction::StepUp as u8);
-    assert_eq!(event.multiplier_after, 900);
+    assert_eq!(event.multiplier_after, 850);
     assert!(h.child_lots(&keys, asset) > lots_before);
     assert_eq!(h.active_conditionals(&keys).len(), 1);
 }
@@ -178,7 +195,10 @@ fn close_policy_returns_all_collateral_to_the_owner() {
     };
     let (keys, _) = h.open_policy("owner-close", COLLATERAL, h.long_curve(ENTRY));
     let asset = asset_id(&h, &keys);
-    h.advance_slots(1);
+    // Past the cooldown, with a fresh mark price (Phoenix's margin check
+    // rejects withdrawals on a stale one).
+    h.advance_slots(DEPOSIT_COOLDOWN_SLOTS);
+    h.move_price(ENTRY);
     let meta = expect_ok(h.send(vec![h.close_policy_ix(&keys, 200)], "owner-close"));
 
     assert_eq!(h.child_lots(&keys, asset), 0);
@@ -186,9 +206,10 @@ fn close_policy_returns_all_collateral_to_the_owner() {
     let policy = h.policy(&keys);
     assert_eq!(policy.status(), Some(PolicyStatus::Closed));
     let returned = h.token_balance(&keys.owner_usdc) - 9 * COLLATERAL;
-    // Round trip at an unchanged price costs only spread and fees.
+    // A round trip at an unchanged price costs only the spread and fees:
+    // about 6% of the deposit at 8x on the fixture's wide book.
     assert!(
-        returned > 95 * USDC && returned <= COLLATERAL,
+        returned > 90 * USDC && returned < COLLATERAL,
         "returned {returned}"
     );
     assert_eq!(policy.last_equity as u64, returned);
@@ -196,6 +217,7 @@ fn close_policy_returns_all_collateral_to_the_owner() {
     assert_eq!(h.token_balance(&keys.authority_phoenix), 0);
     let event = step_events(&meta)[0];
     assert_eq!(event.action, StepAction::Close as u8);
+    assert_eq!(event.equity as u64, returned);
 
     // Nothing left to collect.
     h.advance_slots(1);
@@ -203,6 +225,49 @@ fn close_policy_returns_all_collateral_to_the_owner() {
         h.send(vec![h.close_policy_ix(&keys, 200)], "owner-close"),
         RamphubError::NothingToDo as u32,
     );
+}
+
+#[test]
+fn close_within_the_deposit_cooldown_collects_the_collateral_later() {
+    let Some(mut h) = PhoenixHarness::setup("SOL") else {
+        return;
+    };
+    let (keys, _) = h.open_policy("owner-early", COLLATERAL, h.long_curve(ENTRY));
+    let asset = asset_id(&h, &keys);
+
+    // Closing right away still closes the position and cancels the floor;
+    // Phoenix keeps the collateral until its cooldown ends.
+    h.advance_slots(1);
+    let meta = expect_ok(h.send(vec![h.close_policy_ix(&keys, 200)], "owner-early"));
+    assert_eq!(h.child_lots(&keys, asset), 0);
+    assert!(h.active_conditionals(&keys).is_empty());
+    assert_eq!(h.policy(&keys).status(), Some(PolicyStatus::Closed));
+    assert_eq!(h.token_balance(&keys.owner_usdc), 9 * COLLATERAL);
+    let close = step_events(&meta)[0];
+    assert_eq!(close.action, StepAction::Close as u8);
+    assert_eq!(close.equity, 0);
+
+    // Too early to collect: a specific error, not "nothing to do".
+    h.advance_slots(1);
+    expect_error(
+        h.send(vec![h.close_policy_ix(&keys, 200)], "owner-early"),
+        RamphubError::WithdrawalPending as u32,
+    );
+
+    // After the cooldown the same instruction forwards everything.
+    h.advance_slots(DEPOSIT_COOLDOWN_SLOTS);
+    h.move_price(ENTRY);
+    let meta = expect_ok(h.send(vec![h.close_policy_ix(&keys, 200)], "owner-early"));
+    let returned = h.token_balance(&keys.owner_usdc) - 9 * COLLATERAL;
+    assert!(
+        returned > 90 * USDC && returned < COLLATERAL,
+        "returned {returned}"
+    );
+    let collect = step_events(&meta)[0];
+    assert_eq!(collect.action, StepAction::Withdraw as u8);
+    assert_eq!(collect.equity as u64, returned);
+    assert_eq!(h.token_balance(&keys.authority_usdc), 0);
+    assert_eq!(h.token_balance(&keys.authority_phoenix), 0);
 }
 
 #[test]
@@ -224,17 +289,21 @@ fn native_stop_closes_without_the_crank_and_the_owner_withdraws() {
 
     // The next crank records the floor hit and hands over to the owner.
     let meta = expect_ok(h.crank(&keys));
-    assert_eq!(step_events(&meta)[0].action, StepAction::FloorHit as u8);
+    let floor = step_events(&meta)[0];
+    assert_eq!(floor.action, StepAction::FloorHit as u8);
+    assert_eq!(floor.tip_paid, 0);
     assert_eq!(h.policy(&keys).status(), Some(PolicyStatus::Closing));
 
-    h.advance_slots(1);
+    // The owner gets back exactly the equity left after the stop. (The
+    // fixture keeps its maker bids near $150 when the oracle moves, so the
+    // stop fills there rather than at the trigger.)
+    h.advance_slots(DEPOSIT_COOLDOWN_SLOTS);
+    h.move_price(ENTRY * 0.92);
     expect_ok(h.send(vec![h.close_policy_ix(&keys, 200)], "owner-stop"));
     let returned = h.token_balance(&keys.owner_usdc) - 9 * COLLATERAL;
-    // 8x from $150 down to a ~$139.5 stop loses roughly 56%.
-    assert!(
-        returned > 30 * USDC && returned < 60 * USDC,
-        "returned {returned}"
-    );
+    assert!(returned > 0);
+    assert_eq!(returned, floor.equity as u64);
+    assert_eq!(h.policy(&keys).status(), Some(PolicyStatus::Closed));
 }
 
 #[test]

@@ -15,6 +15,18 @@ const ENTRY: f64 = 150.0;
 const COLLATERAL: u64 = 100 * USDC;
 const FEE_BPS: u16 = 5;
 
+/// Phoenix fills the order first, then Flight moves the builder fee, so the
+/// fee is the configured share of the fill's notional. `notional` is priced
+/// at the mark; the fixture keeps its maker levels when the oracle moves, so
+/// a fill after a price move can be a few percent away from the mark.
+fn assert_fee(fee: i128, notional: i128) {
+    let expected = notional * FEE_BPS as i128 / 10_000;
+    assert!(
+        (fee - expected).abs() <= expected / 20 + 1,
+        "builder fee {fee}, expected about {expected}"
+    );
+}
+
 #[test]
 fn flight_routed_orders_pay_the_configured_builder_fee() {
     let Some(mut h) = PhoenixHarness::setup("SOL") else {
@@ -26,18 +38,17 @@ fn flight_routed_orders_pay_the_configured_builder_fee() {
     let (_, builder_trader) = h.builder.unwrap();
     let builder_before = h.margin(&builder_trader).collateral_quote_lots;
 
+    // The fixture has a 150-slot deposit cooldown, during which Phoenix
+    // will not let Flight move the fee out of the new deposit: the opening
+    // order goes straight to Phoenix with the fee waived (D-020).
     let (keys, _) = h.open_policy("owner-flight", COLLATERAL, h.long_curve(ENTRY));
-    let policy = h.policy(&keys);
-    let notional =
-        policy.position_base_lots as i128 * policy.last_price as i128 * policy.tick_size as i128;
-    let fee = h.margin(&builder_trader).collateral_quote_lots - builder_before;
-    let expected = notional * FEE_BPS as i128 / 10_000;
-    assert!(
-        (fee as i128 - expected).abs() <= expected / 50 + 1,
-        "builder fee {fee}, expected about {expected}"
+    assert_eq!(
+        h.margin(&builder_trader).collateral_quote_lots,
+        builder_before
     );
 
     // A crank that leaves Flight out is rejected while Flight is enabled.
+    h.advance_slots(DEPOSIT_COOLDOWN_SLOTS);
     h.move_price(ENTRY * 0.975);
     let crank = h.ctx.add_signer("crank", 10_000_000_000);
     let mut venue = h.venue_params();
@@ -46,8 +57,14 @@ fn flight_routed_orders_pay_the_configured_builder_fee() {
         h.send(vec![h.rebalance_ix_with(&crank, &keys, venue)], "crank"),
         RamphubError::FlightRequired as u32,
     );
+    // After the cooldown the step down is routed through Flight and pays.
     let meta = expect_ok(h.crank(&keys));
-    assert_eq!(step_events(&meta)[0].action, StepAction::StepDown as u8);
+    let event = step_events(&meta)[0];
+    assert_eq!(event.action, StepAction::StepDown as u8);
+    let sold = (event.base_lots_before - event.base_lots_after) as i128;
+    let notional = sold * event.price as i128 * h.policy(&keys).tick_size as i128;
+    let fee = h.margin(&builder_trader).collateral_quote_lots - builder_before;
+    assert_fee(fee as i128, notional);
 
     // Closing never depends on Flight: the owner may leave it out.
     h.advance_slots(1);
@@ -58,6 +75,25 @@ fn flight_routed_orders_pay_the_configured_builder_fee() {
         "owner-flight",
     ));
     assert_eq!(h.policy(&keys).status(), Some(PolicyStatus::Closed));
+}
+
+#[test]
+fn without_a_deposit_cooldown_the_opening_order_pays_the_fee() {
+    let Some(mut h) = PhoenixHarness::setup("SOL") else {
+        return;
+    };
+    // Mainnet's setting at the time of writing.
+    h.set_deposit_cooldown(0);
+    h.enable_flight("taker1", 20, FEE_BPS);
+    let (_, builder_trader) = h.builder.unwrap();
+    let builder_before = h.margin(&builder_trader).collateral_quote_lots;
+
+    let (keys, _) = h.open_policy("owner-flight", COLLATERAL, h.long_curve(ENTRY));
+    let policy = h.policy(&keys);
+    let notional =
+        policy.position_base_lots as i128 * policy.last_price as i128 * policy.tick_size as i128;
+    let fee = h.margin(&builder_trader).collateral_quote_lots - builder_before;
+    assert_fee(fee as i128, notional);
 }
 
 #[test]
