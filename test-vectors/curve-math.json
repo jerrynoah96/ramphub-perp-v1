@@ -1,0 +1,795 @@
+{
+  "schemaVersion": 1,
+  "description": "Shared curve-math test vectors. Rust (crates/curve-math) and TypeScript (packages/curve-math-ts) both load this file; spec expectations are checked within tolerance and the generated outputs in curve-math.exact.json must match bit for bit.",
+  "units": {
+    "price": "decimal USD string with at most 6 decimals, converted to integer micro-USD",
+    "money": "decimal USD string with at most 6 decimals, converted to integer micro-USD",
+    "multiplier": "decimal string with at most 2 decimals, converted to hundredths (10 -> 1000)",
+    "bps": "integer basis points",
+    "feePpm": "taker fee in parts per million of traded notional (Phoenix takerFeeMicro)"
+  },
+  "markets": {
+    "fixture": {
+      "maxLeverage": "20",
+      "maintenanceFactorBps": 0,
+      "note": "Frictionless market used by the brief's fixtures: no fees, no funding, liquidation at zero equity."
+    },
+    "phoenix-sol": {
+      "maxLeverage": "15",
+      "maintenanceFactorBps": 5000,
+      "note": "Mainnet SOL perp risk parameters from the Rise PerpAssetMap snapshot (slot 428272682)."
+    },
+    "phoenix-btc": {
+      "maxLeverage": "20",
+      "maintenanceFactorBps": 5000,
+      "note": "Mainnet BTC perp risk parameters from the Rise PerpAssetMap snapshot (slot 428272682)."
+    },
+    "capped-11x": {
+      "maxLeverage": "11",
+      "maintenanceFactorBps": 0,
+      "note": "Frictionless market with an 11x maximum, used to test the market cap."
+    }
+  },
+  "curves": {
+    "fixture": {
+      "side": "long",
+      "entry": "100",
+      "start": "10",
+      "checkpoints": [
+        {
+          "price": "97",
+          "multiplier": "7"
+        },
+        {
+          "price": "95",
+          "multiplier": "5"
+        },
+        {
+          "price": "92",
+          "multiplier": "3"
+        },
+        {
+          "price": "103",
+          "multiplier": "12"
+        },
+        {
+          "price": "106",
+          "multiplier": "15"
+        }
+      ],
+      "stop": "90",
+      "takeProfit": "110",
+      "recoveryBufferBps": 0,
+      "bandBps": 0,
+      "safetyMarginBps": 200,
+      "pullback": null
+    },
+    "fixture-short": {
+      "side": "short",
+      "entry": "100",
+      "start": "10",
+      "checkpoints": [
+        {
+          "price": "103",
+          "multiplier": "7"
+        },
+        {
+          "price": "105",
+          "multiplier": "5"
+        },
+        {
+          "price": "108",
+          "multiplier": "3"
+        },
+        {
+          "price": "97",
+          "multiplier": "12"
+        },
+        {
+          "price": "94",
+          "multiplier": "15"
+        }
+      ],
+      "stop": "110",
+      "takeProfit": "90",
+      "recoveryBufferBps": 0,
+      "bandBps": 0,
+      "safetyMarginBps": 200,
+      "pullback": null
+    },
+    "buffer": {
+      "side": "long",
+      "entry": "100",
+      "start": "10",
+      "checkpoints": [
+        {
+          "price": "98.5",
+          "multiplier": "7"
+        }
+      ],
+      "stop": "90",
+      "takeProfit": "0",
+      "recoveryBufferBps": 50,
+      "bandBps": 0,
+      "safetyMarginBps": 200,
+      "pullback": null
+    },
+    "flat": {
+      "side": "long",
+      "entry": "100",
+      "start": "10",
+      "checkpoints": [],
+      "stop": "50",
+      "takeProfit": "0",
+      "recoveryBufferBps": 0,
+      "bandBps": 1000,
+      "safetyMarginBps": 200,
+      "pullback": null
+    }
+  },
+  "simulations": [
+    {
+      "name": "A falls 100 to 90",
+      "curve": "fixture",
+      "market": "fixture",
+      "collateral": "100",
+      "feePpm": 0,
+      "minOrderNotional": "0",
+      "path": [
+        "100",
+        "99",
+        "98",
+        "97",
+        "96",
+        "95",
+        "94",
+        "93",
+        "92",
+        "91",
+        "90"
+      ],
+      "expected": {
+        "equity": [
+          "90.00",
+          "80.91",
+          "72.65",
+          "67.41",
+          "62.49",
+          "59.21",
+          "56.06",
+          "53.04",
+          "51.31",
+          "49.62"
+        ],
+        "tolerance": "0.01",
+        "outcome": "stop",
+        "unprotectedFinal": "0"
+      }
+    },
+    {
+      "name": "B rises 100 to 110",
+      "curve": "fixture",
+      "market": "fixture",
+      "collateral": "100",
+      "feePpm": 0,
+      "minOrderNotional": "0",
+      "path": [
+        "100",
+        "101",
+        "102",
+        "103",
+        "104",
+        "105",
+        "106",
+        "107",
+        "108",
+        "109",
+        "110"
+      ],
+      "expected": {
+        "equity": [
+          "110.00",
+          "120.89",
+          "132.74",
+          "148.21",
+          "165.31",
+          "184.20",
+          "210.27",
+          "239.74",
+          "273.04",
+          "310.62"
+        ],
+        "tolerance": "0.01",
+        "outcome": "takeProfit",
+        "unprotectedFinal": "200"
+      }
+    },
+    {
+      "name": "C down to 95 and back to 100",
+      "curve": "fixture",
+      "market": "fixture",
+      "collateral": "100",
+      "feePpm": 0,
+      "minOrderNotional": "0",
+      "path": [
+        "100",
+        "99",
+        "98",
+        "97",
+        "96",
+        "95",
+        "96",
+        "97",
+        "98",
+        "99",
+        "100"
+      ],
+      "expected": {
+        "final": "91.82",
+        "tolerance": "0.01",
+        "outcome": null,
+        "unprotectedFinal": "100"
+      }
+    },
+    {
+      "name": "D up to 108 then down to 100, pullback off",
+      "curve": "fixture",
+      "market": "fixture",
+      "collateral": "100",
+      "feePpm": 0,
+      "minOrderNotional": "0",
+      "path": [
+        "100",
+        "101",
+        "102",
+        "103",
+        "104",
+        "105",
+        "106",
+        "107",
+        "108",
+        "107",
+        "106",
+        "105",
+        "104",
+        "103",
+        "102",
+        "101",
+        "100"
+      ],
+      "expected": {
+        "peakEquity": "239.74",
+        "final": "85.73",
+        "tolerance": "0.01",
+        "outcome": null
+      }
+    },
+    {
+      "name": "E up to 108 then down to 100, pullback on",
+      "curve": "fixture",
+      "overrides": {
+        "pullback": {
+          "triggerKind": "absolute",
+          "trigger": "1",
+          "multiplier": "5"
+        }
+      },
+      "market": "fixture",
+      "collateral": "100",
+      "feePpm": 0,
+      "minOrderNotional": "0",
+      "path": [
+        "100",
+        "101",
+        "102",
+        "103",
+        "104",
+        "105",
+        "106",
+        "107",
+        "108",
+        "107",
+        "106",
+        "105",
+        "104",
+        "103",
+        "102",
+        "101",
+        "100"
+      ],
+      "expected": {
+        "peakEquity": "239.74",
+        "final": "146.21",
+        "tolerance": "0.01",
+        "outcome": null
+      }
+    },
+    {
+      "name": "F up to 108, down to 104, up to 110, pullback on",
+      "curve": "fixture",
+      "overrides": {
+        "pullback": {
+          "triggerKind": "absolute",
+          "trigger": "1",
+          "multiplier": "5"
+        }
+      },
+      "market": "fixture",
+      "collateral": "100",
+      "feePpm": 0,
+      "minOrderNotional": "0",
+      "path": [
+        "100",
+        "101",
+        "102",
+        "103",
+        "104",
+        "105",
+        "106",
+        "107",
+        "108",
+        "107",
+        "106",
+        "105",
+        "104",
+        "105",
+        "106",
+        "107",
+        "108",
+        "109",
+        "110"
+      ],
+      "expected": {
+        "final": "255.83",
+        "tolerance": "0.01",
+        "outcome": "takeProfit"
+      }
+    },
+    {
+      "name": "F up to 108, down to 104, up to 110, pullback off",
+      "curve": "fixture",
+      "market": "fixture",
+      "collateral": "100",
+      "feePpm": 0,
+      "minOrderNotional": "0",
+      "path": [
+        "100",
+        "101",
+        "102",
+        "103",
+        "104",
+        "105",
+        "106",
+        "107",
+        "108",
+        "107",
+        "106",
+        "105",
+        "104",
+        "105",
+        "106",
+        "107",
+        "108",
+        "109",
+        "110"
+      ],
+      "expected": {
+        "final": "282.88",
+        "tolerance": "0.01",
+        "outcome": "takeProfit"
+      }
+    },
+    {
+      "name": "A with Phoenix taker fee",
+      "curve": "fixture",
+      "market": "fixture",
+      "collateral": "100",
+      "feePpm": 200,
+      "minOrderNotional": "0",
+      "path": [
+        "100",
+        "99",
+        "98",
+        "97",
+        "96",
+        "95",
+        "94",
+        "93",
+        "92",
+        "91",
+        "90"
+      ],
+      "expected": {
+        "equityFirstSteps": [
+          "89.7816",
+          "80.6945"
+        ],
+        "tolerance": "0.0001",
+        "outcome": "stop"
+      }
+    },
+    {
+      "name": "B with Phoenix taker fee",
+      "curve": "fixture",
+      "market": "fixture",
+      "collateral": "100",
+      "feePpm": 200,
+      "minOrderNotional": "0",
+      "path": [
+        "100",
+        "101",
+        "102",
+        "103",
+        "104",
+        "105",
+        "106",
+        "107",
+        "108",
+        "109",
+        "110"
+      ],
+      "expected": {
+        "equityFirstSteps": [
+          "109.7824",
+          "120.6342"
+        ],
+        "tolerance": "0.0001",
+        "outcome": "takeProfit"
+      }
+    },
+    {
+      "name": "E with Phoenix taker fee",
+      "curve": "fixture",
+      "overrides": {
+        "pullback": {
+          "triggerKind": "absolute",
+          "trigger": "1",
+          "multiplier": "5"
+        }
+      },
+      "market": "fixture",
+      "collateral": "100",
+      "feePpm": 200,
+      "minOrderNotional": "0",
+      "path": [
+        "100",
+        "101",
+        "102",
+        "103",
+        "104",
+        "105",
+        "106",
+        "107",
+        "108",
+        "107",
+        "106",
+        "105",
+        "104",
+        "103",
+        "102",
+        "101",
+        "100"
+      ],
+      "expected": {
+        "outcome": null
+      }
+    },
+    {
+      "name": "Short mirror of A: rises 100 to 110",
+      "curve": "fixture-short",
+      "market": "fixture",
+      "collateral": "100",
+      "feePpm": 0,
+      "minOrderNotional": "0",
+      "path": [
+        "100",
+        "101",
+        "102",
+        "103",
+        "104",
+        "105",
+        "106",
+        "107",
+        "108",
+        "109",
+        "110"
+      ],
+      "expected": {
+        "equityFirstSteps": [
+          "90.00",
+          "81.09",
+          "73.14"
+        ],
+        "tolerance": "0.01",
+        "outcome": "stop",
+        "unprotectedFinal": "0"
+      }
+    },
+    {
+      "name": "Band 10% falling: exactly one resize when leverage leaves the band",
+      "curve": "flat",
+      "market": "fixture",
+      "collateral": "100",
+      "feePpm": 0,
+      "minOrderNotional": "0",
+      "path": [
+        "100",
+        "99.5",
+        "99.2",
+        "99",
+        "98.9",
+        "98.8",
+        "98.7"
+      ],
+      "expected": {
+        "resizedAt": [
+          4
+        ],
+        "outcome": null
+      }
+    },
+    {
+      "name": "Band 10% rising: exactly one resize when leverage leaves the band",
+      "curve": "flat",
+      "market": "fixture",
+      "collateral": "100",
+      "feePpm": 0,
+      "minOrderNotional": "0",
+      "path": [
+        "100",
+        "100.5",
+        "101",
+        "101.2",
+        "101.3",
+        "101.35"
+      ],
+      "expected": {
+        "resizedAt": [
+          4
+        ],
+        "outcome": null
+      }
+    }
+  ],
+  "evaluations": [
+    {
+      "name": "G recovery buffer",
+      "curve": "buffer",
+      "market": "fixture",
+      "steps": [
+        {
+          "price": "100",
+          "multiplier": "10"
+        },
+        {
+          "price": "98.5",
+          "multiplier": "7"
+        },
+        {
+          "price": "98.6",
+          "multiplier": "7"
+        },
+        {
+          "price": "98.7",
+          "multiplier": "7"
+        },
+        {
+          "price": "98.9",
+          "multiplier": "7"
+        },
+        {
+          "price": "98.992499",
+          "multiplier": "7"
+        },
+        {
+          "price": "98.9925",
+          "multiplier": "10"
+        },
+        {
+          "price": "99.5",
+          "multiplier": "10"
+        },
+        {
+          "price": "98.5",
+          "multiplier": "7"
+        }
+      ]
+    },
+    {
+      "name": "Market maximum caps every multiplier",
+      "curve": "fixture",
+      "market": "capped-11x",
+      "steps": [
+        {
+          "price": "100",
+          "multiplier": "10"
+        },
+        {
+          "price": "103",
+          "multiplier": "11"
+        },
+        {
+          "price": "106",
+          "multiplier": "11"
+        },
+        {
+          "price": "96",
+          "multiplier": "7"
+        }
+      ]
+    }
+  ],
+  "safety": [
+    {
+      "name": "Fixture curve passes with default settings",
+      "curve": "fixture",
+      "overrides": {
+        "recoveryBufferBps": 50,
+        "bandBps": 1000,
+        "safetyMarginBps": 200
+      },
+      "market": "fixture",
+      "expected": {
+        "ok": true
+      }
+    },
+    {
+      "name": "Fixture curve passes with the fixture settings",
+      "curve": "fixture",
+      "market": "fixture",
+      "expected": {
+        "ok": true
+      }
+    },
+    {
+      "name": "15x in the start zone is rejected because its liquidation price falls inside the next zone",
+      "curve": "fixture",
+      "overrides": {
+        "start": "15",
+        "recoveryBufferBps": 50,
+        "bandBps": 1000,
+        "safetyMarginBps": 200
+      },
+      "market": "fixture",
+      "expected": {
+        "error": "UnsafeZone",
+        "zoneIndex": 3,
+        "zoneKind": "start",
+        "multiplier": "15",
+        "sizingPrice": "103",
+        "adverseBoundary": "97",
+        "liquidationPrice": "96.757576",
+        "requiredBound": "95.06",
+        "suggestedMultiplier": "11.7",
+        "liquidationInsideNextZone": true
+      }
+    },
+    {
+      "name": "Fixture curve on mainnet SOL risk is rejected with a suggestion",
+      "curve": "fixture",
+      "overrides": {
+        "recoveryBufferBps": 50,
+        "bandBps": 1000,
+        "safetyMarginBps": 200
+      },
+      "market": "phoenix-sol",
+      "expected": {
+        "error": "UnsafeZone"
+      }
+    },
+    {
+      "name": "Short fixture with default settings rejects the top zone",
+      "curve": "fixture-short",
+      "overrides": {
+        "recoveryBufferBps": 50,
+        "bandBps": 1000,
+        "safetyMarginBps": 200
+      },
+      "market": "fixture",
+      "expected": {
+        "error": "UnsafeZone",
+        "zoneIndex": 5,
+        "zoneKind": "up",
+        "multiplier": "15",
+        "sizingPrice": "90",
+        "adverseBoundary": "94"
+      }
+    },
+    {
+      "name": "Short fixture passes with the fixture settings",
+      "curve": "fixture-short",
+      "market": "fixture",
+      "expected": {
+        "ok": true
+      }
+    },
+    {
+      "name": "Multiplier above the market maximum is rejected",
+      "curve": "fixture",
+      "market": "phoenix-sol",
+      "overrides": {
+        "checkpoints": [
+          {
+            "price": "97",
+            "multiplier": "7"
+          },
+          {
+            "price": "103",
+            "multiplier": "16"
+          }
+        ]
+      },
+      "expected": {
+        "error": "MultiplierAboveMarketMax"
+      }
+    },
+    {
+      "name": "Stop on the wrong side is rejected",
+      "curve": "fixture",
+      "market": "fixture",
+      "overrides": {
+        "stop": "101"
+      },
+      "expected": {
+        "error": "StopOnWrongSide"
+      }
+    },
+    {
+      "name": "Checkpoint beyond the stop is rejected",
+      "curve": "fixture",
+      "market": "fixture",
+      "overrides": {
+        "stop": "93"
+      },
+      "expected": {
+        "error": "CheckpointBeyondStop"
+      }
+    },
+    {
+      "name": "Checkpoint beyond the take-profit is rejected",
+      "curve": "fixture",
+      "market": "fixture",
+      "overrides": {
+        "takeProfit": "105"
+      },
+      "expected": {
+        "error": "CheckpointBeyondTakeProfit"
+      }
+    },
+    {
+      "name": "Pullback without an up checkpoint is rejected",
+      "curve": "buffer",
+      "market": "fixture",
+      "overrides": {
+        "pullback": {
+          "triggerKind": "bps",
+          "trigger": "100",
+          "multiplier": "5"
+        }
+      },
+      "expected": {
+        "error": "PullbackNeedsUpCheckpoint"
+      }
+    },
+    {
+      "name": "Duplicate checkpoint is rejected",
+      "curve": "fixture",
+      "market": "fixture",
+      "overrides": {
+        "checkpoints": [
+          {
+            "price": "97",
+            "multiplier": "7"
+          },
+          {
+            "price": "97",
+            "multiplier": "5"
+          }
+        ]
+      },
+      "expected": {
+        "error": "DuplicateCheckpoint"
+      }
+    }
+  ]
+}
