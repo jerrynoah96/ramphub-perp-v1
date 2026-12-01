@@ -11,19 +11,24 @@ export interface FieldProps extends React.InputHTMLAttributes<HTMLInputElement> 
   /** Text after the input, e.g. "USDC". */
   suffix?: React.ReactNode;
   labelAction?: React.ReactNode;
+  /** Shown after the label (an `Info` button); kept outside the <label>. */
+  info?: React.ReactNode;
 }
 
 export const Field = forwardRef<HTMLInputElement, FieldProps>(
-  ({ label, hint, error, prefix, suffix, labelAction, className, id, ...props }, ref) => {
+  ({ label, hint, error, prefix, suffix, labelAction, info, className, id, ...props }, ref) => {
     const generated = useId();
     const inputId = id ?? generated;
     const describedBy = error ? `${inputId}-error` : hint ? `${inputId}-hint` : undefined;
     return (
       <div className={cn("flex flex-col gap-1.5", className)}>
         <div className="flex items-center justify-between gap-2">
-          <label htmlFor={inputId} className="text-sm font-medium">
-            {label}
-          </label>
+          <span className="flex items-center gap-1">
+            <label htmlFor={inputId} className="text-sm font-medium">
+              {label}
+            </label>
+            {info}
+          </span>
           {labelAction}
         </div>
         <div

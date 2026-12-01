@@ -369,14 +369,12 @@ export function TradeScreen() {
           {step === 2 && (
             <>
               <Field
-                label={
-                  <span className="flex items-center gap-1">
-                    Stop-loss
-                    <Info label="Stop-loss">
-                      Rests on the exchange and closes everything at this price, even if no one ever
-                      rebalances your position.
-                    </Info>
-                  </span>
+                label="Stop-loss"
+                info={
+                  <Info label="Stop-loss">
+                    Rests on the exchange and closes everything at this price, even if no one ever
+                    rebalances your position.
+                  </Info>
                 }
                 prefix="$"
                 inputMode="decimal"
@@ -402,12 +400,7 @@ export function TradeScreen() {
                 }
               />
               <Field
-                label={
-                  <span className="flex items-center gap-1">
-                    Take-profit{" "}
-                    <span className="font-normal text-muted-foreground">(optional)</span>
-                  </span>
-                }
+                label="Take-profit (optional)"
                 prefix="$"
                 inputMode="decimal"
                 autoComplete="off"

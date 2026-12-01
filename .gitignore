@@ -55,3 +55,6 @@ tmp/
 next-env.d.ts
 
 # Written by next dev for coding assistants
+
+# Playwright output
+apps/web/test-results/
