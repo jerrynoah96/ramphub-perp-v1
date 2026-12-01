@@ -1,0 +1,26 @@
+{
+  "name": "@ramphub-perp/indexer",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Read-only indexer: policies and their step history from the chain into SQLite, served over HTTP for the frontend",
+  "type": "module",
+  "bin": {
+    "ramphub-indexer": "./src/main.ts"
+  },
+  "scripts": {
+    "start": "tsx src/main.ts",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "@ramphub-perp/sdk": "workspace:*",
+    "@solana/kit": "^8.4.0"
+  },
+  "devDependencies": {
+    "@ramphub-perp/localnet": "workspace:*",
+    "@types/node": "^24.0.0",
+    "tsx": "^4.20.0",
+    "typescript": "~6.0.3",
+    "vitest": "^5.0.3"
+  }
+}
