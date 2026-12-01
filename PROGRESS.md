@@ -2,21 +2,21 @@
 
 ## Milestones
 
-| #   | Milestone                                                   | Status                             | Tag             |
-| --- | ----------------------------------------------------------- | ---------------------------------- | --------------- |
-| 0   | Repository bootstrap (identity, attribution, hooks, docs)   | done                               |                 |
-| 1   | Research and spike                                          | done; harness run blocked by B-001 |                 |
-| 2   | `curve-math` (Rust + TypeScript) with shared vectors        | done                               | v0.1-curve-math |
-| 3   | Program accounts and instructions, Phoenix CPI stubbed      | not started                        |                 |
-| 4   | Phoenix CPI integration on the local harness                | not started                        |                 |
-| 5   | Flight Code integration and fee config                      | not started                        |                 |
-| 6   | Crank bot and indexer                                       | not started                        |                 |
-| 7   | Frontend: new trade, curve editor, what-if, position, close | not started                        |                 |
-| 8   | Replay page                                                 | not started                        |                 |
-| 9   | Usability acceptance tests and polish                       | not started                        |                 |
-| 10  | Threat model, fuzz and property tests, security checklist   | not started                        |                 |
-| 11  | Devnet or mainnet smoke test                                | not started                        |                 |
-| 12  | README, architecture, trust model, roadmap, demo script     | not started                        |                 |
+| #   | Milestone                                                   | Status                             | Tag                  |
+| --- | ----------------------------------------------------------- | ---------------------------------- | -------------------- |
+| 0   | Repository bootstrap (identity, attribution, hooks, docs)   | done                               |                      |
+| 1   | Research and spike                                          | done; harness run blocked by B-001 |                      |
+| 2   | `curve-math` (Rust + TypeScript) with shared vectors        | done                               | v0.1-curve-math      |
+| 3   | Program accounts and instructions, Phoenix CPI stubbed      | done                               | v0.2-program-stubbed |
+| 4   | Phoenix CPI integration on the local harness                | not started                        |                      |
+| 5   | Flight Code integration and fee config                      | not started                        |                      |
+| 6   | Crank bot and indexer                                       | not started                        |                      |
+| 7   | Frontend: new trade, curve editor, what-if, position, close | not started                        |                      |
+| 8   | Replay page                                                 | not started                        |                      |
+| 9   | Usability acceptance tests and polish                       | not started                        |                      |
+| 10  | Threat model, fuzz and property tests, security checklist   | not started                        |                      |
+| 11  | Devnet or mainnet smoke test                                | not started                        |                      |
+| 12  | README, architecture, trust model, roadmap, demo script     | not started                        |                      |
 
 ## Done
 
@@ -37,9 +37,15 @@
   and fee-enabled variants pass in both languages; 250 random differential
   cases agree bit for bit; Rust property tests cover the core invariants.
 
+- M3: Pinocchio program (`programs/ramphub-perp`): config, `create_policy`,
+  permissionless `rebalance`, `update_curve`, `close_policy`, tips, self-CPI
+  step events, venue abstraction with a simulated exchange (`stub-venue`).
+  33 LiteSVM tests including fixture scenarios A to E matched exactly against a
+  curve-math replica. Run with `scripts/test-program.sh`.
+
 ## Next
 
-- M3: program accounts and instructions with a stub venue.
+- M4: real Phoenix venue (CPI through `phoenix-rise`) and harness tests.
 
 ## Known issues
 
