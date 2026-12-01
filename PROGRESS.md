@@ -2,21 +2,21 @@
 
 ## Milestones
 
-| #   | Milestone                                                   | Status                             | Tag                  |
-| --- | ----------------------------------------------------------- | ---------------------------------- | -------------------- |
-| 0   | Repository bootstrap (identity, attribution, hooks, docs)   | done                               |                      |
-| 1   | Research and spike                                          | done; harness run blocked by B-001 |                      |
-| 2   | `curve-math` (Rust + TypeScript) with shared vectors        | done                               | v0.1-curve-math      |
-| 3   | Program accounts and instructions, Phoenix CPI stubbed      | done                               | v0.2-program-stubbed |
-| 4   | Phoenix CPI integration on the local harness                | code done; run blocked by B-001    | v0.3-phoenix-cpi     |
-| 5   | Flight Code integration and fee config                      | code done; run blocked by B-001    | v0.4-flight          |
-| 6   | Crank bot and indexer                                       | in progress                        |                      |
-| 7   | Frontend: new trade, curve editor, what-if, position, close | not started                        |                      |
-| 8   | Replay page                                                 | not started                        |                      |
-| 9   | Usability acceptance tests and polish                       | not started                        |                      |
-| 10  | Threat model, fuzz and property tests, security checklist   | not started                        |                      |
-| 11  | Devnet or mainnet smoke test                                | not started                        |                      |
-| 12  | README, architecture, trust model, roadmap, demo script     | not started                        |                      |
+| #   | Milestone                                                   | Status                        | Tag                  |
+| --- | ----------------------------------------------------------- | ----------------------------- | -------------------- |
+| 0   | Repository bootstrap (identity, attribution, hooks, docs)   | done                          |                      |
+| 1   | Research and spike                                          | done                          |                      |
+| 2   | `curve-math` (Rust + TypeScript) with shared vectors        | done                          | v0.1-curve-math      |
+| 3   | Program accounts and instructions, Phoenix CPI stubbed      | done                          | v0.2-program-stubbed |
+| 4   | Phoenix CPI integration on the local harness                | done; passes on live binaries | v0.3-phoenix-cpi     |
+| 5   | Flight Code integration and fee config                      | done; passes on live binaries | v0.4-flight          |
+| 6   | Crank bot and indexer                                       | in progress                   |                      |
+| 7   | Frontend: new trade, curve editor, what-if, position, close | not started                   |                      |
+| 8   | Replay page                                                 | not started                   |                      |
+| 9   | Usability acceptance tests and polish                       | not started                   |                      |
+| 10  | Threat model, fuzz and property tests, security checklist   | not started                   |                      |
+| 11  | Devnet or mainnet smoke test                                | not started                   |                      |
+| 12  | README, architecture, trust model, roadmap, demo script     | not started                   |                      |
 
 ## Done
 
@@ -70,11 +70,29 @@
   venue builders, tick with simulate-then-send) with end-to-end tests against
   the stub-venue program binary in LiteSVM.
 
+- M4/M5 on the live binaries (2026-10-02, owner's machine): the probes,
+  integration and Flight suites now run against the mainnet Phoenix, Ember,
+  Hawkeye and Flight programs and pass (5 + 10 + 4 tests). Running them
+  found and fixed four problems: the Rise CPI wrapper for the floor order
+  drops an account (D-021); Phoenix rejects withdrawals within its deposit
+  cooldown, which reverted early closes (D-017); Flight's fee transfer is
+  refused within the cooldown (D-020); delegated onboarding fails on an
+  ungated exchange (D-022). The harness now gates the fixture like mainnet.
+- M6 (continued): crank JSON-RPC chain, CLI with JSON logs and backoff,
+  planner/config/loop unit tests; SDK decoders for RPC transaction events
+  and failures, Phoenix exchange keys from the API checked against the
+  chain.
+
 ## Next
 
-- M6: crank JSON-RPC adapter and CLI, planner unit tests, `apps/indexer`.
+- M6: local validator package (`apps/localnet`: stub program, mock USDC,
+  markets, faucet, prices) with an RPC end-to-end crank test, admin script
+  for Flight/config, `apps/indexer`.
 
 ## Known issues
 
-- Integration tests against real Phoenix programs cannot run in the development
-  environment until B-001 in `BLOCKERS.md` is resolved.
+- Integration tests against real Phoenix programs need network access to a
+  Solana mainnet RPC (B-001); they skip in the cloud container.
+- Live Phoenix parameters differ from the values recorded in D-010/D-011
+  (taker fee 3.5 bps, SOL and ETH 25x, BTC 40x): fee-enabled vectors and the
+  docs are refreshed in M10.

@@ -256,9 +256,11 @@ order without any Ramphub Perp involvement; the next `rebalance` records
 and scheduled for removal); fixed-lot conditional orders (would need a resize
 on every step anyway and expose a window if one were missed).
 
-**To verify on real binaries (B-001):** that cancelled slots are reused
+**Verified on the live binaries (2026-10-02):** cancelled slots are reused
 (`repeated_resizes_reuse_conditional_order_slots` performs 12 replacements on
-an 8-slot account) and that the executor closes 100% after a step-up.
+an 8-slot account) and the executor closes 100% of the position after a step
+(`native_stop_closes_without_the_crank_and_the_owner_withdraws`). The order is
+encoded in place rather than through the Rise CPI wrapper (D-021).
 
 ## D-017 Collateral path and late withdrawals
 
@@ -271,10 +273,15 @@ unit to the owner's USDC account. The authority's ATAs are created
 idempotently with the owner as payer and are only ever spent by the program
 towards the owner.
 
-Phoenix can queue a withdrawal (withdraw cooldown or rate limit) so the tokens
-arrive later. `close_policy` is therefore re-runnable on a closed policy: it
-only sweeps and forwards whatever has arrived (event action `Withdraw`) and
-fails with `NothingToDo` when there is nothing. Funds can only ever go to the
+Phoenix does not queue a withdrawal made within its deposit cooldown: it
+rejects it (found on the live binaries; the fixture's cooldown is 150 slots,
+mainnet's was 0 at slot 452732337). `close_policy` therefore reads the
+cooldown from the global configuration and the traders' last deposit slots
+and, while it runs, closes the position, cancels the floor and sweeps the
+child but leaves the collateral in the parent. It is re-runnable on a closed
+policy: it forwards whatever can be withdrawn (event action `Withdraw`) and
+fails with `WithdrawalPending` while the cooldown still runs, or
+`NothingToDo` when there is nothing left. Funds can only ever go to the
 recorded owner.
 
 ## D-018 Phoenix venue validation and known limits
@@ -319,3 +326,45 @@ derive PDAs at run time, so the program encodes the proxy and
 `onboard_trader` instructions in place (`venue/phoenix_flight.rs`); unit tests
 compare every byte and account with the Rise builders. Routing adds one CPI
 level (program, Flight, Phoenix, Phoenix log), within Solana's limit.
+
+## D-020 Flight fees are waived during Phoenix's deposit cooldown
+
+Flight charges the builder fee after the fill by moving collateral from the
+trader to the builder (`TransferCollateral`), which Phoenix refuses within
+the deposit cooldown. With any cooldown, a Flight-routed `create_policy`
+always failed (the deposit is in the same transaction) and so would every
+step down in a position's first minute. The venue therefore routes an order
+through Flight only when neither trader is within the cooldown and places it
+directly on Phoenix otherwise; the tail must still carry the configured
+Flight accounts, so a crank cannot use this to avoid the fee. Mainnet had no
+cooldown at slot 452732337, so in practice only the fixture is affected.
+
+**Rejected:** failing the order (a fee would block risk reduction);
+deferring the deposit to a second transaction (the open would no longer be
+atomic).
+
+## D-021 Phoenix instructions the program encodes itself
+
+The program uses the typed `phoenix-rise` CPI wrappers wherever they are
+correct. `PlacePositionConditionalOrder` is the exception: in 0.6.12 the
+wrapper writes eleven fixed accounts but reports
+`PLACE_POSITION_CONDITIONAL_ORDER_MIN_ACCOUNT_COUNT` (ten) to the invoke, so
+the system program is dropped and Phoenix fails with `Failed to load account
+in loader`. A scan of every wrapper's declared count against the accounts it
+writes found no other mismatch among the instructions the program uses.
+`venue/phoenix_conditional.rs` encodes the instruction in place; unit tests
+compare it byte for byte with the Rise builder, and
+`tests/phoenix_probe.rs` shows the builder's order succeeding directly. The
+wrapper can be used again once Rise fixes the count (worth reporting to
+Ellipsis Labs).
+
+## D-022 The integration fixture is gated like mainnet
+
+The Rise localnet fixture's exchange status is `0b1000_0001`; mainnet's is
+`0b1000_0011`. With bit 1 clear, `RegisterTrader` creates a cold trader with
+every capability and `SetTraderCapabilitiesDelegated` is refused; with it
+set, a registered trader can only place orders and needs onboarding before
+it can deposit, withdraw or increase risk (`tests/phoenix_probe.rs`). The
+harness sets bit 1 so the program is tested against mainnet's rules, and the
+delegated onboarding path stops after registering on an exchange that has
+already made the new trader ready.
