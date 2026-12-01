@@ -2996,6 +2996,7 @@ dependencies = [
  "pinocchio-system",
  "pinocchio-token",
  "ramphub-curve-math",
+ "serde_json",
  "sha2-const-stable",
  "solana-account 4.3.2",
  "solana-clock",

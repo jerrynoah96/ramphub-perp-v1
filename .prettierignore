@@ -12,3 +12,4 @@ Cargo.lock
 *.so
 test-vectors/curve-math.exact.json
 test-vectors/curve-math.random.json
+test-vectors/program-codec.json

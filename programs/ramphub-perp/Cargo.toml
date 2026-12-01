@@ -36,6 +36,7 @@ ramphub-curve-math = { workspace = true, features = ["std"] }
 litesvm = { workspace = true }
 phoenix-rise = { workspace = true, features = ["cpi", "ix"] }
 phoenix-rise-litesvm-test = { workspace = true }
+serde_json = { workspace = true }
 solana-account = { workspace = true }
 solana-clock = { workspace = true }
 solana-instruction = { workspace = true }
