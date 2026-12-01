@@ -1,0 +1,51 @@
+# Rust
+target/
+**/target/
+*.rs.bk
+
+# Solana / program artifacts and keys (never commit keypairs)
+test-ledger/
+**/test-ledger/
+*-keypair.json
+id.json
+keys/
+.keys/
+*.keypair
+deploy-keypair*.json
+
+# Phoenix protocol BPFs fetched for local tests (fetched, never committed)
+.phoenix-bpf/
+
+# Node / TypeScript
+node_modules/
+.pnpm-store/
+dist/
+build/
+.next/
+out/
+coverage/
+*.tsbuildinfo
+.turbo/
+playwright-report/
+test-results/
+blob-report/
+
+# Environment and secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Local tooling
+.tools/
+.DS_Store
+.idea/
+.vscode/*
+!.vscode/extensions.json
+*.swp
+
+# Logs and scratch
+*.log
+logs/
+tmp/

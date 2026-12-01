@@ -1,0 +1,18 @@
+title = "ramphub-perp gitleaks config"
+
+[extend]
+# Start from the default gitleaks rule set and only add narrow allowlists.
+useDefault = true
+
+[[rules]]
+id = "solana-keypair-json"
+description = "Solana keypair JSON (64-byte secret key array)"
+regex = '''\[\s*(?:\d{1,3}\s*,\s*){63}\d{1,3}\s*\]'''
+tags = ["solana", "keypair", "secret"]
+
+[allowlist]
+description = "Public on-chain addresses in fixtures and docs are not secrets"
+paths = [
+  '''(^|/)pnpm-lock\.yaml$''',
+  '''(^|/)Cargo\.lock$''',
+]

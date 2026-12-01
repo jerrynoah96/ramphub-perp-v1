@@ -1,0 +1,68 @@
+#!/usr/bin/env bash
+# Pre-commit gate for ramphub-perp.
+#
+# Blocks the commit when:
+#   1. a keypair, id.json or .env file is staged,
+#   2. gitleaks finds a secret in the staged changes,
+#   3. staged Rust code is unformatted or fails clippy,
+#   4. staged TypeScript/JS/JSON/CSS/Markdown is unformatted or fails eslint.
+#
+# Install with: scripts/install-hooks.sh
+set -euo pipefail
+
+repo_root="$(git rev-parse --show-toplevel)"
+cd "$repo_root"
+
+fail() {
+  printf '\033[31mpre-commit: %s\033[0m\n' "$*" >&2
+  exit 1
+}
+
+staged_files() {
+  git diff --cached --name-only --diff-filter=ACMR
+}
+
+# 1. Key material and env files never belong in git.
+blocked="$(staged_files | grep -E '(^|/)(id\.json|[^/]*-keypair\.json|[^/]*\.keypair|\.env(\.[^/]*)?)$' | grep -vE '\.env\.example$' || true)"
+if [ -n "$blocked" ]; then
+  printf '%s\n' "$blocked" >&2
+  fail "refusing to commit key or env files listed above"
+fi
+
+# 2. Secret scan of the staged diff.
+gitleaks_bin="${GITLEAKS_BIN:-}"
+if [ -z "$gitleaks_bin" ]; then
+  if [ -x "$repo_root/.tools/bin/gitleaks" ]; then
+    gitleaks_bin="$repo_root/.tools/bin/gitleaks"
+  elif command -v gitleaks >/dev/null 2>&1; then
+    gitleaks_bin="$(command -v gitleaks)"
+  fi
+fi
+[ -n "$gitleaks_bin" ] || fail "gitleaks is not installed; run scripts/install-hooks.sh"
+"$gitleaks_bin" git --pre-commit --staged --redact --no-banner \
+  --config "$repo_root/.gitleaks.toml" "$repo_root" ||
+  fail "gitleaks found a possible secret in the staged changes"
+
+# 3. Rust formatting and lints.
+if staged_files | grep -qE '(\.rs|Cargo\.toml)$'; then
+  cargo fmt --all -- --check || fail "unformatted Rust code; run: cargo fmt --all"
+  cargo clippy --workspace --all-targets --quiet -- -D warnings ||
+    fail "cargo clippy reported problems"
+fi
+
+# 4. TypeScript / web formatting and lints.
+web_files="$(staged_files | grep -E '\.(ts|tsx|js|jsx|mjs|cjs|json|css|md)$' || true)"
+if [ -n "$web_files" ] && [ -f "$repo_root/package.json" ]; then
+  [ -x "$repo_root/node_modules/.bin/prettier" ] ||
+    fail "node dependencies missing; run: pnpm install"
+  # shellcheck disable=SC2086
+  printf '%s\n' "$web_files" | xargs "$repo_root/node_modules/.bin/prettier" --check --ignore-unknown ||
+    fail "unformatted files; run: pnpm format"
+  lint_files="$(printf '%s\n' "$web_files" | grep -E '\.(ts|tsx)$' || true)"
+  if [ -n "$lint_files" ]; then
+    printf '%s\n' "$lint_files" | xargs "$repo_root/node_modules/.bin/eslint" --max-warnings=0 --no-warn-ignored ||
+      fail "eslint reported problems"
+  fi
+fi
+
+exit 0
