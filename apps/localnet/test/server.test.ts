@@ -1,22 +1,19 @@
-import type { KeyPairSigner, Rpc, SolanaRpcApi } from "@solana/kit";
 import { describe, expect, it } from "vitest";
 
-import type { PriceFeed } from "../src/prices.js";
+import type { MarketFeed } from "../src/prices.js";
 import { handle, type ControlContext } from "../src/server.js";
-import type { Deployment } from "../src/setup.js";
 
-const deployment = {
-  cluster: "localnet",
-  venue: "stub",
-  markets: [{ symbol: "SOL" }],
-} as unknown as Deployment;
+const deployment = { cluster: "localnet", venue: "stub", markets: [{ symbol: "SOL" }] };
 
-function context(feed: Partial<PriceFeed> = {}): ControlContext {
+function context(
+  feed: Partial<MarketFeed> = {},
+  extra: Partial<ControlContext> = {},
+): ControlContext {
   return {
-    rpc: {} as Rpc<SolanaRpcApi>,
-    admin: {} as KeyPairSigner,
     deployment,
-    feed: feed as PriceFeed,
+    feed: feed as MarketFeed,
+    fund: async (wallet, amounts) => ({ wallet, ...amounts }),
+    ...extra,
   };
 }
 
@@ -60,6 +57,20 @@ describe("control API", () => {
     await handle(context(feed), "POST", "/live", { symbol: "sol" });
     await handle(context(feed), "POST", "/live", {});
     expect(followed).toEqual(["SOL", undefined]);
+  });
+
+  it("funds a wallet and serves the local order book", async () => {
+    const wallet = "11111111111111111111111111111111";
+    expect(await handle(context(), "POST", "/fund", { wallet, usdc: 5 })).toEqual({
+      wallet,
+      usdc: 5,
+    });
+    const book = { bids: [[1, 2]], asks: [] };
+    const query = new URLSearchParams({ symbol: "sol" });
+    expect(await handle(context({}, { book: () => book }), "GET", "/book", {}, query)).toBe(book);
+    await expect(handle(context(), "GET", "/book", {}, query)).rejects.toMatchObject({
+      status: 404,
+    });
   });
 
   it("rejects bad requests with a reason", async () => {

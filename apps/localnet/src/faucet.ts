@@ -27,13 +27,17 @@ export interface FundResult {
   usdc: number;
 }
 
-/** Airdrop `sol` and mint `usdc` into the wallet's associated USDC account. */
+/**
+ * Send `sol` from the admin and mint `usdc` into the wallet's associated USDC
+ * account (`mintAuthority` defaults to the admin).
+ */
 export async function fund(
   rpc: Rpc<SolanaRpcApi>,
-  deployment: Deployment,
+  deployment: Pick<Deployment, "usdcMint" | "usdcDecimals">,
   admin: KeyPairSigner,
   wallet: Address,
   amounts: { sol?: number; usdc?: number } = {},
+  mintAuthority: KeyPairSigner = admin,
 ): Promise<FundResult> {
   const sol = amounts.sol ?? 10;
   const usdc = amounts.usdc ?? 1_000;
@@ -64,7 +68,7 @@ export async function fund(
           getMintToInstruction({
             mint: deployment.usdcMint,
             token: usdcAccount,
-            mintAuthority: admin,
+            mintAuthority,
             amount: atoms,
           }),
         ]

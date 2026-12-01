@@ -43,7 +43,10 @@ export async function readMarket(rpc: Rpc<SolanaRpcApi>, market: Address): Promi
   return decodeStubMarket(decodeBase64(value.data));
 }
 
-export function marketBySymbol(deployment: Deployment, symbol: string): DeployedMarket {
+export function marketBySymbol<M extends { symbol: string }>(
+  deployment: { markets: M[] },
+  symbol: string,
+): M {
   const market = deployment.markets.find((m) => m.symbol.toUpperCase() === symbol.toUpperCase());
   if (!market) {
     throw new Error(
@@ -167,6 +170,19 @@ export interface FeedOptions {
 
 export type PriceMode = "live" | "manual";
 
+/** What the control API needs from a price feed (stub or Phoenix venue). */
+export interface MarketFeed {
+  prices(): Promise<Record<string, number>>;
+  history(symbol: string, since?: number): HistorySample[];
+  modes(): Record<string, PriceMode>;
+  /** Hold `symbol` at `usd`; returns the native floors that fired, if known. */
+  set(symbol: string, usd: number): Promise<string[]>;
+  queuePath(symbol: string, prices: number[]): void;
+  follow(symbol?: string): void;
+  start(intervalMs?: number): void;
+  stop(): void;
+}
+
 /** Standard normal sample (Box-Muller). */
 function gaussian(): number {
   const u = 1 - Math.random();
@@ -174,7 +190,7 @@ function gaussian(): number {
   return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v);
 }
 
-export class PriceFeed {
+export class PriceFeed implements MarketFeed {
   private readonly targets = new Map<string, number>();
   private readonly paths = new Map<string, number[]>();
   private readonly samples = new Map<string, HistorySample[]>();

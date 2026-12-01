@@ -1,7 +1,8 @@
 /**
- * A `solana-test-validator` with the simulated-venue build of the program
- * deployed as an upgradeable program (its upgrade authority may initialize
- * the config, as after a real deployment).
+ * A `solana-test-validator` with either the simulated-venue build of the
+ * program deployed as an upgradeable program (its upgrade authority may
+ * initialize the config, as after a real deployment), or a saved set of
+ * accounts that already holds the programs (the local Phoenix exchange).
  */
 
 import { spawn, type ChildProcess } from "node:child_process";
@@ -26,7 +27,11 @@ export interface ValidatorOptions {
   ledgerDir: string;
   rpcPort?: number;
   /** Upgrade authority of the deployed program (the local admin). */
-  upgradeAuthority: Address;
+  upgradeAuthority?: Address;
+  /** Load every account file in this directory instead of deploying. */
+  accountDir?: string;
+  /** Start at this slot (past the slots the saved accounts refer to). */
+  warpSlot?: number;
   programPath?: string;
   programId?: Address;
   /** Wipe the ledger first. */
@@ -43,7 +48,7 @@ export class LocalValidator {
 
   static async start(options: ValidatorOptions): Promise<LocalValidator> {
     const programPath = options.programPath ?? STUB_PROGRAM_PATH;
-    if (!existsSync(programPath)) {
+    if (!options.accountDir && !existsSync(programPath)) {
       throw new Error(`${programPath} is missing; build it with scripts/test-program.sh`);
     }
     await mkdir(options.ledgerDir, { recursive: true });
@@ -62,12 +67,20 @@ export class LocalValidator {
       String(rpcPort + 2041),
       "--bind-address",
       "127.0.0.1",
-      "--upgradeable-program",
-      options.programId ?? PROGRAM_ID,
-      programPath,
-      options.upgradeAuthority,
       "--quiet",
     ];
+    if (options.accountDir) {
+      args.push("--account-dir", options.accountDir);
+    } else {
+      if (!options.upgradeAuthority) throw new Error("upgradeAuthority is required");
+      args.push(
+        "--upgradeable-program",
+        options.programId ?? PROGRAM_ID,
+        programPath,
+        options.upgradeAuthority,
+      );
+    }
+    if (options.warpSlot !== undefined) args.push("--warp-slot", String(options.warpSlot));
     if (options.reset) args.push("--reset");
     const child = spawn(validatorBinary(), args, { stdio: ["ignore", "pipe", "pipe"] });
     const output: string[] = [];

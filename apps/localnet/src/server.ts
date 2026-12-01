@@ -8,17 +8,18 @@
 
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 
-import { address, type KeyPairSigner, type Rpc, type SolanaRpcApi } from "@solana/kit";
+import { address, type Address } from "@solana/kit";
 
-import { fund } from "./faucet.js";
-import { PriceFeed, marketBySymbol } from "./prices.js";
-import type { Deployment } from "./setup.js";
+import { marketBySymbol, type MarketFeed } from "./prices.js";
 
 export interface ControlContext {
-  rpc: Rpc<SolanaRpcApi>;
-  deployment: Deployment;
-  admin: KeyPairSigner;
-  feed: PriceFeed;
+  /** Served as is by `GET /deployment`; its markets name the symbols. */
+  deployment: { markets: { symbol: string }[] };
+  feed: MarketFeed;
+  /** Send SOL and test USDC to a wallet. */
+  fund(wallet: Address, amounts: { sol?: number; usdc?: number }): Promise<unknown>;
+  /** The market's resting orders as the local exchange holds them, if any. */
+  book?(symbol: string): unknown;
 }
 
 class HttpError extends Error {
@@ -67,10 +68,15 @@ export async function handle(
   payload: Record<string, unknown>,
   query: URLSearchParams = new URLSearchParams(),
 ): Promise<unknown> {
-  const { rpc, deployment, admin, feed } = context;
+  const { deployment, feed } = context;
   if (method === "GET" && path === "/deployment") return deployment;
   if (method === "GET" && path === "/prices") return feed.prices();
   if (method === "GET" && path === "/modes") return feed.modes();
+  if (method === "GET" && path === "/book") {
+    const market = marketBySymbol(deployment, String(query.get("symbol") ?? ""));
+    if (!context.book) throw new HttpError(404, "this venue has no order book");
+    return context.book(market.symbol) ?? { bids: [], asks: [] };
+  }
   if (method === "POST" && path === "/live") {
     const symbol =
       payload.symbol === undefined
@@ -91,7 +97,7 @@ export async function handle(
     } catch {
       throw new HttpError(400, "wallet must be a Solana address");
     }
-    return fund(rpc, deployment, admin, wallet, {
+    return context.fund(wallet, {
       ...(payload.sol === undefined ? {} : { sol: positiveNumber(payload.sol, "sol") }),
       ...(payload.usdc === undefined ? {} : { usdc: positiveNumber(payload.usdc, "usdc") }),
     });
