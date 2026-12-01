@@ -122,6 +122,16 @@ pub struct FloorRequest {
     pub max_slippage_bps: u16,
 }
 
+/// Result of moving the free collateral to the owner.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Withdrawal {
+    /// Quote lots (USDC atoms) that reached the owner's account.
+    pub forwarded: u64,
+    /// Collateral the exchange still holds back (a deposit cooldown); a
+    /// later close collects it.
+    pub pending: bool,
+}
+
 /// Venue accounts recorded in the policy at creation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TraderKeys {

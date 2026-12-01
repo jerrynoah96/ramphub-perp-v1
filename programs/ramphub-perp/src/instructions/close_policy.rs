@@ -125,9 +125,15 @@ pub fn process(accounts: &[AccountInfo], data: &[u8]) -> ProgramResult {
     if !already_closed {
         venue.cancel_floor(authority, &signer)?;
     }
-    let withdrawn = venue.withdraw_all(authority, &signer, owner_collateral, token_program)?;
+    let withdrawal = venue.withdraw_all(authority, &signer, owner_collateral, token_program)?;
+    let withdrawn = withdrawal.forwarded;
     if already_closed && withdrawn == 0 {
-        return Err(RamphubError::NothingToDo.into());
+        return Err(if withdrawal.pending {
+            RamphubError::WithdrawalPending
+        } else {
+            RamphubError::NothingToDo
+        }
+        .into());
     }
 
     policy.status = PolicyStatus::Closed as u8;

@@ -140,6 +140,11 @@ export const PROGRAM_ERRORS = {
   MarginExceeded: { code: 6028, message: "The order would exceed the exchange margin limit." },
   InvalidEventAuthority: { code: 6029, message: "Invalid event authority." },
   FlightRequired: { code: 6030, message: "Orders must be routed through Flight." },
+  WithdrawalPending: {
+    code: 6031,
+    message:
+      "The exchange releases your collateral shortly after a deposit; collect it again in a minute.",
+  },
 } as const;
 
 export type ProgramErrorName = keyof typeof PROGRAM_ERRORS;

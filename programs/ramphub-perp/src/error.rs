@@ -45,6 +45,9 @@ pub enum RamphubError {
     InvalidEventAuthority = 6029,
     /// Flight is enabled in the config but the venue accounts omit it.
     FlightRequired = 6030,
+    /// The exchange holds the collateral until its deposit cooldown ends;
+    /// closing again afterwards forwards it to the owner.
+    WithdrawalPending = 6031,
 }
 
 impl From<RamphubError> for ProgramError {

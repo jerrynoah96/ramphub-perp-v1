@@ -57,7 +57,8 @@
     "StalePrice": 6009,
     "TipVaultUnderfunded": 6020,
     "TraderNotReady": 6024,
-    "VenueUnavailable": 6023
+    "VenueUnavailable": 6023,
+    "WithdrawalPending": 6031
   },
   "layouts": {
     "config": {

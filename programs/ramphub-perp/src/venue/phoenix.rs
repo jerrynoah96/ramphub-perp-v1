@@ -39,6 +39,8 @@ use pinocchio::cpi::{get_return_data, invoke, slice_invoke_signed};
 use pinocchio::instruction::{AccountMeta, Instruction, Seed, Signer};
 use pinocchio::program_error::ProgramError;
 use pinocchio::pubkey::{Pubkey, find_program_address};
+use pinocchio::sysvars::Sysvar;
+use pinocchio::sysvars::clock::Clock;
 
 use super::phoenix_conditional::{
     POSITION_CONDITIONAL_ACCOUNTS, POSITION_CONDITIONAL_MAX_LEN, encode_position_conditional,
@@ -51,7 +53,7 @@ use super::phoenix_flight::{
 use super::phoenix_layout::{self, GlobalKeys};
 use super::{
     Fill, FlightRoute, FloorRequest, MarketSnapshot, OrderRequest, PositionSnapshot, TraderKeys,
-    VenueMode,
+    VenueMode, Withdrawal,
 };
 use crate::checks::token_account;
 use crate::error::RamphubError;
@@ -1285,7 +1287,7 @@ impl<'a> Venue<'a> {
         authority_signer: &[Signer],
         owner_collateral: &AccountInfo,
         token_program: &AccountInfo,
-    ) -> Result<u64, ProgramError> {
+    ) -> Result<Withdrawal, ProgramError> {
         let funding = self.funding()?;
         if self.child_base_lots()? != 0 {
             return Err(RamphubError::PositionStillOpen.into());
@@ -1294,7 +1296,11 @@ impl<'a> Venue<'a> {
         let margin = self.view_margin(self.parent_trader)?;
         let withdrawable = (margin.free_collateral_quote_lots.max(0) as u64)
             .min(margin.withdrawable_collateral_quote_lots);
-        if withdrawable > 0 {
+        // Phoenix rejects withdrawals within its deposit cooldown instead of
+        // queueing them, which would also undo the position close. Leave
+        // the collateral in the parent until a later close (D-017).
+        let pending = withdrawable > 0 && self.in_deposit_cooldown()?;
+        if withdrawable > 0 && !pending {
             self.phoenix_withdraw(authority, authority_signer, token_program, withdrawable)?;
         }
         let canonical = Self::authority_token_balance(
@@ -1323,7 +1329,26 @@ impl<'a> Venue<'a> {
             }
             .invoke_signed(authority_signer)?;
         }
-        Ok(usdc)
+        Ok(Withdrawal {
+            forwarded: usdc,
+            pending,
+        })
+    }
+
+    /// Whether the parent or child deposited within Phoenix's deposit
+    /// cooldown, so Phoenix would refuse to move their collateral out (a
+    /// withdrawal or a Flight fee transfer).
+    fn in_deposit_cooldown(&self) -> Result<bool, ProgramError> {
+        let cooldown = self.global_keys()?.deposit_cooldown_slots;
+        if cooldown == 0 {
+            return Ok(false);
+        }
+        let last_deposit = Self::with_trader_header(self.parent_trader, |h| h.last_deposit_slot())?
+            .max(Self::with_trader_header(self.child_trader, |h| {
+                h.last_deposit_slot()
+            })?);
+        let slot = Clock::get()?.slot;
+        Ok(slot < last_deposit.saturating_add(cooldown))
     }
 
     #[inline(never)]

@@ -415,6 +415,7 @@ fn errors() -> Value {
         ("MarginExceeded", MarginExceeded),
         ("InvalidEventAuthority", InvalidEventAuthority),
         ("FlightRequired", FlightRequired),
+        ("WithdrawalPending", WithdrawalPending),
     ];
     // Every code from 6000 up to the last one is listed exactly once.
     for (index, (_, error)) in all.iter().enumerate() {

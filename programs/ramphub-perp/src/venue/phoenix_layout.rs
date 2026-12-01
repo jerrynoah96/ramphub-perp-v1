@@ -31,7 +31,10 @@ const GC_GLOBAL_TRADER_INDEX_HEADER: usize = 392;
 const GC_ACTIVE_TRADER_BUFFER_HEADER: usize = 424;
 /// After two `u64` fee counters.
 const GC_WITHDRAW_QUEUE: usize = 472;
-const GC_MIN_LEN: usize = GC_WITHDRAW_QUEUE + 32;
+/// After the exchange status, quote decimals, withdrawal margin factor and
+/// four bytes of padding.
+const GC_DEPOSIT_COOLDOWN: usize = 512;
+const GC_MIN_LEN: usize = GC_DEPOSIT_COOLDOWN + 8;
 
 /// The global configuration keys the venue validates against.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -42,6 +45,8 @@ pub struct GlobalKeys {
     pub global_trader_index_header: Pubkey,
     pub active_trader_buffer_header: Pubkey,
     pub withdraw_queue: Pubkey,
+    /// Slots after a trader's last deposit before Phoenix lets it withdraw.
+    pub deposit_cooldown_slots: u64,
 }
 
 fn key_at(data: &[u8], offset: usize) -> Pubkey {
@@ -71,6 +76,7 @@ pub fn global_keys(data: &[u8]) -> Option<GlobalKeys> {
         global_trader_index_header: key_at(data, GC_GLOBAL_TRADER_INDEX_HEADER),
         active_trader_buffer_header: key_at(data, GC_ACTIVE_TRADER_BUFFER_HEADER),
         withdraw_queue: key_at(data, GC_WITHDRAW_QUEUE),
+        deposit_cooldown_slots: u64_at(data, GC_DEPOSIT_COOLDOWN),
     })
 }
 
@@ -293,5 +299,27 @@ mod tests {
             rise.active_trader_buffer_header_key()
         );
         assert_eq!(ours.withdraw_queue, rise.withdraw_queue_key());
+        assert_eq!(
+            ours.deposit_cooldown_slots,
+            rise.deposit_cooldown_period_in_slots()
+        );
+    }
+
+    #[test]
+    fn mainnet_global_config_matches_the_rise_view() {
+        let data = include_bytes!("../../tests/fixtures/mainnet-global-config.bin");
+        let rise =
+            phoenix_rise::accounts::global_config::GlobalConfig::try_from_account_bytes(data)
+                .unwrap();
+        let ours = global_keys(data).unwrap();
+        assert_eq!(ours.perp_asset_map, rise.perp_asset_map_key());
+        assert_eq!(ours.withdraw_queue, rise.withdraw_queue_key());
+        assert_eq!(
+            ours.deposit_cooldown_slots,
+            rise.deposit_cooldown_period_in_slots()
+        );
+        // Mainnet had no deposit cooldown at slot 452732337; the Rise
+        // localnet fixture uses 150 slots.
+        assert_eq!(ours.deposit_cooldown_slots, 0);
     }
 }

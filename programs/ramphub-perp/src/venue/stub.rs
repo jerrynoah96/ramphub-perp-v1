@@ -27,6 +27,7 @@ use pinocchio::sysvars::clock::Clock;
 
 use super::{
     Fill, FloorRequest, MarketSnapshot, OrderRequest, PositionSnapshot, TraderKeys, VenueMode,
+    Withdrawal,
 };
 use crate::ID;
 use crate::checks::{create_pda_account, require_signer, require_token_program, token_account};
@@ -382,7 +383,7 @@ impl<'a> Venue<'a> {
         _authority_signer: &[Signer],
         owner_collateral: &AccountInfo,
         token_program: &AccountInfo,
-    ) -> Result<u64, ProgramError> {
+    ) -> Result<Withdrawal, ProgramError> {
         require_token_program(token_program)?;
         let vault = self.vault.ok_or(RamphubError::InvalidVenueAccounts)?;
         let vault_authority = self
@@ -413,7 +414,10 @@ impl<'a> Venue<'a> {
             }
             .invoke_signed(&[Signer::from(&seeds[..])])?;
         }
-        Ok(amount)
+        Ok(Withdrawal {
+            forwarded: amount,
+            pending: false,
+        })
     }
 
     /// Which native order closed the position, if any (`1` stop, `2` TP).
