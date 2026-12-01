@@ -1,0 +1,245 @@
+//! One curve step against the venue. Shared by `rebalance` (permissionless)
+//! and `update_curve` (owner).
+
+use curve_math::eval::{Evaluation, evaluate, flags};
+use curve_math::rebalance::{ResizeInputs, plan_resize};
+use curve_math::types::Side;
+use pinocchio::account_info::AccountInfo;
+use pinocchio::instruction::Signer;
+use pinocchio::program_error::ProgramError;
+use pinocchio::pubkey::Pubkey;
+use pinocchio::sysvars::clock::Clock;
+
+use crate::error::{RamphubError, curve_error};
+use crate::events::{StepAction, StepEvent};
+use crate::math::{equity_i64, lots_for_notional, notional, notional_u64, slippage_limit};
+use crate::state::policy::{Policy, PolicyStatus};
+use crate::venue::{FloorRequest, MarketSnapshot, OrderRequest, Venue};
+
+/// Who is driving the step.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StepMode {
+    /// Anyone; a no-op is an error so it cannot be used to grief.
+    Permissionless,
+    /// The owner after editing the curve; always persists.
+    Owner,
+}
+
+pub struct StepContext<'a, 'b> {
+    pub policy_key: &'b Pubkey,
+    pub venue: &'b Venue<'a>,
+    pub authority: &'a AccountInfo,
+    /// Pays rent for any venue account the floor orders need.
+    pub payer: &'a AccountInfo,
+    pub signer: &'b [Signer<'b, 'b>],
+    pub clock: &'b Clock,
+    pub max_price_age_slots: u64,
+}
+
+pub struct StepOutcome {
+    pub action: StepAction,
+    pub resized: bool,
+    pub event: StepEvent,
+}
+
+/// Read the mark price and reject it when stale.
+pub fn fresh_market(
+    venue: &Venue<'_>,
+    clock: &Clock,
+    max_price_age_slots: u64,
+) -> Result<MarketSnapshot, ProgramError> {
+    let market = venue.market_snapshot()?;
+    if market.mark_price == 0 || clock.slot.saturating_sub(market.price_slot) > max_price_age_slots
+    {
+        return Err(RamphubError::StalePrice.into());
+    }
+    Ok(market)
+}
+
+fn signed_lots(side: Side, lots: u64) -> i64 {
+    match side {
+        Side::Long => lots as i64,
+        Side::Short => -(lots as i64),
+    }
+}
+
+/// Pick the receipt action for an evaluation.
+pub fn classify(evaluation: &Evaluation, previous_multiplier: u32, resized: bool) -> StepAction {
+    let multiplier = evaluation.multiplier;
+    if evaluation.flags & flags::PULLBACK_CAP != 0 && multiplier <= previous_multiplier {
+        return StepAction::PullbackCap;
+    }
+    if evaluation.flags & flags::PULLBACK_RELEASE != 0 && multiplier >= previous_multiplier {
+        return StepAction::PullbackRelease;
+    }
+    if multiplier < previous_multiplier {
+        return StepAction::StepDown;
+    }
+    if multiplier > previous_multiplier {
+        return StepAction::StepUp;
+    }
+    if resized {
+        StepAction::BandRebalance
+    } else {
+        StepAction::PeakUpdate
+    }
+}
+
+/// Evaluate the curve at the current mark price and resize if needed.
+pub fn step(
+    policy: &mut Policy,
+    ctx: &StepContext<'_, '_>,
+    mode: StepMode,
+) -> Result<StepOutcome, ProgramError> {
+    if policy.status() != Some(PolicyStatus::Active) {
+        return Err(RamphubError::PolicyNotActive.into());
+    }
+    let side = policy.side().ok_or(RamphubError::InvalidSide)?;
+    let market = fresh_market(ctx.venue, ctx.clock, ctx.max_price_age_slots)?;
+    let mark = market.mark_price;
+    let price_per_lot = market.price_per_lot();
+    let position = ctx.venue.position(&market)?;
+    let state = policy.curve_state();
+    let lots_before = position.base_lots;
+    let notional_before = notional(lots_before, price_per_lot);
+
+    let mut event = StepEvent {
+        policy: *ctx.policy_key,
+        price: mark,
+        notional_before: notional_u64(notional_before),
+        base_lots_before: lots_before,
+        multiplier_before: state.effective_multiplier,
+        slot: ctx.clock.slot,
+        timestamp: ctx.clock.unix_timestamp,
+        ..StepEvent::default()
+    };
+
+    // The native stop or take-profit already closed the position: record it
+    // and hand control to the owner.
+    if lots_before == 0 {
+        let action = if policy.take_profit_price != 0
+            && side.favourable_reached(mark, policy.take_profit_price)
+        {
+            StepAction::TakeProfitHit
+        } else {
+            StepAction::FloorHit
+        };
+        policy.status = PolicyStatus::Closing as u8;
+        policy.position_base_lots = 0;
+        policy.last_equity = equity_i64(position.equity);
+        policy.last_price = mark;
+        policy.last_update_slot = ctx.clock.slot;
+        event.action = action as u8;
+        event.multiplier_after = state.effective_multiplier;
+        event.equity = equity_i64(position.equity);
+        return finish(policy, event, action, false);
+    }
+    if (side == Side::Long) != (lots_before > 0) {
+        return Err(RamphubError::InvalidVenueAccounts.into());
+    }
+
+    let curve = policy.curve().map_err(curve_error)?;
+    let max_multiplier = market.max_multiplier.min(policy.max_multiplier);
+    let evaluation = evaluate(&curve, &state, mark, max_multiplier);
+    let plan = plan_resize(&ResizeInputs {
+        previous_multiplier: state.effective_multiplier,
+        multiplier: evaluation.multiplier,
+        equity: position.equity,
+        current_notional: notional_before,
+        band_bps: policy.band_bps,
+        min_order_notional: price_per_lot,
+    });
+
+    let current_lots = lots_before.unsigned_abs();
+    let mut lots_after = current_lots;
+    let mut resized = false;
+    if let Some(plan) = plan {
+        let target_lots = lots_for_notional(plan.target_notional, price_per_lot)?;
+        if target_lots != current_lots {
+            if policy.last_resize_slot == ctx.clock.slot {
+                return Err(RamphubError::AlreadyResizedThisSlot.into());
+            }
+            let reduce = target_lots < current_lots;
+            let lots = target_lots.abs_diff(current_lots);
+            let buy = (side == Side::Long) != reduce;
+            let fill = ctx.venue.place_order(
+                ctx.authority,
+                ctx.signer,
+                OrderRequest {
+                    buy,
+                    base_lots: lots,
+                    limit_price: slippage_limit(mark, buy, policy.max_slippage_bps),
+                    reduce_only: reduce,
+                },
+            )?;
+            if fill.base_lots == 0 {
+                return Err(RamphubError::OrderNotFilled.into());
+            }
+            lots_after = if reduce {
+                current_lots - fill.base_lots
+            } else {
+                current_lots + fill.base_lots
+            };
+            // Keep the native floor sized to the full new position.
+            ctx.venue.set_floor(
+                ctx.payer,
+                ctx.authority,
+                ctx.signer,
+                FloorRequest {
+                    side,
+                    stop_price: policy.stop_price,
+                    take_profit_price: policy.take_profit_price,
+                    position_base_lots: lots_after,
+                    max_slippage_bps: policy.max_slippage_bps,
+                },
+            )?;
+            policy.last_resize_slot = ctx.clock.slot;
+            resized = true;
+        }
+    }
+
+    if !resized && mode == StepMode::Permissionless && !evaluation.state_changed(&state) {
+        return Err(RamphubError::NothingToDo.into());
+    }
+
+    let equity_after = if resized {
+        ctx.venue.position(&market)?.equity
+    } else {
+        position.equity
+    };
+    policy.set_curve_state(&evaluation.state);
+    policy.position_base_lots = signed_lots(side, lots_after);
+    policy.last_equity = equity_i64(equity_after);
+    policy.last_price = mark;
+    policy.last_update_slot = ctx.clock.slot;
+
+    let action = match mode {
+        StepMode::Owner => StepAction::CurveUpdate,
+        StepMode::Permissionless => classify(&evaluation, state.effective_multiplier, resized),
+    };
+    event.action = action as u8;
+    event.flags = evaluation.flags;
+    event.multiplier_after = evaluation.multiplier;
+    event.base_lots_after = signed_lots(side, lots_after);
+    event.notional_after = notional_u64(notional(event.base_lots_after, price_per_lot));
+    event.equity = equity_i64(equity_after);
+    finish(policy, event, action, resized)
+}
+
+fn finish(
+    policy: &mut Policy,
+    mut event: StepEvent,
+    action: StepAction,
+    resized: bool,
+) -> Result<StepOutcome, ProgramError> {
+    policy.step_counter = policy
+        .step_counter
+        .checked_add(1)
+        .ok_or(RamphubError::MathOverflow)?;
+    event.step_index = policy.step_counter;
+    Ok(StepOutcome {
+        action,
+        resized,
+        event,
+    })
+}

@@ -1,0 +1,105 @@
+//! Execution venue.
+//!
+//! Every instruction talks to the exchange through [`Venue`]. The default
+//! build uses Phoenix Perps through CPI ([`phoenix`]); the `stub-venue` build
+//! swaps in a small simulated exchange that lives inside this program
+//! ([`stub`]) so the whole instruction set can be tested without the Phoenix
+//! protocol binaries. Both expose the same methods with the same semantics:
+//!
+//! * prices are ticks, sizes base lots, money quote lots;
+//! * orders are immediate-or-cancel with a limit price (the slippage bound);
+//! * the floor is a native stop-loss (plus optional take-profit) that closes
+//!   the position without any Ramphub Perp crank.
+
+use curve_math::types::Side;
+use pinocchio::pubkey::Pubkey;
+
+#[cfg(not(feature = "stub-venue"))]
+pub mod phoenix;
+#[cfg(feature = "stub-venue")]
+pub mod stub;
+
+#[cfg(not(feature = "stub-venue"))]
+pub use phoenix::{Venue, VenueParams};
+#[cfg(feature = "stub-venue")]
+pub use stub::{Venue, VenueParams};
+
+/// Which accounts an instruction supplies in its venue tail.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum VenueMode {
+    /// Market data and the policy's trader accounts (rebalance, update).
+    Trading,
+    /// Trading plus the accounts needed to move collateral (create, close).
+    Funding,
+}
+
+/// Mark price and market parameters.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MarketSnapshot {
+    /// Mark price in ticks.
+    pub mark_price: u64,
+    /// Slot the mark price was last set.
+    pub price_slot: u64,
+    /// Quote lots per base lot per tick.
+    pub tick_size: u64,
+    pub base_lot_decimals: i8,
+    /// Market maximum leverage in hundredths.
+    pub max_multiplier: u32,
+    /// Maintenance margin as a share of initial margin (bps).
+    pub maintenance_factor_bps: u16,
+    pub asset_id: u32,
+}
+
+impl MarketSnapshot {
+    /// Quote lots for one base lot at the mark price.
+    pub fn price_per_lot(&self) -> u128 {
+        self.mark_price as u128 * self.tick_size as u128
+    }
+}
+
+/// The policy's position as seen by the venue.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PositionSnapshot {
+    /// Signed size in base lots (positive long, negative short).
+    pub base_lots: i64,
+    /// Collateral plus unrealized PnL plus unsettled funding, in quote lots.
+    pub equity: i128,
+}
+
+/// An immediate-or-cancel order.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct OrderRequest {
+    pub buy: bool,
+    pub base_lots: u64,
+    /// Worst acceptable price in ticks.
+    pub limit_price: u64,
+    pub reduce_only: bool,
+}
+
+/// What actually traded.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Fill {
+    pub base_lots: u64,
+    pub quote_lots: u64,
+}
+
+/// Native stop-loss and take-profit covering the whole position.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FloorRequest {
+    pub side: Side,
+    pub stop_price: u64,
+    /// `0` = no take-profit.
+    pub take_profit_price: u64,
+    /// Current absolute position size in base lots.
+    pub position_base_lots: u64,
+    /// Execution price bound for the triggered orders, in bps from trigger.
+    pub max_slippage_bps: u16,
+}
+
+/// Venue accounts recorded in the policy at creation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TraderKeys {
+    pub market: Pubkey,
+    pub parent_trader: Pubkey,
+    pub child_trader: Pubkey,
+}

@@ -1,0 +1,48 @@
+[package]
+name = "ramphub-perp"
+version = "0.1.0"
+description = "Ramphub Perp: leverage-curve protection for Phoenix perps positions"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+repository.workspace = true
+
+[lib]
+name = "ramphub_perp"
+crate-type = ["cdylib", "lib"]
+
+[features]
+default = []
+# Replaces the Phoenix venue with an in-program simulated exchange so every
+# instruction can be tested without the Phoenix protocol binaries. Never
+# deploy a build with this feature.
+stub-venue = []
+# Exclude the entrypoint when linking the crate as a library.
+no-entrypoint = []
+
+[dependencies]
+borsh = { workspace = true }
+ramphub-curve-math = { workspace = true }
+bytemuck = { workspace = true }
+phoenix-rise = { workspace = true, features = ["cpi"] }
+pinocchio = { workspace = true }
+pinocchio-pubkey = { workspace = true }
+pinocchio-system = { workspace = true }
+pinocchio-token = { workspace = true }
+sha2-const-stable = { workspace = true }
+
+[dev-dependencies]
+ramphub-curve-math = { workspace = true, features = ["std"] }
+litesvm = { workspace = true }
+solana-account = { workspace = true }
+solana-clock = { workspace = true }
+solana-instruction = { workspace = true }
+solana-keypair = { workspace = true }
+solana-pubkey = { workspace = true }
+solana-signer = { workspace = true }
+solana-transaction = { workspace = true }
+solana-transaction-error = { workspace = true }
+
+[lints.rust.unexpected_cfgs]
+check-cfg = ['cfg(target_os, values("solana"))']
+level = "allow"

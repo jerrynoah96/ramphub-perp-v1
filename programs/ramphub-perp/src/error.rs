@@ -1,0 +1,57 @@
+//! Program error codes.
+//!
+//! Codes `6000..` are program errors. Curve validation errors are reported as
+//! `6100 + CurveError::code()` so clients can map them back to the shared
+//! curve-math error names.
+
+use curve_math::CurveError;
+use pinocchio::program_error::ProgramError;
+
+/// Offset added to curve-math error codes.
+pub const CURVE_ERROR_BASE: u32 = 6100;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u32)]
+pub enum RamphubError {
+    InvalidInstruction = 6000,
+    InvalidAccountKey = 6001,
+    InvalidAccountOwner = 6002,
+    InvalidAccountData = 6003,
+    MissingSigner = 6004,
+    NotOwner = 6005,
+    NotAdmin = 6006,
+    PolicyNotActive = 6007,
+    PolicyNotClosed = 6008,
+    StalePrice = 6009,
+    NothingToDo = 6010,
+    AlreadyResizedThisSlot = 6011,
+    OrderNotFilled = 6012,
+    InvalidCollateralAccount = 6013,
+    InvalidAmount = 6014,
+    NewPoliciesPaused = 6015,
+    FeeTooHigh = 6016,
+    InvalidConfig = 6017,
+    MathOverflow = 6018,
+    InvalidSide = 6019,
+    TipVaultUnderfunded = 6020,
+    PositionStillOpen = 6021,
+    EntryPriceOutOfBounds = 6022,
+    VenueUnavailable = 6023,
+    TraderNotReady = 6024,
+    InvalidVenueAccounts = 6025,
+    SlippageTooHigh = 6026,
+    InsufficientLiquidity = 6027,
+    MarginExceeded = 6028,
+    InvalidEventAuthority = 6029,
+}
+
+impl From<RamphubError> for ProgramError {
+    fn from(error: RamphubError) -> Self {
+        ProgramError::Custom(error as u32)
+    }
+}
+
+/// Map a curve-math validation failure to a program error.
+pub fn curve_error(error: CurveError) -> ProgramError {
+    ProgramError::Custom(CURVE_ERROR_BASE + error.code())
+}

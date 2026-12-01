@@ -1,0 +1,53 @@
+//! Global configuration, PDA `[b"config"]`.
+//!
+//! The admin (deployer) key can change the Flight builder fee (bounded by
+//! [`MAX_FLIGHT_FEE_BPS`]), the price staleness threshold and whether new
+//! policies may be opened. No instruction lets the admin touch a policy, its
+//! Phoenix account or its tip vault.
+
+use bytemuck::{Pod, Zeroable};
+
+/// Highest builder fee the admin can configure (0.10%).
+pub const MAX_FLIGHT_FEE_BPS: u16 = 10;
+/// Default maximum mark price age in slots (about 10 seconds).
+pub const DEFAULT_MAX_PRICE_AGE_SLOTS: u64 = 25;
+/// Bounds for the staleness threshold.
+pub const MIN_MAX_PRICE_AGE_SLOTS: u64 = 1;
+pub const MAX_MAX_PRICE_AGE_SLOTS: u64 = 1_500;
+pub const CONFIG_VERSION: u8 = 1;
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Pod, Zeroable)]
+pub struct Config {
+    pub discriminator: [u8; 8],
+    pub admin: [u8; 32],
+    /// Flight builder authority whose trader account collects builder fees.
+    pub flight_builder_authority: [u8; 32],
+    /// Flight builder's Phoenix trader account.
+    pub flight_builder_trader_account: [u8; 32],
+    pub reserved_keys: [u8; 64],
+    pub max_price_age_slots: u64,
+    pub flight_fee_bps: u16,
+    pub version: u8,
+    pub bump: u8,
+    pub new_policies_paused: u8,
+    pub flight_enabled: u8,
+    /// Bump of the `[b"__event_authority"]` PDA used for event self-CPIs.
+    pub event_authority_bump: u8,
+    pub _padding: [u8; 1],
+    pub reserved: [u8; 64],
+}
+
+const _: () = assert!(core::mem::size_of::<Config>() == 248);
+
+impl Config {
+    pub const LEN: usize = core::mem::size_of::<Config>();
+
+    pub fn flight_enabled(&self) -> bool {
+        self.flight_enabled != 0
+    }
+
+    pub fn new_policies_paused(&self) -> bool {
+        self.new_policies_paused != 0
+    }
+}
