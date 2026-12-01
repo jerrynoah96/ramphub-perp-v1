@@ -22,6 +22,7 @@ import {
   stubVenue,
   type StepJson,
 } from "@ramphub-perp/sdk";
+import type { Signature } from "@solana/kit";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { route } from "../src/api.js";
@@ -104,5 +105,16 @@ describe.skipIf(!localClusterAvailable())("indexer against a local validator", (
     expect(down.multiplierAfter).toBe(700);
     expect(down.tipPaid).toBe(5_000n);
     expect(down.signature).toMatch(/^[1-9A-HJ-NP-Za-km-z]{64,88}$/);
+  }, 60_000);
+
+  it("recovers when the RPC no longer knows the saved cursor", async () => {
+    // A well-formed signature of a transaction the cluster never saw.
+    const unknown = "5".repeat(64) as Signature;
+    store.setCursor(opened.keys.policy, unknown);
+    const report = await indexer.sync();
+    expect(report.failed).toEqual([]);
+    expect(report.newSteps).toBe(0);
+    expect(store.cursor(opened.keys.policy)).not.toBe(unknown);
+    expect(steps().map((s) => s.action)).toEqual([StepAction.Open, StepAction.StepDown]);
   }, 60_000);
 });

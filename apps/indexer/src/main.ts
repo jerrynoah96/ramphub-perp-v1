@@ -74,7 +74,9 @@ async function main() {
   while (!stopped) {
     try {
       const report = await indexer.sync();
-      if (report.newSteps > 0) log({ event: "sync", ...report });
+      const { failed, ...summary } = report;
+      if (summary.newSteps > 0) log({ event: "sync", ...summary });
+      for (const f of failed) log({ event: "sync_policy_error", ...f });
       failures = 0;
     } catch (error) {
       failures++;
