@@ -44,6 +44,7 @@ fn main() -> ExitCode {
             }),
         ["mirror", dir, rpc] => mirror::run(&PathBuf::from(dir), rpc),
         ["inspect", dir, rpc, symbol] => mirror::inspect(&PathBuf::from(dir), rpc, symbol),
+        ["conditionals", dir, rpc] => mirror::conditionals(&PathBuf::from(dir), rpc),
         _ => Err(USAGE.to_string()),
     };
     match result {

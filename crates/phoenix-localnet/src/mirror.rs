@@ -603,3 +603,60 @@ pub fn inspect(dir: &Path, rpc_url: &str, symbol: &str) -> Result<(), String> {
     );
     Ok(())
 }
+
+/// Print every active policy's conditional orders and what Phoenix says when
+/// the executor tries them (debugging).
+pub fn conditionals(dir: &Path, rpc_url: &str) -> Result<(), String> {
+    let mirror = Mirror::load(dir, rpc_url)?;
+    for (policy, child) in mirror.active_children() {
+        let conditional = get_conditional_orders_address(&child).map_err(|e| format!("{e:?}"))?;
+        println!("policy {policy} child {child} conditional {conditional}");
+        let Some(market) = mirror.policy_market(&policy) else {
+            println!("  market not found");
+            continue;
+        };
+        let account = mirror
+            .rpc
+            .get_account(&conditional)
+            .map_err(|e| e.to_string())?;
+        let orders = ConditionalOrders::try_from_account_bytes(&account.data)
+            .map_err(|e| format!("{e:?}"))?;
+        for (index, order) in orders.iter().enumerate() {
+            let Ok(order) = order else { continue };
+            if !order.is_active() {
+                continue;
+            }
+            println!("  [{index}] {order:?}");
+            for direction in [Direction::LessThan, Direction::GreaterThan] {
+                let ix = mirror.execute_ix(&market, &child, &conditional, index as u8, direction);
+                let blockhash = mirror
+                    .rpc
+                    .get_latest_blockhash()
+                    .map_err(|e| e.to_string())?;
+                let tx = Transaction::new_signed_with_payer(
+                    &[compute_units(1_400_000), ix],
+                    Some(&mirror.executor.pubkey()),
+                    &[&mirror.executor],
+                    blockhash,
+                );
+                let result = mirror
+                    .rpc
+                    .simulate_transaction(&tx)
+                    .map_err(|e| e.to_string())?;
+                println!("  {direction:?}: {:?}", result.value.err);
+                for log in result
+                    .value
+                    .logs
+                    .unwrap_or_default()
+                    .iter()
+                    .rev()
+                    .take(25)
+                    .rev()
+                {
+                    println!("    {log}");
+                }
+            }
+        }
+    }
+    Ok(())
+}
