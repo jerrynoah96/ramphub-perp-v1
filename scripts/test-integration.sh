@@ -14,6 +14,8 @@
 set -euo pipefail
 repo_root="$(git rev-parse --show-toplevel)"
 cd "$repo_root"
+# shellcheck source=scripts/env.sh
+source scripts/env.sh
 
 export PHOENIX_MAINNET_BPF_PROGRAMS="${PHOENIX_MAINNET_BPF_PROGRAMS:-1}"
 export PHOENIX_MAINNET_BPF_PROGRAM_CACHE_DIR="${PHOENIX_MAINNET_BPF_PROGRAM_CACHE_DIR:-$repo_root/.phoenix-bpf}"
