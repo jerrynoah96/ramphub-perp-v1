@@ -157,12 +157,6 @@ export interface FeedOptions {
   noiseBps?: number;
   /** Samples kept per market (2 s apart: 10,800 = six hours). */
   historyLimit?: number;
-  /**
-   * With noise on, invent this much history (ms) before the first real
-   * price so charts open with candles. Display only: these prices were never
-   * on chain.
-   */
-  backfillMs?: number;
 }
 
 /** Standard normal sample (Box-Muller). */
@@ -199,33 +193,6 @@ export class PriceFeed {
     const limit = this.options.historyLimit ?? 10_800;
     if (list.length > limit) list.splice(0, list.length - limit);
     this.samples.set(symbol, list);
-  }
-
-  /** Random-walk backwards from `usd` to fill `durationMs` before now. */
-  private backfill(market: DeployedMarket, usd: number, durationMs: number, intervalMs: number) {
-    const noise = this.options.noiseBps ?? 0;
-    if (noise <= 0 || durationMs <= 0 || this.samples.get(market.symbol)?.length) return;
-    const step = (Number(market.tickSize) * 10 ** market.baseLotDecimals) / 1e6;
-    const count = Math.min(
-      Math.floor(durationMs / intervalMs),
-      this.options.historyLimit ?? 10_800,
-    );
-    const now = Date.now();
-    const list: HistorySample[] = [];
-    let price = usd;
-    for (let i = count; i >= 1; i--) {
-      price = Math.max(
-        step,
-        Math.round((price * (1 + (gaussian() * noise) / 10_000)) / step) * step,
-      );
-      list.push({ t: now - i * intervalMs, usd: price });
-    }
-    // Walked outward from now; reverse so the series ends next to `usd`.
-    const prices = list.map((s) => s.usd).reverse();
-    this.samples.set(
-      market.symbol,
-      list.map((s, i) => ({ t: s.t, usd: prices[i]! })),
-    );
   }
 
   private exclusive<T>(task: () => Promise<T>): Promise<T> {
@@ -298,16 +265,6 @@ export class PriceFeed {
   }
 
   start(intervalMs = 2_000) {
-    const backfillMs = this.options.backfillMs ?? 0;
-    if (backfillMs > 0) {
-      void this.exclusive(async () => {
-        for (const market of this.deployment.markets) {
-          this.backfill(market, await this.target(market), backfillMs, intervalMs);
-        }
-      }).catch((error: unknown) =>
-        this.onEvent({ event: "error", message: (error as Error).message }),
-      );
-    }
     const loop = () =>
       this.tick().catch((error: unknown) =>
         this.onEvent({ event: "error", message: (error as Error).message }),
