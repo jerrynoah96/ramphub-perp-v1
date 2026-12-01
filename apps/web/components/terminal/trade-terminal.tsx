@@ -20,6 +20,7 @@ import { Skeleton } from "../ui/misc";
 import { BottomPanel } from "./bottom-panel";
 import { CandleChart, type ChartLine } from "./candle-chart";
 import { GuidedTour, useTour } from "./guided-tour";
+import { useOrderBook } from "./use-market-data";
 import { OrderTicket, type TicketInputs } from "./order-ticket";
 import { TickerBar } from "./ticker-bar";
 import { useCandles } from "./use-candles";
@@ -53,6 +54,7 @@ export function TradeTerminal() {
   const market = venue?.markets.find((m) => m.symbol === inputs.symbol) ?? venue?.markets[0];
   const candles = useCandles(market?.symbol, timeframe);
   const hourly = useCandles(market?.symbol, 3_600);
+  const book = useOrderBook(market);
   const set = (patch: Partial<TicketInputs>) => setInputs((current) => ({ ...current, ...patch }));
 
   // The React compiler memoises these.
@@ -146,6 +148,7 @@ export function TradeTerminal() {
           markets={venue.markets}
           market={market}
           candles={hourly}
+          book={book}
           onMarket={(symbol) =>
             set({
               symbol,
@@ -202,6 +205,7 @@ export function TradeTerminal() {
           view={view}
           probe={probe}
           onProbe={setProbe}
+          book={book}
         />
       </div>
 

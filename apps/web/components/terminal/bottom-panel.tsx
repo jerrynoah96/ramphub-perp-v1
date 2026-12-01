@@ -14,8 +14,10 @@ import { WhatIf } from "../trade/what-if";
 import { Button } from "../ui/button";
 import { Skeleton } from "../ui/misc";
 import { Tabs } from "../ui/tabs";
+import { OrderBook } from "./order-book";
+import type { BookState } from "./use-market-data";
 
-type Tab = "positions" | "history" | "curve" | "whatif";
+type Tab = "positions" | "history" | "curve" | "whatif" | "book";
 
 function Empty({ children }: { children: React.ReactNode }) {
   return (
@@ -32,6 +34,7 @@ export function BottomPanel({
   view,
   probe,
   onProbe,
+  book,
 }: {
   owner: Address | null;
   markets: Market[];
@@ -39,6 +42,7 @@ export function BottomPanel({
   view: TradeView;
   probe: bigint | null;
   onProbe: (price: bigint) => void;
+  book: BookState;
 }) {
   const [tab, setTab] = useState<Tab>("positions");
   const { items, error, retry, source } = usePolicies(owner);
@@ -100,6 +104,7 @@ export function BottomPanel({
           { value: "history", label: "History" },
           { value: "curve", label: "Leverage curve" },
           { value: "whatif", label: "What if" },
+          { value: "book", label: "Order book" },
         ]}
         end={
           source === "chain" && (tab === "positions" || tab === "history") && items ? (
@@ -131,6 +136,7 @@ export function BottomPanel({
           ) : (
             <Empty>Enter a size and stop to see your leverage at every price.</Empty>
           ))}
+        {tab === "book" && <OrderBook market={market} state={book} />}
         {tab === "whatif" &&
           (view.params && view.input ? (
             <div className="mx-auto max-w-2xl p-3 [&>section]:border-0 [&>section]:p-0">

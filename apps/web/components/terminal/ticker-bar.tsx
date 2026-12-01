@@ -7,10 +7,38 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { candleStats, type Candle } from "@/lib/candles";
 import { formatPercent, formatUsd, formatPrice } from "@/lib/format";
 import { markPriceUsd, priceDecimals, type Market } from "@/lib/market";
+import { depthUsd, loadBook } from "@/lib/orderbook";
 
 import { MarketIcon } from "../trade/market-picker";
 import { cn, focusRing } from "../ui/cn";
 import { Info } from "../ui/info";
+import { useFundingRate, type BookState } from "./use-market-data";
+
+/** Dollars within 1% of the mid for each market, read when the menu opens. */
+function useDepths(markets: Market[], enabled: boolean): Record<string, number | null> {
+  const [depths, setDepths] = useState<Record<string, number | null>>({});
+  const symbols = markets.map((m) => `${m.venue}:${m.symbol}`).join(",");
+  useEffect(() => {
+    if (!enabled) return;
+    let cancelled = false;
+    void Promise.all(
+      markets.map(async (m) => {
+        try {
+          const book = await loadBook(m);
+          return [m.symbol, book ? depthUsd(book, 1) : null] as const;
+        } catch {
+          return [m.symbol, null] as const;
+        }
+      }),
+    ).then((entries) => !cancelled && setDepths(Object.fromEntries(entries)));
+    return () => {
+      cancelled = true;
+    };
+    // `symbols` identifies the market list.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [symbols, enabled]);
+  return depths;
+}
 
 function Stat({
   label,
@@ -77,6 +105,7 @@ function MarketMenu({
 }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
+  const depths = useDepths(markets, open);
   const list = useMemo(() => {
     const q = query.trim().toLowerCase();
     return q ? markets.filter((m) => `${m.symbol} ${m.name}`.toLowerCase().includes(q)) : markets;
@@ -120,6 +149,12 @@ function MarketMenu({
               <tr className="text-left text-[11px] text-muted-foreground">
                 <th className="px-2 py-1 font-normal">Market</th>
                 <th className="px-2 py-1 text-right font-normal">Price</th>
+                <th
+                  className="px-2 py-1 text-right font-normal"
+                  title="Dollars resting in the order book within 1% of the price"
+                >
+                  Depth ±1%
+                </th>
                 <th className="px-2 py-1 text-right font-normal">Max</th>
               </tr>
             </thead>
@@ -132,7 +167,7 @@ function MarketMenu({
                     m.symbol === value.symbol && "bg-accent/60",
                   )}
                 >
-                  <td className="p-0" colSpan={3}>
+                  <td className="p-0" colSpan={4}>
                     <button
                       type="button"
                       onClick={() => {
@@ -141,7 +176,7 @@ function MarketMenu({
                         setQuery("");
                       }}
                       className={cn(
-                        "grid h-10 w-full grid-cols-[1fr_auto_3rem] items-center gap-2 rounded px-2 text-left",
+                        "grid h-10 w-full grid-cols-[1fr_auto_4.5rem_3rem] items-center gap-2 rounded px-2 text-left",
                         focusRing,
                       )}
                     >
@@ -151,6 +186,13 @@ function MarketMenu({
                       </span>
                       <span className="text-right font-mono tabular-nums">
                         {formatPrice(markPriceUsd(m))}
+                      </span>
+                      <span className="text-right font-mono tabular-nums text-muted-foreground">
+                        {m.venue === "stub"
+                          ? "n/a"
+                          : depths[m.symbol] == null
+                            ? "--"
+                            : formatUsd(depths[m.symbol]!, { context: "compact" })}
                       </span>
                       <span className="text-right font-mono tabular-nums text-muted-foreground">
                         {m.maxLeverage}x
@@ -175,12 +217,17 @@ export function TickerBar({
   market,
   onMarket,
   candles,
+  book,
 }: {
   markets: Market[];
   market: Market;
   onMarket?: (symbol: string) => void;
   candles: Candle[];
+  /** The market's order book, for its depth. */
+  book?: BookState;
 }) {
+  const funding = useFundingRate(market);
+  const depth = book?.book ? depthUsd(book.book, 1) : null;
   // Hourly candles: the last 24 of them, or as many as there are.
   const stats = candleStats(candles);
   const window =
@@ -226,15 +273,25 @@ export function TickerBar({
         {formatPercent(market.takerFeePpm / 10_000, { decimals: 3 })}
       </Stat>
       <Stat
-        label="Funding"
+        label="Funding (1h)"
         info={
           market.venue === "stub"
             ? "The simulated market charges no funding."
-            : "Settled hourly into your position's equity on Phoenix."
+            : "Phoenix's latest hourly rate. Positive: longs pay shorts. Settled into your position's money."
         }
       >
-        {market.venue === "stub" ? "0.0000%" : "Hourly"}
+        {funding === null
+          ? "--"
+          : formatPercent(funding, { decimals: 4, sign: funding === 0 ? "auto" : "always" })}
       </Stat>
+      {depth !== null && (
+        <Stat
+          label="Depth ±1%"
+          info="Dollars resting in Phoenix's order book within 1% of the price. Bigger trades and resizes move the price more when this is small."
+        >
+          {formatUsd(depth, { context: "compact" })}
+        </Stat>
+      )}
       <Stat label="Venue">{market.venue === "stub" ? "Simulated" : "Phoenix"}</Stat>
     </div>
   );
