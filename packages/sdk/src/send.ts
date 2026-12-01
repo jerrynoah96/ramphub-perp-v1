@@ -25,7 +25,7 @@ import {
   type TransactionWithBlockhashLifetime,
 } from "@solana/kit";
 
-import { transactionFailure } from "./errors.js";
+import { transactionFailure } from "./errors";
 
 export interface ConfirmOptions {
   commitment?: Commitment;

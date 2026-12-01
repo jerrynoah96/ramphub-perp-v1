@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { PROGRAM_ERRORS, PROGRAM_ID, customErrorCode, transactionFailure } from "../src/index.js";
+import { PROGRAM_ERRORS, PROGRAM_ID, customErrorCode, transactionFailure } from "../src/index";
 
 const PHOENIX = "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih";
 

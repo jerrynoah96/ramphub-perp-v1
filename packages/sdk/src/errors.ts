@@ -7,7 +7,7 @@
 
 import type { Address } from "@solana/kit";
 
-import { PROGRAM_ID, describeProgramError } from "./constants.js";
+import { PROGRAM_ID, describeProgramError } from "./constants";
 
 export interface TransactionFailure {
   /** `Custom(n)` code, if the failure carried one. */

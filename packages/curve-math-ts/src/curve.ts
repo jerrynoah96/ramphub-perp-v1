@@ -4,7 +4,7 @@
  * reported.
  */
 
-import { err, ok, type CurveError, type MultiplierRole, type Result } from "./errors.js";
+import { err, ok, type CurveError, type MultiplierRole, type Result } from "./errors";
 import {
   MAX_CHECKPOINTS,
   MAX_MULTIPLIER,
@@ -12,7 +12,7 @@ import {
   MIN_MULTIPLIER,
   strictlyAdverse,
   type Side,
-} from "./types.js";
+} from "./types";
 
 export const MAX_RECOVERY_BUFFER_BPS = 2_000;
 export const MAX_BAND_BPS = 5_000;

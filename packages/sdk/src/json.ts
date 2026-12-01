@@ -6,8 +6,8 @@
 
 import type { Address, Signature } from "@solana/kit";
 
-import type { Policy } from "./accounts.js";
-import type { RecordedStep } from "./history.js";
+import type { Policy } from "./accounts";
+import type { RecordedStep } from "./history";
 
 type Jsonify<T> = {
   [K in keyof T]: T[K] extends bigint

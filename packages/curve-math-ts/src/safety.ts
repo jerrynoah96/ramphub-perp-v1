@@ -3,15 +3,8 @@
  * file for the full rule. Every comparison is exact integer arithmetic.
  */
 
-import { curveCheckpoints, type Curve } from "./curve.js";
-import {
-  err,
-  ok,
-  type CurveError,
-  type Result,
-  type ZoneKind,
-  type ZoneViolation,
-} from "./errors.js";
+import { curveCheckpoints, type Curve } from "./curve";
+import { err, ok, type CurveError, type Result, type ZoneKind, type ZoneViolation } from "./errors";
 import {
   BPS_SCALE,
   MAX_MULTIPLIER,
@@ -21,7 +14,7 @@ import {
   ceilDiv,
   releaseThreshold,
   type Side,
-} from "./types.js";
+} from "./types";
 
 /** u64::MAX, used for "unbounded above" to match the Rust output. */
 export const UNBOUNDED_HIGH = (1n << 64n) - 1n;

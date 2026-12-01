@@ -2,7 +2,7 @@
  * Rebalancing band decision. Mirrors `crates/curve-math/src/rebalance.rs`.
  */
 
-import { BPS_SCALE, MULTIPLIER_SCALE } from "./types.js";
+import { BPS_SCALE, MULTIPLIER_SCALE } from "./types";
 
 export type ResizeReason = "multiplierChanged" | "bandExceeded";
 

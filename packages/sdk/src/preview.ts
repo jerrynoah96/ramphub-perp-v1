@@ -19,8 +19,8 @@ import {
   type Result,
 } from "@ramphub-perp/curve-math";
 
-import type { Policy } from "./accounts.js";
-import { PolicyStatus } from "./constants.js";
+import type { Policy } from "./accounts";
+import { PolicyStatus } from "./constants";
 
 export function policyCurveParams(policy: Policy): CurveParams {
   return {

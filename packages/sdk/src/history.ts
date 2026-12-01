@@ -12,9 +12,9 @@ import {
   type SolanaRpcApi,
 } from "@solana/kit";
 
-import { decodePolicy, type Policy, type StepEvent } from "./accounts.js";
-import { ACCOUNT_DISCRIMINATORS, POLICY_SIZE, PROGRAM_ID } from "./constants.js";
-import { stepEventsFromRpcTransaction } from "./events.js";
+import { decodePolicy, type Policy, type StepEvent } from "./accounts";
+import { ACCOUNT_DISCRIMINATORS, POLICY_SIZE, PROGRAM_ID } from "./constants";
+import { stepEventsFromRpcTransaction } from "./events";
 
 const base58 = getBase58Decoder();
 

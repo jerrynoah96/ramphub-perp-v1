@@ -5,7 +5,7 @@
 
 import type { Address } from "@solana/kit";
 
-import { ByteReader, bytesEqual } from "./codec.js";
+import { ByteReader, bytesEqual } from "./codec";
 import {
   ACCOUNT_DISCRIMINATORS,
   CONFIG_SIZE,
@@ -14,7 +14,7 @@ import {
   PolicyStatus,
   STEP_EVENT_SIZE,
   type StepAction,
-} from "./constants.js";
+} from "./constants";
 
 export interface PolicyCheckpoint {
   price: bigint;

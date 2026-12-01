@@ -10,7 +10,7 @@ import { fileURLToPath } from "node:url";
 
 import { describe, expect, it } from "vitest";
 
-import { evaluate, initialState } from "../src/index.js";
+import { evaluate, initialState } from "../src/index";
 import {
   curveOf,
   curveSpec,
@@ -23,7 +23,7 @@ import {
   safetyExact,
   simulationExact,
   type Json,
-} from "./helpers.js";
+} from "./helpers";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const vectorsDir = join(here, "../../../test-vectors");

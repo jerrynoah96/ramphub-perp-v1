@@ -10,7 +10,7 @@ import { fileURLToPath } from "node:url";
 
 import { describe, expect, it } from "vitest";
 
-import { runSafety, runSimulation, safetyExact, simulationExact, type Json } from "./helpers.js";
+import { runSafety, runSimulation, safetyExact, simulationExact, type Json } from "./helpers";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const doc: Json = JSON.parse(

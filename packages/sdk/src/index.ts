@@ -4,19 +4,19 @@
  * program's own tests (`test-vectors/program-codec.json`).
  */
 
-export * from "./accounts.js";
-export * from "./codec.js";
-export * from "./computeBudget.js";
-export * from "./constants.js";
-export * from "./errors.js";
-export * from "./events.js";
-export * from "./history.js";
-export * from "./instructions.js";
-export * from "./json.js";
-export * from "./params.js";
-export * from "./pda.js";
-export * from "./phoenix.js";
-export * from "./phoenixAccounts.js";
-export * from "./preview.js";
-export * from "./send.js";
-export * from "./stub.js";
+export * from "./accounts";
+export * from "./codec";
+export * from "./computeBudget";
+export * from "./constants";
+export * from "./errors";
+export * from "./events";
+export * from "./history";
+export * from "./instructions";
+export * from "./json";
+export * from "./params";
+export * from "./pda";
+export * from "./phoenix";
+export * from "./phoenixAccounts";
+export * from "./preview";
+export * from "./send";
+export * from "./stub";

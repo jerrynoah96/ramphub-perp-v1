@@ -25,7 +25,7 @@ import {
   ticksToUsd,
   usdToTicks,
   verifyExchangeKeys,
-} from "../src/index.js";
+} from "../src/index";
 
 const prefix = new Uint8Array(
   readFileSync(

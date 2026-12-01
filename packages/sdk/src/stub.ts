@@ -6,11 +6,11 @@
 import { AccountRole, type AccountMeta, type Address, type Instruction } from "@solana/kit";
 import { getProgramDerivedAddress } from "@solana/kit";
 
-import { BorshWriter, ByteReader, addressBytes, bytesEqual } from "./codec.js";
-import { ACCOUNT_DISCRIMINATORS, INSTRUCTION_DISCRIMINATORS, PROGRAM_ID } from "./constants.js";
-import type { VenueAccounts } from "./instructions.js";
-import { u64Seed } from "./pda.js";
-import { SYSTEM_PROGRAM_ID } from "./phoenix.js";
+import { BorshWriter, ByteReader, addressBytes, bytesEqual } from "./codec";
+import { ACCOUNT_DISCRIMINATORS, INSTRUCTION_DISCRIMINATORS, PROGRAM_ID } from "./constants";
+import type { VenueAccounts } from "./instructions";
+import { u64Seed } from "./pda";
+import { SYSTEM_PROGRAM_ID } from "./phoenix";
 
 async function pda(seeds: (string | Uint8Array)[], programId: Address) {
   return (await getProgramDerivedAddress({ programAddress: programId, seeds }))[0];

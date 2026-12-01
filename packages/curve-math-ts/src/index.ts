@@ -4,17 +4,17 @@
  * shared vectors in `test-vectors/` keep both implementations identical.
  */
 
-export * from "./types.js";
-export * from "./errors.js";
-export * from "./curve.js";
-export * from "./eval.js";
-export * from "./rebalance.js";
-export * from "./safety.js";
-export * from "./sim.js";
+export * from "./types";
+export * from "./errors";
+export * from "./curve";
+export * from "./eval";
+export * from "./rebalance";
+export * from "./safety";
+export * from "./sim";
 
-import { newCurve, type Curve, type CurveParams } from "./curve.js";
-import { err, ok, type Result } from "./errors.js";
-import { validateSafety, type MarketRisk } from "./safety.js";
+import { newCurve, type Curve, type CurveParams } from "./curve";
+import { err, ok, type Result } from "./errors";
+import { validateSafety, type MarketRisk } from "./safety";
 
 /** Structure, market maximum and zone safety in one call. */
 export function validate(params: CurveParams, risk: MarketRisk): Result<Curve> {

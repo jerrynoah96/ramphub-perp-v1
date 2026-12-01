@@ -2,8 +2,8 @@
 
 import { getProgramDerivedAddress, type Address } from "@solana/kit";
 
-import { addressBytes } from "./codec.js";
-import { PROGRAM_ID, SEEDS } from "./constants.js";
+import { addressBytes } from "./codec";
+import { PROGRAM_ID, SEEDS } from "./constants";
 
 export function u64Seed(value: bigint): Uint8Array {
   const out = new Uint8Array(8);

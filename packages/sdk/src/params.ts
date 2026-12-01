@@ -6,7 +6,7 @@
 
 import type { Address } from "@solana/kit";
 
-import { BorshWriter } from "./codec.js";
+import { BorshWriter } from "./codec";
 
 export interface CheckpointParam {
   price: bigint;

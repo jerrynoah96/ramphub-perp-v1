@@ -2,10 +2,10 @@
  * Price-path simulator. Mirrors `crates/curve-math/src/sim.rs`.
  */
 
-import type { Curve } from "./curve.js";
-import { evaluate, initialState, type CurveState } from "./eval.js";
-import { planResize, targetNotional } from "./rebalance.js";
-import type { MarketRisk } from "./safety.js";
+import type { Curve } from "./curve";
+import { evaluate, initialState, type CurveState } from "./eval";
+import { planResize, targetNotional } from "./rebalance";
+import type { MarketRisk } from "./safety";
 import {
   BPS_SCALE,
   MULTIPLIER_SCALE,
@@ -13,7 +13,7 @@ import {
   ceilDiv,
   favourableReached,
   type Side,
-} from "./types.js";
+} from "./types";
 
 /** Position size scale: `1_000_000_000n` = 1 base unit. */
 export const SIZE_SCALE = 1_000_000_000n;

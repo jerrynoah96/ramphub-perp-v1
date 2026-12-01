@@ -11,7 +11,7 @@ import {
   type PullbackConfig,
   type Result,
   type SimResult,
-} from "../src/index.js";
+} from "../src/index";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export type Json = any;

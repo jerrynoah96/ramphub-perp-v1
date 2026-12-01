@@ -5,7 +5,7 @@
 
 import { address, type Address } from "@solana/kit";
 
-import { hexToBytes } from "./codec.js";
+import { hexToBytes } from "./codec";
 
 export const PROGRAM_ID: Address = address("i7AHKM62Pzuxq1sAPQ3dDFVcG441BWxSXoejJcHWPpc");
 

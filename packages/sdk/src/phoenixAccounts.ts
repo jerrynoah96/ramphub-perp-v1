@@ -6,8 +6,8 @@
 
 import { address, type Address } from "@solana/kit";
 
-import { ByteReader, bytesEqual, hexToBytes } from "./codec.js";
-import type { PhoenixExchangeKeys } from "./phoenix.js";
+import { ByteReader, bytesEqual, hexToBytes } from "./codec";
+import type { PhoenixExchangeKeys } from "./phoenix";
 
 /** `sha256("account:global_configuration")[..8]`. */
 export const GLOBAL_CONFIG_DISCRIMINATOR = hexToBytes("2592d4d22f886f14");

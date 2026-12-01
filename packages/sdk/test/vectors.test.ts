@@ -34,7 +34,7 @@ import {
   stepEventsFromRpcTransaction,
   type CurveSettings,
   type VenueParams,
-} from "../src/index.js";
+} from "../src/index";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Json = any;

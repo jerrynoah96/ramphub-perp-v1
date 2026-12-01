@@ -2,7 +2,7 @@
  * Effective multiplier evaluation. Mirrors `crates/curve-math/src/eval.rs`.
  */
 
-import type { Curve, PullbackTrigger } from "./curve.js";
+import type { Curve, PullbackTrigger } from "./curve";
 import {
   BPS_SCALE,
   adverseReached,
@@ -11,7 +11,7 @@ import {
   releaseThreshold,
   strictlyBetter,
   type Side,
-} from "./types.js";
+} from "./types";
 
 export interface CurveState {
   /** Number of down checkpoints currently latched (0 = none). */

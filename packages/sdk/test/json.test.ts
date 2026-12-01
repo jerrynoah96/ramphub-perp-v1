@@ -12,7 +12,7 @@ import {
   stepFromJson,
   stepToJson,
   type RecordedStep,
-} from "../src/index.js";
+} from "../src/index";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const vectors: any = JSON.parse(

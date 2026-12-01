@@ -2,14 +2,14 @@
 
 import { getBase58Encoder, type Address } from "@solana/kit";
 
-import { decodeStepEvent, type StepEvent } from "./accounts.js";
-import { bytesEqual } from "./codec.js";
+import { decodeStepEvent, type StepEvent } from "./accounts";
+import { bytesEqual } from "./codec";
 import {
   INSTRUCTION_DISCRIMINATORS,
   PROGRAM_ID,
   STEP_EVENT_DISCRIMINATOR,
   STEP_EVENT_SIZE,
-} from "./constants.js";
+} from "./constants";
 
 /** Decode one `emit_event` instruction's data, or `null` if it is not a step. */
 export function decodeStepEventInstruction(data: Uint8Array): StepEvent | null {

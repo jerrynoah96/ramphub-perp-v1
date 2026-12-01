@@ -13,11 +13,11 @@ import {
 } from "@solana/kit";
 import type { AccountMeta } from "@solana/kit";
 
-import { addressBytes, hexToBytes } from "./codec.js";
-import { Onboarding, type VenueParams } from "./params.js";
-import { COMPUTE_BUDGET_PROGRAM_ID } from "./computeBudget.js";
-import { PROGRAM_ID } from "./constants.js";
-import { findConfigAddress, findEventAuthorityAddress, findOnboarderAddress } from "./pda.js";
+import { addressBytes, hexToBytes } from "./codec";
+import { Onboarding, type VenueParams } from "./params";
+import { COMPUTE_BUDGET_PROGRAM_ID } from "./computeBudget";
+import { PROGRAM_ID } from "./constants";
+import { findConfigAddress, findEventAuthorityAddress, findOnboarderAddress } from "./pda";
 
 export const PHOENIX_PROGRAM_ID = address("EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih");
 export const PHOENIX_LOG_AUTHORITY = address("GdxfTLSsdSY37G6fZoYtdGDSfgFnbT2EmRpuePZxWShS");

@@ -1,7 +1,7 @@
 import { address } from "@solana/kit";
 import { describe, expect, it } from "vitest";
 
-import { PolicyStatus, previewStep, rebalanceDue, type Policy } from "../src/index.js";
+import { PolicyStatus, previewStep, rebalanceDue, type Policy } from "../src/index";
 
 const ZERO = address("11111111111111111111111111111111");
 const ticks = (usd: number) => BigInt(Math.round(usd * 100));

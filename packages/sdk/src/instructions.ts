@@ -6,7 +6,7 @@
 
 import { AccountRole, type AccountMeta, type Address, type Instruction } from "@solana/kit";
 
-import { INSTRUCTION_DISCRIMINATORS, PROGRAM_ID } from "./constants.js";
+import { INSTRUCTION_DISCRIMINATORS, PROGRAM_ID } from "./constants";
 import {
   encodeClosePolicy,
   encodeCreatePolicy,
@@ -20,9 +20,9 @@ import {
   type InitializeConfigParams,
   type UpdateConfigParams,
   type VenueParams,
-} from "./params.js";
-import { findConfigAddress, findEventAuthorityAddress, findPolicyAddresses } from "./pda.js";
-import { SYSTEM_PROGRAM_ID, TOKEN_PROGRAM_ID } from "./phoenix.js";
+} from "./params";
+import { findConfigAddress, findEventAuthorityAddress, findPolicyAddresses } from "./pda";
+import { SYSTEM_PROGRAM_ID, TOKEN_PROGRAM_ID } from "./phoenix";
 
 const BPF_LOADER_UPGRADEABLE = "BPFLoaderUpgradeab1e11111111111111111111111" as Address;
 
