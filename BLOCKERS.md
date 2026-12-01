@@ -91,3 +91,16 @@ listed with their commits in `scripts/milestone-tags.tsv`.
 ```sh
 git fetch origin && git checkout main && scripts/push-milestone-tags.sh
 ```
+
+## B-005 Program deploy keypair
+
+**Status:** open (only needed to deploy)
+
+The program id `i7AHKM62Pzuxq1sAPQ3dDFVcG441BWxSXoejJcHWPpc` comes from a
+keypair generated in the development container (git-ignored, not
+recoverable). Generate your own before deploying and point the code at it:
+
+```sh
+solana-keygen new -o keys/ramphub_perp-keypair.json
+scripts/set-program-id.sh keys/ramphub_perp-keypair.json
+```

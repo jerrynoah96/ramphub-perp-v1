@@ -153,3 +153,71 @@ slot 396561188, ETH market) reports `takerFeeMicro = 200` and
 orders, so the fee-enabled vectors charge 2 bps on every resize. The rate is a
 vector input so it can be updated without code changes when Phoenix changes its
 schedule (the live value is not reachable from the development environment).
+
+## D-012 Step receipts are events, not PDAs
+
+A `StepReceipt` PDA costs about 0.0017 SOL of rent per step (around 115 bytes
+plus account overhead). A protected trade can take dozens of steps, and the
+rent would have to come from the owner's tip vault, which is a large share of a
+$100 position. Every step is instead emitted as a 128-byte `StepEvent` through
+a self-CPI (`emit_event`, signed by the `[b"__event_authority"]` PDA), so it
+lands in the transaction's inner instructions. Unlike `sol_log_data`, inner
+instruction data cannot be truncated when Phoenix fills the 10 KB log buffer.
+The indexer reads these events; the frontend falls back to
+`getSignaturesForAddress(policy)` plus `getTransaction` when the indexer is
+down. The policy account keeps the latest state (multiplier, position, equity,
+step counter) for direct reads.
+
+**Rejected:** receipt PDAs (rent), plain program logs (can be truncated),
+a ring buffer of recent steps inside the policy (rent for every policy, and
+history would still be incomplete).
+
+## D-013 Venue abstraction with an in-program simulated exchange
+
+All exchange interaction goes through `venue::Venue`, with two compile-time
+implementations sharing one interface: Phoenix (default) and a simulated
+exchange (`--features stub-venue`) that lives inside the program. The stub
+models exactly the behaviour the program relies on: mark price with its slot,
+isolated collateral in a token vault, IOC orders at the mark with limit
+prices, reduce-only, partial fills (liquidity cap), an initial-margin check on
+risk-increasing orders, and a native stop/take-profit anyone can trigger
+(standing in for Phoenix's conditional-order executor). It lets the whole
+instruction set, including fixture scenarios A to E, run in LiteSVM without
+the Phoenix binaries (B-001). The stub build is written to
+`target/deploy-stub/`; the deploy script only ever builds without the feature.
+
+**Rejected:** a separate mock Phoenix program (would invent Phoenix account
+layouts, which the brief forbids); testing only pure functions (would leave
+account validation, PDAs, tips and token flows untested).
+
+## D-014 Interpretation of per-zone curve safety
+
+The brief's rule is implemented literally and conservatively (see
+`crates/curve-math/src/safety.rs`): a zone's position is assumed sized at the
+zone's most favourable price `S` with leverage already drifted to the band
+edge `m * (1 + band)`; its Phoenix liquidation price must be at least the
+safety margin beyond the zone's next adverse boundary `A`. `S` is the far edge
+of the zone: the buffered release price `P * (1 + buffer)` for a down zone
+(the latched multiplier persists up to there), the next up checkpoint for the
+start and up zones, or the take-profit for the last zone; with no take-profit
+the top zone is checked in relative form (a margin-sized gap from any price
+must not liquidate). Multipliers are not required to be monotonic; the
+effective multiplier is always the minimum of all applicable values.
+
+The fixture market is frictionless (no fees, no funding, liquidation at zero
+equity, the brief's fixture world). Under those assumptions the fixture curve
+passes with the default settings (band 10%, buffer 50 bps, margin 2%) and
+setting the start zone to 15x is rejected because its liquidation price
+(96.76) falls inside the next zone (95 to 97), with a suggested 11.7x. With
+real Phoenix maintenance margin (for example SOL: 15x max, 50% maintenance
+factor) the same curve is rejected in the start zone with a suggested 8.4x;
+the frontend's presets are generated per market so they always pass.
+
+## D-015 Admin bootstrapping
+
+`initialize_config` only succeeds when signed by the program's upgrade
+authority (read from the programdata account), so nobody can front-run the
+config after deployment. The admin can change the Flight fee (capped at
+10 bps), the staleness threshold and a pause flag that only blocks
+`create_policy`; rebalances, curve edits, closes and tip withdrawals are never
+pausable.

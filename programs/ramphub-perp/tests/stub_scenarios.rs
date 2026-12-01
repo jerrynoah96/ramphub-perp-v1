@@ -1,0 +1,185 @@
+//! The brief's fixture scenarios driven through the program with a
+//! permissionless crank, compared with (1) an exact lot-rounded replica built
+//! on `curve-math` and (2) the spec values, within $0.10 because the venue
+//! trades whole base lots ($1 of notional at $100).
+#![cfg(feature = "stub-venue")]
+
+mod common;
+
+use common::*;
+use curve_math::eval::{evaluate, initial_state};
+use curve_math::rebalance::{ResizeInputs, plan_resize, target_notional};
+use ramphub_perp::events::StepAction;
+use ramphub_perp::params::CurveSettings;
+use ramphub_perp::state::policy::PolicyStatus;
+use solana_signer::Signer;
+
+const LOT_TOLERANCE: i64 = 100_000; // $0.10
+
+/// Exact replica of the program's sizing: integer lots at TICK_SIZE.
+struct Replica {
+    curve: curve_math::Curve,
+    state: curve_math::CurveState,
+    equity: i128,
+    lots: i64,
+    price: u64,
+}
+
+impl Replica {
+    fn new(curve: &CurveSettings, collateral: u64) -> Self {
+        let params = curve.to_params(ticks(100.0)).unwrap();
+        let curve = curve_math::Curve::new(&params).unwrap();
+        let state = initial_state(&curve, 2_000);
+        let price_per_lot = (ticks(100.0) * TICK_SIZE) as u128;
+        let lots = (target_notional(collateral as i128, state.effective_multiplier) / price_per_lot)
+            as i64;
+        Self {
+            curve,
+            state,
+            equity: collateral as i128,
+            lots,
+            price: ticks(100.0),
+        }
+    }
+
+    fn step(&mut self, price: u64) -> (i128, i64) {
+        let delta = price as i128 - self.price as i128;
+        self.equity += self.lots as i128 * delta * TICK_SIZE as i128;
+        self.price = price;
+        let price_per_lot = (price * TICK_SIZE) as u128;
+        let evaluation = evaluate(&self.curve, &self.state, price, 2_000);
+        let plan = plan_resize(&ResizeInputs {
+            previous_multiplier: self.state.effective_multiplier,
+            multiplier: evaluation.multiplier,
+            equity: self.equity,
+            current_notional: self.lots.unsigned_abs() as u128 * price_per_lot,
+            band_bps: self.curve.band_bps,
+            min_order_notional: price_per_lot,
+        });
+        if let Some(plan) = plan {
+            self.lots = (plan.target_notional / price_per_lot) as i64;
+        }
+        self.state = evaluation.state;
+        (self.equity, self.lots)
+    }
+}
+
+/// Run `prices` through program and replica; return program equities.
+fn drive(curve: CurveSettings, prices: &[f64]) -> (Harness, Owner, PolicyKeys, Vec<i64>) {
+    let mut h = Harness::new(MarketConfig::default());
+    let owner = h.new_owner(1_000 * USDC);
+    let keys = h.open(&owner, &create_params(1, 100 * USDC, curve.clone()));
+    let crank = h.funded_signer();
+    let mut replica = Replica::new(&curve, 100 * USDC);
+    assert_eq!(h.policy(&keys.policy).position_base_lots, replica.lots);
+    let mut equities = Vec::new();
+    for &usd in prices {
+        let price = ticks(usd);
+        h.advance_slots(1);
+        h.set_price(price);
+        let (equity, lots) = replica.step(price);
+        match h.rebalance(&crank, &keys) {
+            Ok(meta) => {
+                let event = step_events(&meta)[0];
+                assert_eq!(event.equity as i128, equity, "equity at {usd}");
+                assert_eq!(event.base_lots_after, lots, "lots at {usd}");
+                equities.push(event.equity);
+            }
+            Err(failure) => panic!(
+                "rebalance at {usd}: {:?}\n{}",
+                failure.err,
+                failure.meta.logs.join("\n")
+            ),
+        }
+    }
+    (h, owner, keys, equities)
+}
+
+fn usd(value: f64) -> i64 {
+    (value * 1_000_000.0).round() as i64
+}
+
+fn assert_close(actual: i64, expected: f64, label: &str) {
+    assert!(
+        (actual - usd(expected)).abs() <= LOT_TOLERANCE,
+        "{label}: program {} vs spec {expected}",
+        actual as f64 / 1e6
+    );
+}
+
+#[test]
+fn scenario_a_steps_down_to_the_stop() {
+    let prices = [99.0, 98.0, 97.0, 96.0, 95.0, 94.0, 93.0, 92.0, 91.0];
+    let spec = [
+        90.00, 80.91, 72.65, 67.41, 62.49, 59.21, 56.06, 53.04, 51.31,
+    ];
+    let (mut h, owner, keys, equities) = drive(fixture_curve(), &prices);
+    for ((equity, expected), price) in equities.iter().zip(spec).zip(prices) {
+        assert_close(*equity, expected, &format!("A at {price}"));
+    }
+    // The stop executes natively at 90; the owner leaves with about $49.62.
+    h.advance_slots(1);
+    h.set_price(ticks(90.0));
+    let keeper = h.funded_signer();
+    expect_ok(h.send(&[h.trigger_ix(&keeper.pubkey(), &keys)], &[&keeper]));
+    let crank = h.funded_signer();
+    let meta = expect_ok(h.rebalance(&crank, &keys));
+    assert_eq!(step_events(&meta)[0].action, StepAction::FloorHit as u8);
+    let ix = h.close_policy_ix(&owner.pubkey(), &keys, &owner.usdc, 100);
+    expect_ok(h.send(&[ix], &[&owner.keypair]));
+    let returned = h.token_balance(&owner.usdc) as i64 - (900 * USDC) as i64;
+    assert_close(returned, 49.62, "A final");
+    assert_eq!(h.policy(&keys.policy).status(), Some(PolicyStatus::Closed));
+}
+
+#[test]
+fn scenario_b_steps_up_to_take_profit() {
+    let prices = [
+        101.0, 102.0, 103.0, 104.0, 105.0, 106.0, 107.0, 108.0, 109.0,
+    ];
+    let spec = [
+        110.00, 120.89, 132.74, 148.21, 165.31, 184.20, 210.27, 239.74, 273.04,
+    ];
+    let (mut h, owner, keys, equities) = drive(fixture_curve(), &prices);
+    for (equity, expected) in equities.iter().zip(spec) {
+        assert_close(*equity, expected, "B");
+    }
+    h.advance_slots(1);
+    h.set_price(ticks(110.0));
+    let keeper = h.funded_signer();
+    expect_ok(h.send(&[h.trigger_ix(&keeper.pubkey(), &keys)], &[&keeper]));
+    let ix = h.close_policy_ix(&owner.pubkey(), &keys, &owner.usdc, 100);
+    expect_ok(h.send(&[ix], &[&owner.keypair]));
+    let returned = h.token_balance(&owner.usdc) as i64 - (900 * USDC) as i64;
+    assert_close(returned, 310.62, "B final");
+}
+
+#[test]
+fn scenario_c_recovers_through_the_buffer() {
+    let prices = [99.0, 98.0, 97.0, 96.0, 95.0, 96.0, 97.0, 98.0, 99.0, 100.0];
+    let (_h, _owner, _keys, equities) = drive(fixture_curve(), &prices);
+    assert_close(*equities.last().unwrap(), 91.82, "C final");
+}
+
+#[test]
+fn scenario_e_pullback_protects_gains() {
+    let mut curve = fixture_curve();
+    curve.pullback = Some(pullback(1.0, 500));
+    let prices = [
+        101.0, 102.0, 103.0, 104.0, 105.0, 106.0, 107.0, 108.0, 107.0, 106.0, 105.0, 104.0, 103.0,
+        102.0, 101.0, 100.0,
+    ];
+    let (_h, _owner, _keys, equities) = drive(curve, &prices);
+    assert_close(equities[7], 239.74, "E peak");
+    assert_close(*equities.last().unwrap(), 146.21, "E final");
+}
+
+#[test]
+fn scenario_d_without_pullback() {
+    let prices = [
+        101.0, 102.0, 103.0, 104.0, 105.0, 106.0, 107.0, 108.0, 107.0, 106.0, 105.0, 104.0, 103.0,
+        102.0, 101.0, 100.0,
+    ];
+    let (_h, _owner, _keys, equities) = drive(fixture_curve(), &prices);
+    assert_close(*equities.last().unwrap(), 85.73, "D final");
+}
