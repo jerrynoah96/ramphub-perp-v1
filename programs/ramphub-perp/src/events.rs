@@ -34,6 +34,8 @@ pub enum StepAction {
     TakeProfitHit = 8,
     Close = 9,
     CurveUpdate = 10,
+    /// Collateral collected after close (a queued Phoenix withdrawal).
+    Withdraw = 11,
 }
 
 #[repr(C)]

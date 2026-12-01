@@ -2,7 +2,8 @@
 //! cancel the resting floor and take-profit, withdraw every unit of collateral
 //! to the owner's own token account and mark the policy closed. Works without
 //! any crank having run, and after the native stop or take-profit already
-//! closed the position.
+//! closed the position. Calling it again on a closed policy only collects
+//! collateral that arrived later (a queued venue withdrawal, D-017).
 //!
 //! Accounts:
 //!
@@ -78,15 +79,13 @@ pub fn process(accounts: &[AccountInfo], data: &[u8]) -> ProgramResult {
     if &policy.owner != owner.key() {
         return Err(RamphubError::NotOwner.into());
     }
-    if policy.status() == Some(PolicyStatus::Closed) {
-        return Err(RamphubError::PolicyNotActive.into());
-    }
+    let already_closed = policy.status() == Some(PolicyStatus::Closed);
     crate::pda::verify_with_bump(
         authority,
         &[AUTHORITY_SEED, policy_info.key()],
         policy.authority_bump,
     )?;
-    venue.check_policy(&policy.market, &policy.child_trader)?;
+    venue.check_policy(&policy.market, &policy.parent_trader, &policy.child_trader)?;
     // Funds may only ever leave to the owner's own account.
     require_owner_collateral(owner_collateral, &policy.owner, &venue.collateral_mint()?)?;
 
@@ -103,6 +102,9 @@ pub fn process(accounts: &[AccountInfo], data: &[u8]) -> ProgramResult {
     let position = venue.position(&market)?;
     let lots = position.base_lots.unsigned_abs();
     let notional_before = notional(position.base_lots, market.price_per_lot());
+    if already_closed && lots > 0 {
+        return Err(RamphubError::PositionStillOpen.into());
+    }
     if lots > 0 {
         let buy = side == Side::Short;
         let fill = venue.place_order(
@@ -119,8 +121,13 @@ pub fn process(accounts: &[AccountInfo], data: &[u8]) -> ProgramResult {
             return Err(RamphubError::InsufficientLiquidity.into());
         }
     }
-    venue.cancel_floor(authority, &signer)?;
+    if !already_closed {
+        venue.cancel_floor(authority, &signer)?;
+    }
     let withdrawn = venue.withdraw_all(authority, &signer, owner_collateral, token_program)?;
+    if already_closed && withdrawn == 0 {
+        return Err(RamphubError::NothingToDo.into());
+    }
 
     policy.status = PolicyStatus::Closed as u8;
     policy.position_base_lots = 0;
@@ -146,7 +153,11 @@ pub fn process(accounts: &[AccountInfo], data: &[u8]) -> ProgramResult {
         multiplier_before: policy.effective_multiplier,
         multiplier_after: 0,
         flags: 0,
-        action: StepAction::Close as u8,
+        action: if already_closed {
+            StepAction::Withdraw as u8
+        } else {
+            StepAction::Close as u8
+        },
         _padding: [0; 5],
     };
     drop(policy);

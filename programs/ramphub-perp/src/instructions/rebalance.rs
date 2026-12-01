@@ -74,7 +74,7 @@ pub fn process(accounts: &[AccountInfo], data: &[u8]) -> ProgramResult {
         &[AUTHORITY_SEED, policy_info.key()],
         policy.authority_bump,
     )?;
-    venue.check_policy(&policy.market, &policy.child_trader)?;
+    venue.check_policy(&policy.market, &policy.parent_trader, &policy.child_trader)?;
 
     let authority_bump = [policy.authority_bump];
     let authority_seeds = [

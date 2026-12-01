@@ -80,11 +80,12 @@ fn owner_close_returns_all_collateral_and_tips() {
     assert_eq!(h.lamports(&keys.tip_vault), 0);
     assert_eq!(h.lamports(&owner.pubkey()), owner_lamports + vault - 5_000);
 
-    // A closed policy cannot be closed or rebalanced again.
+    // Closing again only collects late collateral; with nothing left it is
+    // rejected, and a closed policy cannot be rebalanced.
     let ix = h.close_policy_ix(&owner.pubkey(), &keys, &owner.usdc, 100);
     expect_error(
         h.send(&[ix], &[&owner.keypair]),
-        RamphubError::PolicyNotActive as u32,
+        RamphubError::NothingToDo as u32,
     );
     let crank = h.funded_signer();
     expect_error(

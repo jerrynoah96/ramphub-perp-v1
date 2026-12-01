@@ -173,8 +173,9 @@ impl<'a> Venue<'a> {
     }
 
     /// Verify the tail matches what the policy recorded at creation.
-    pub fn check_policy(&self, market: &Pubkey, child_trader: &Pubkey) -> ProgramResult {
-        if self.market.key() != market || self.trader.key() != child_trader {
+    pub fn check_policy(&self, market: &Pubkey, parent: &Pubkey, child: &Pubkey) -> ProgramResult {
+        if self.market.key() != market || self.trader.key() != parent || self.trader.key() != child
+        {
             return Err(RamphubError::InvalidVenueAccounts.into());
         }
         Ok(())
