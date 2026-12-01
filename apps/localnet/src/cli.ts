@@ -68,8 +68,13 @@ async function up(argv: string[]) {
   });
   const rpcPort = Number(values.port);
   const keep = values.keep && existsSync(DEPLOYMENT_PATH) && existsSync(ADMIN_PATH);
-  if (!keep) await rm(STATE_DIR, { recursive: true, force: true });
   await mkdir(STATE_DIR, { recursive: true });
+  if (!keep) {
+    // Only this command's own state; other tools keep logs and keys here too.
+    for (const path of [join(STATE_DIR, "ledger"), ADMIN_PATH, DEPLOYMENT_PATH]) {
+      await rm(path, { recursive: true, force: true });
+    }
+  }
 
   // A throwaway local key: program upgrade authority, admin, mint authority.
   let admin: KeyPairSigner;
