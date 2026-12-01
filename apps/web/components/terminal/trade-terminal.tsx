@@ -5,7 +5,7 @@ import { useState } from "react";
 
 import { openTradeInstructions } from "@/lib/actions";
 import { TIMEFRAMES } from "@/lib/candles";
-import { formatUsd, priceInputValue } from "@/lib/format";
+import { formatLeverage, formatUsd, priceInputValue } from "@/lib/format";
 import { priceDecimals } from "@/lib/market";
 import { curveOverlay } from "@/lib/overlay";
 import { deriveTrade, parseUsd, suggestStopUsd, type Draft } from "@/lib/trade";
@@ -26,7 +26,7 @@ import { TickerBar } from "./ticker-bar";
 import { useCandles } from "./use-candles";
 
 const GRID =
-  "grid gap-px bg-border lg:h-[calc(100dvh-3rem)] lg:grid-cols-[minmax(0,1fr)_340px] lg:grid-rows-[auto_minmax(0,1fr)_224px]";
+  "grid gap-px bg-border pb-12 lg:pb-0 lg:h-[calc(100dvh-3rem)] lg:grid-cols-[minmax(0,1fr)_340px] lg:grid-rows-[auto_minmax(0,1fr)_224px]";
 
 export function TradeTerminal() {
   const router = useRouter();
@@ -230,6 +230,22 @@ export function TradeTerminal() {
         busy={pending}
         onConfirm={openTrade}
       />
+      {/* Phones: the worst case stays in view while scrolling the chart and ticket. */}
+      <div
+        data-testid="mobile-summary"
+        className="fixed inset-x-0 bottom-0 z-20 flex h-12 items-center justify-between gap-3 border-t border-border bg-card/95 px-3 text-[12px] backdrop-blur lg:hidden"
+      >
+        <span className="font-mono tabular-nums text-muted-foreground">
+          {inputs.side === "long" ? "Long" : "Short"} {formatLeverage(inputs.leverage)}
+          {stopText ? ` · Stop $${stopText}` : ""}
+        </span>
+        <span className="flex items-center gap-1.5">
+          <span className="text-muted-foreground">If your stop hits</span>
+          <span className="font-mono font-semibold tabular-nums text-floor">
+            {view.worstCaseUsd !== null ? `≈ ${formatUsd(view.worstCaseUsd)}` : "--"}
+          </span>
+        </span>
+      </div>
       <GuidedTour open={tour.open && !reviewOpen && editorOpen === 0} onClose={tour.close} />
       <span className="sr-only" aria-live="polite">
         {view.worstCaseUsd !== null

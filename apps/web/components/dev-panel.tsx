@@ -109,7 +109,7 @@ export function DevPanel() {
         type="button"
         onClick={() => setOpen(true)}
         className={cn(
-          "fixed bottom-4 left-4 z-30 inline-flex h-11 items-center gap-2 rounded-full border border-border bg-card px-4 text-sm shadow-sm",
+          "fixed bottom-16 left-4 z-30 inline-flex lg:bottom-4 h-11 items-center gap-2 rounded-full border border-border bg-card px-4 text-sm shadow-sm",
           focusRing,
         )}
       >
@@ -121,7 +121,7 @@ export function DevPanel() {
   return (
     <section
       aria-label="Test controls"
-      className="fixed bottom-4 left-4 z-30 w-[min(20rem,calc(100vw-2rem))] rounded-lg border border-border bg-card p-4 shadow-xl"
+      className="fixed bottom-16 left-4 z-30 lg:bottom-4 w-[min(20rem,calc(100vw-2rem))] rounded-lg border border-border bg-card p-4 shadow-xl"
     >
       <div className="mb-3 flex items-center justify-between">
         <h2 className="text-sm font-semibold">Test controls</h2>

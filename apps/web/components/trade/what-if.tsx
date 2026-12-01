@@ -38,8 +38,14 @@ function Row({
         {label}
         {info && <Info label={label}>{info}</Info>}
       </dt>
-      <dd className="text-right font-mono text-sm font-semibold tabular-nums">{a}</dd>
-      <dd className="w-24 text-right font-mono text-sm tabular-nums text-muted-foreground">{b}</dd>
+      <dd className="text-right font-mono text-sm font-semibold tabular-nums">
+        <span className="sr-only">Ramphub: </span>
+        {a}
+      </dd>
+      <dd className="w-24 text-right font-mono text-sm tabular-nums text-muted-foreground">
+        <span className="sr-only">Normal perp: </span>
+        {b}
+      </dd>
     </div>
   );
 }
@@ -87,12 +93,15 @@ export function WhatIf({
         valueText={formatTicks(probe, market)}
         onChange={(v) => onPrice(BigInt(Math.round(v)))}
       />
-      <dl className="mt-2">
-        <div className="grid grid-cols-[1fr_auto_auto] gap-x-4 pb-1 text-xs font-medium">
-          <span />
-          <span className="text-right">Ramphub</span>
-          <span className="w-24 text-right text-muted-foreground">Normal perp</span>
-        </div>
+      <div
+        className="mt-2 grid grid-cols-[1fr_auto_auto] gap-x-4 pb-1 text-xs font-medium"
+        aria-hidden
+      >
+        <span />
+        <span className="text-right">Ramphub</span>
+        <span className="w-24 text-right text-muted-foreground">Normal perp</span>
+      </div>
+      <dl>
         <Row
           label="Leverage"
           a={result.protected.outcome ? "Closed" : formatLeverage(result.protected.leverage)}

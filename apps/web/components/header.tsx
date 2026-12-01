@@ -23,7 +23,11 @@ export function Header() {
   return (
     <header className="sticky top-0 z-30 border-b border-border bg-background">
       <div className="flex h-12 items-center gap-2 px-3 md:gap-5 md:px-4">
-        <Link href="/" className={cn("flex items-center gap-2 rounded-md", focusRing)}>
+        <Link
+          href="/"
+          aria-label="Ramphub Perp home"
+          className={cn("flex items-center gap-2 rounded-md", focusRing)}
+        >
           <Logo className="h-6 w-6" />
           <span className="hidden text-sm font-semibold tracking-tight sm:inline">Ramphub</span>
         </Link>

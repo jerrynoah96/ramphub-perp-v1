@@ -60,6 +60,12 @@ function ThemeProvider({ children }: { children: React.ReactNode }) {
 
 export const useTheme = () => useContext(ThemeContext);
 
+/** Toasts follow the app's theme rather than the system's. */
+function ThemedToaster() {
+  const { theme } = useTheme();
+  return <Toaster position="bottom-right" richColors closeButton theme={theme} />;
+}
+
 // ---------------------------------------------------------------------------
 // Wallet session
 // ---------------------------------------------------------------------------
@@ -196,7 +202,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
         <SessionProvider>
           <VenueProvider>
             {children}
-            <Toaster position="bottom-right" richColors closeButton />
+            <ThemedToaster />
           </VenueProvider>
         </SessionProvider>
       </SelectedWalletAccountContextProvider>

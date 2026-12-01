@@ -16,11 +16,11 @@ numbers first, nothing decorative that competes with the curve.
 Used everywhere the same thing appears (charts, zones, timeline, badges,
 copy highlights), never for anything else.
 
-| Meaning                                | Token       | Light                                | Dark                   |
-| -------------------------------------- | ----------- | ------------------------------------ | ---------------------- |
-| Protection: leverage steps **down**    | `--protect` | `oklch(0.52 0.15 250)` (blue)        | `oklch(0.72 0.13 245)` |
-| Boost: leverage steps **up**           | `--boost`   | `oklch(0.50 0.20 295)` (violet)      | `oklch(0.74 0.15 295)` |
-| Floor: the stop-loss (and take-profit) | `--floor`   | `oklch(0.56 0.17 45)` (amber-orange) | `oklch(0.76 0.15 55)`  |
+| Meaning                                | Token       | Light                               | Dark                   |
+| -------------------------------------- | ----------- | ----------------------------------- | ---------------------- |
+| Protection: leverage steps **down**    | `--protect` | `oklch(0.52 0.15 250)` (blue)       | `oklch(0.72 0.13 245)` |
+| Boost: leverage steps **up**           | `--boost`   | `oklch(0.50 0.20 295)` (violet)     | `oklch(0.74 0.15 295)` |
+| Floor: the stop-loss (and take-profit) | `--floor`   | `oklch(0.5 0.15 45)` (amber-orange) | `oklch(0.76 0.15 55)`  |
 
 Profit and loss use `--gain` (green) and `--loss` (red) and always carry a
 `+`/`-` sign or an arrow, so colour is never the only cue.

@@ -28,11 +28,11 @@
   --protect-soft: oklch(0.52 0.15 250 / 0.12);
   --boost: oklch(0.5 0.2 295);
   --boost-soft: oklch(0.5 0.2 295 / 0.12);
-  --floor: oklch(0.56 0.17 45);
-  --floor-soft: oklch(0.56 0.17 45 / 0.14);
-  --gain: oklch(0.55 0.15 160);
+  --floor: oklch(0.5 0.15 45);
+  --floor-soft: oklch(0.5 0.15 45 / 0.12);
+  --gain: oklch(0.5 0.14 160);
   --loss: oklch(0.56 0.21 25);
-  --long: oklch(0.55 0.15 160);
+  --long: oklch(0.5 0.14 160);
   --short: oklch(0.56 0.21 25);
   --chart-line: oklch(0.32 0.03 260);
   --chart-grid: oklch(0.9 0.008 255);
@@ -58,7 +58,8 @@
   --input: oklch(0.3 0.01 260);
   --ring: oklch(0.72 0.13 245);
   --destructive: oklch(0.66 0.2 22);
-  --destructive-foreground: oklch(0.98 0 0);
+  /* Dark text: white on this red is below 4.5:1. */
+  --destructive-foreground: oklch(0.17 0.007 260);
 
   --protect: oklch(0.72 0.13 245);
   --protect-soft: oklch(0.72 0.13 245 / 0.14);
@@ -150,4 +151,12 @@
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
   }
+}
+
+/* Toasts: Sonner's light rich colours are a little under 4.5:1; darken the text. */
+html [data-sonner-toaster][data-sonner-theme="light"] {
+  --success-text: hsl(140 100% 21%);
+  --error-text: hsl(360 100% 36%);
+  --info-text: hsl(210 92% 36%);
+  --warning-text: hsl(31 92% 28%);
 }

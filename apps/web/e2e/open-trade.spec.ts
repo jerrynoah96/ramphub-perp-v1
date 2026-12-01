@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 
 import { connect, withWallet } from "./helpers";
 
-test("open a protected trade with a preset in a few clicks", async ({ page }) => {
+test("open a protected trade with a preset in a few clicks", async ({ page }, testInfo) => {
   await withWallet(page);
   await page.goto("/trade");
   await connect(page);
@@ -23,6 +23,13 @@ test("open a protected trade with a preset in a few clicks", async ({ page }) =>
     "true",
   );
   await expect(page.getByTestId("worst-case")).toContainText("$");
+  // The worst case is in view without scrolling (phones: the summary bar).
+  const worst = page.getByTestId(
+    testInfo.project.name === "mobile" ? "mobile-summary" : "worst-case",
+  );
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await expect(worst).toBeInViewport();
+  await expect(worst).toContainText("$");
   await click(page.getByRole("button", { name: "Long SOL" }));
   await expect(page.getByText(/You're going long SOL with \$100\.00 at 5x\./)).toBeVisible();
   await click(page.getByRole("button", { name: "Open protected trade" }));
