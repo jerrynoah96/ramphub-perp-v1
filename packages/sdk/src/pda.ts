@@ -51,3 +51,9 @@ export async function findPolicyAddresses(
   ]);
   return { policy, authority: authority.address, tipVault: tipVault.address };
 }
+
+const BPF_LOADER_UPGRADEABLE_ID = "BPFLoaderUpgradeab1e11111111111111111111111" as Address;
+
+/** The program's programdata account; its upgrade authority may initialize the config. */
+export const findProgramDataAddress = (programId: Address = PROGRAM_ID) =>
+  pda([addressBytes(programId)], BPF_LOADER_UPGRADEABLE_ID);

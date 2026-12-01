@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-import { address, getBase58Decoder, type Address } from "@solana/kit";
+import { AccountRole, address, getBase58Decoder, type Address } from "@solana/kit";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -30,6 +30,7 @@ import {
   encodeUpdateConfig,
   encodeUpdateCurve,
   hexToBytes,
+  setOnboarderSignerInstruction,
   stepEventsFromRpcTransaction,
   type CurveSettings,
   type VenueParams,
@@ -279,5 +280,24 @@ describe("instruction parameters", () => {
 
   it("stub venue parameters encode to nothing", () => {
     expect(encodeRebalance({ venue: null }).length).toBe(0);
+  });
+});
+
+describe("Phoenix instructions built in TypeScript", () => {
+  it("Flight set_onboarder_signer matches the Rise builder", async () => {
+    const v = vectors.phoenixInstructions.flightSetOnboarderSigner;
+    const ix = await setOnboarderSignerInstruction({
+      builderAuthority: address(v.builderAuthority),
+      signer: address(v.signer),
+    });
+    expect(ix.programAddress).toBe(v.programId);
+    expect(bytesToHex(ix.data as Uint8Array)).toBe(v.dataHex);
+    expect(
+      ix.accounts!.map((a) => ({
+        address: a.address,
+        writable: a.role === AccountRole.WRITABLE || a.role === AccountRole.WRITABLE_SIGNER,
+        signer: a.role === AccountRole.READONLY_SIGNER || a.role === AccountRole.WRITABLE_SIGNER,
+      })),
+    ).toEqual(v.accounts);
   });
 });

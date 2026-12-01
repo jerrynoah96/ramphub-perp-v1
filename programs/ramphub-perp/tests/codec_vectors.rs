@@ -462,6 +462,35 @@ fn sample_phoenix_trader() -> Value {
     json!({ "hex": hex(data), "positions": positions })
 }
 
+/// Phoenix instructions the TypeScript clients build themselves, encoded by
+/// the Rise builders.
+fn phoenix_instructions() -> Value {
+    use phoenix_rise::ix::flight::{SetOnboarderSignerParams, create_set_onboarder_signer_ix};
+    let builder_authority = key(41);
+    let signer = key(73);
+    let ix = create_set_onboarder_signer_ix(
+        SetOnboarderSignerParams::builder()
+            .builder_authority(solana_pubkey::Pubkey::new_from_array(builder_authority))
+            .signer(solana_pubkey::Pubkey::new_from_array(signer))
+            .build()
+            .unwrap(),
+    )
+    .unwrap();
+    json!({
+        "flightSetOnboarderSigner": {
+            "builderAuthority": bs58(&builder_authority),
+            "signer": bs58(&signer),
+            "programId": ix.program_id.to_string(),
+            "dataHex": hex(&ix.data),
+            "accounts": ix.accounts.iter().map(|a| json!({
+                "address": a.pubkey.to_string(),
+                "writable": a.is_writable,
+                "signer": a.is_signer,
+            })).collect::<Vec<_>>(),
+        },
+    })
+}
+
 fn vectors() -> Value {
     let (policy, policy_fields) = sample_policy();
     let (config, config_fields) = sample_config();
@@ -535,6 +564,7 @@ fn vectors() -> Value {
         },
         "params": params(),
         "phoenixTrader": sample_phoenix_trader(),
+        "phoenixInstructions": phoenix_instructions(),
     })
 }
 

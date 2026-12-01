@@ -4,12 +4,19 @@
  * `programs/ramphub-perp/src/venue/phoenix.rs`.
  */
 
-import { AccountRole, address, getProgramDerivedAddress, type Address } from "@solana/kit";
+import {
+  AccountRole,
+  address,
+  getProgramDerivedAddress,
+  type Address,
+  type Instruction,
+} from "@solana/kit";
 import type { AccountMeta } from "@solana/kit";
 
-import { addressBytes } from "./codec.js";
+import { addressBytes, hexToBytes } from "./codec.js";
 import { Onboarding, type VenueParams } from "./params.js";
-import { findOnboarderAddress } from "./pda.js";
+import { PROGRAM_ID } from "./constants.js";
+import { findConfigAddress, findEventAuthorityAddress, findOnboarderAddress } from "./pda.js";
 
 export const PHOENIX_PROGRAM_ID = address("EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih");
 export const PHOENIX_LOG_AUTHORITY = address("GdxfTLSsdSY37G6fZoYtdGDSfgFnbT2EmRpuePZxWShS");
@@ -238,4 +245,105 @@ export async function venueTail(input: VenueTailInput): Promise<AccountMeta[]> {
   for (const arena of exchange.globalTraderIndex) accounts.push(rw(arena));
   for (const arena of exchange.activeTraderBuffer) accounts.push(rw(arena));
   return accounts;
+}
+
+/** Flight `set_onboarder_signer` discriminant (checked against the Rise builder). */
+export const FLIGHT_SET_ONBOARDER_SIGNER_DISCRIMINATOR = hexToBytes("2f7e9d5bb6403ade");
+
+/**
+ * Flight `set_onboarder_signer`: the builder authority lets `signer` (the
+ * program's onboarder PDA) co-sign `onboard_trader` for its builder
+ * (DECISIONS.md D-007).
+ */
+export async function setOnboarderSignerInstruction(input: {
+  builderAuthority: Address;
+  signer: Address;
+}): Promise<Instruction> {
+  const data = new Uint8Array(40);
+  data.set(FLIGHT_SET_ONBOARDER_SIGNER_DISCRIMINATOR);
+  data.set(addressBytes(input.signer), 8);
+  return {
+    programAddress: FLIGHT_PROGRAM_ID,
+    accounts: [
+      ro(FLIGHT_GLOBAL_STATE),
+      ro(PHOENIX_PROGRAM_ID),
+      { address: input.builderAuthority, role: AccountRole.READONLY_SIGNER },
+      rw(await flightBuilderStateAddress(input.builderAuthority)),
+    ],
+    data,
+  };
+}
+
+const COMPUTE_BUDGET_PROGRAM_ID = address("ComputeBudget111111111111111111111111111111");
+
+/**
+ * Every account shared by the policies of a cluster: programs, Phoenix
+ * exchange accounts, collateral path, the program's own PDAs, Flight and the
+ * onboarding permissions, and each market's orderbook and spline. One address
+ * lookup table with these fits `create_policy` and `close_policy` (30+
+ * accounts) in a transaction (D-018).
+ */
+export async function venueLookupTableAddresses(input: {
+  exchange: PhoenixExchangeKeys;
+  markets: Pick<PhoenixMarketKeys, "orderbook" | "spline">[];
+  collateral?: CollateralKeys;
+  flight?: FlightBuilderKeys | null;
+  programId?: Address;
+}): Promise<Address[]> {
+  const { exchange } = input;
+  const collateral = input.collateral ?? MAINNET_COLLATERAL;
+  const programId = input.programId ?? PROGRAM_ID;
+  const [{ address: onboarder }, { address: config }, { address: eventAuthority }] =
+    await Promise.all([
+      findOnboarderAddress(programId),
+      findConfigAddress(programId),
+      findEventAuthorityAddress(programId),
+    ]);
+  const addresses: Address[] = [
+    SYSTEM_PROGRAM_ID,
+    TOKEN_PROGRAM_ID,
+    ASSOCIATED_TOKEN_PROGRAM_ID,
+    COMPUTE_BUDGET_PROGRAM_ID,
+    programId,
+    config,
+    eventAuthority,
+    onboarder,
+    PHOENIX_PROGRAM_ID,
+    HAWKEYE_PROGRAM_ID,
+    PHOENIX_LOG_AUTHORITY,
+    exchange.globalConfig,
+    exchange.perpAssetMap,
+    exchange.canonicalMint,
+    exchange.globalVault,
+    exchange.withdrawQueue,
+    ...exchange.globalTraderIndex,
+    ...exchange.activeTraderBuffer,
+    EMBER_PROGRAM_ID,
+    collateral.emberState,
+    collateral.emberVault,
+    collateral.usdcMint,
+    FLIGHT_PROGRAM_ID,
+    FLIGHT_GLOBAL_STATE,
+    FLIGHT_TRADER_ONBOARDING_AUTHORITY,
+    ...input.markets.flatMap((m) => [m.orderbook, m.spline]),
+  ];
+  if (exchange.riskAuthority) {
+    addresses.push(
+      await permissionAddress(exchange.riskAuthority, onboarder),
+      await permissionAddress(exchange.riskAuthority, FLIGHT_TRADER_ONBOARDING_AUTHORITY),
+    );
+  }
+  if (exchange.marketAuthority) {
+    addresses.push(
+      await permissionAddress(exchange.marketAuthority, FLIGHT_TRADER_ONBOARDING_AUTHORITY),
+    );
+  }
+  if (input.flight) {
+    addresses.push(
+      input.flight.builderAuthority,
+      input.flight.builderTraderAccount,
+      await flightBuilderStateAddress(input.flight.builderAuthority),
+    );
+  }
+  return [...new Set(addresses)];
 }

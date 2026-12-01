@@ -16,17 +16,15 @@ import {
 import {
   address,
   generateKeyPairSigner,
-  getAddressEncoder,
-  getProgramDerivedAddress,
   type Address,
   type KeyPairSigner,
   type Rpc,
   type SolanaRpcApi,
 } from "@solana/kit";
 import {
-  BPF_LOADER_UPGRADEABLE,
   PROGRAM_ID,
   findConfigAddress,
+  findProgramDataAddress,
   initializeConfigInstruction,
   stubInitMarketInstruction,
   stubMarketAddress,
@@ -145,14 +143,6 @@ export async function livePrices(
   return prices;
 }
 
-async function programDataAddress(programId: Address): Promise<Address> {
-  const [programData] = await getProgramDerivedAddress({
-    programAddress: BPF_LOADER_UPGRADEABLE,
-    seeds: [getAddressEncoder().encode(programId)],
-  });
-  return programData;
-}
-
 export interface BootstrapOptions {
   rpc: Rpc<SolanaRpcApi>;
   rpcUrl: string;
@@ -175,7 +165,7 @@ export async function bootstrap(options: BootstrapOptions): Promise<Deployment> 
     await send(rpc, admin, [
       await initializeConfigInstruction({
         admin: admin.address,
-        programData: await programDataAddress(programId),
+        programData: (await findProgramDataAddress(programId)).address,
         params: {
           maxPriceAgeSlots,
           flightFeeBps: 0,

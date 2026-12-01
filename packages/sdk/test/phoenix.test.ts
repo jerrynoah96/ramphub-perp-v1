@@ -17,6 +17,10 @@ import {
   decodeGlobalKeys,
   decodePerpMarkets,
   exchangeKeysFromView,
+  Onboarding,
+  splineAddress,
+  venueLookupTableAddresses,
+  venueTail,
   phoenixTraderAddress,
   ticksToUsd,
   usdToTicks,
@@ -138,5 +142,41 @@ describe("exchange keys", () => {
   it("rejects keys that disagree with the chain", () => {
     const keys = exchangeKeysFromView({ ...view, globalVault: view.withdrawQueue });
     expect(() => verifyExchangeKeys(keys, globalConfig)).toThrow(/globalVault/);
+  });
+});
+
+describe("lookup table", () => {
+  it("covers the shared accounts of a create_policy tail without duplicates", async () => {
+    const fixture = (name: string) =>
+      fileURLToPath(
+        new URL(`../../../programs/ramphub-perp/tests/fixtures/${name}`, import.meta.url),
+      );
+    const exchange = exchangeKeysFromView(
+      JSON.parse(readFileSync(fixture("mainnet-exchange-keys.json"), "utf8")),
+    );
+    const orderbook = address("HFjXg3xNthvP2fTfMXefCu8KMbckKyWmB1PAPwdjU391");
+    const market = { symbol: "NFLX", orderbook, spline: await splineAddress(orderbook) };
+    const table = await venueLookupTableAddresses({ exchange, markets: [market] });
+    expect(new Set(table).size).toBe(table.length);
+    expect(table.length).toBeLessThanOrEqual(256);
+
+    // Every account of a funding tail except the policy's own is covered.
+    const traders = {
+      parentTrader: address("11111111111111111111111111111112"),
+      childTrader: address("11111111111111111111111111111113"),
+      conditionalOrders: address("11111111111111111111111111111114"),
+      authorityUsdc: address("11111111111111111111111111111115"),
+      authorityPhoenix: address("11111111111111111111111111111116"),
+    };
+    const tail = await venueTail({
+      funding: true,
+      exchange,
+      market,
+      traders,
+      onboarding: Onboarding.Delegated,
+    });
+    const own = new Set<string>(Object.values(traders));
+    const missing = tail.map((a) => a.address).filter((a) => !own.has(a) && !table.includes(a));
+    expect(missing).toEqual([]);
   });
 });

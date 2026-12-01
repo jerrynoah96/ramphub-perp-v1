@@ -5,15 +5,27 @@
  */
 
 import {
+  addSignersToTransactionMessage,
+  appendTransactionMessageInstructions,
+  assertIsTransactionWithBlockhashLifetime,
+  createTransactionMessage,
   getBase64EncodedWireTransaction,
   getSignatureFromTransaction,
+  pipe,
+  setTransactionMessageFeePayerSigner,
+  setTransactionMessageLifetimeUsingBlockhash,
+  signTransactionMessageWithSigners,
   type Commitment,
+  type Instruction,
   type Rpc,
   type Signature,
   type SolanaRpcApi,
   type Transaction,
+  type TransactionSigner,
   type TransactionWithBlockhashLifetime,
 } from "@solana/kit";
+
+import { transactionFailure } from "./errors.js";
 
 export interface ConfirmOptions {
   commitment?: Commitment;
@@ -63,4 +75,92 @@ export async function sendAndConfirm(
     // RPC nodes drop transactions under load; send again now and then.
     if (polls % 4 === 0) await broadcast().catch(() => undefined);
   }
+}
+
+export class TransactionFailed extends Error {
+  constructor(
+    message: string,
+    readonly logs: readonly string[],
+  ) {
+    super(message);
+  }
+}
+
+async function signedTransaction(
+  rpc: Rpc<SolanaRpcApi>,
+  feePayer: TransactionSigner,
+  instructions: Instruction[],
+  signers: TransactionSigner[],
+) {
+  const { value: blockhash } = await rpc.getLatestBlockhash({ commitment: "confirmed" }).send();
+  const message = pipe(
+    createTransactionMessage({ version: 0 }),
+    (m) => setTransactionMessageFeePayerSigner(feePayer, m),
+    (m) => setTransactionMessageLifetimeUsingBlockhash(blockhash, m),
+    (m) => appendTransactionMessageInstructions(instructions, m),
+    (m) => addSignersToTransactionMessage(signers, m),
+  );
+  const transaction = await signTransactionMessageWithSigners(message);
+  assertIsTransactionWithBlockhashLifetime(transaction);
+  return transaction;
+}
+
+/**
+ * Sign `instructions` with `feePayer` (and `signers`, for accounts that
+ * builders only name by address), send them and wait for confirmation.
+ * Throws `TransactionFailed` with the logs when the transaction fails.
+ */
+export async function sendInstructions(
+  rpc: Rpc<SolanaRpcApi>,
+  feePayer: TransactionSigner,
+  instructions: Instruction[],
+  signers: TransactionSigner[] = [],
+  options: ConfirmOptions = {},
+): Promise<Signature> {
+  const transaction = await signedTransaction(rpc, feePayer, instructions, signers);
+  const result = await sendAndConfirm(rpc, transaction, options);
+  if (result.status === "confirmed") return result.signature;
+  if (result.status === "expired") {
+    throw new TransactionFailed(`transaction ${result.signature} expired`, []);
+  }
+  const tx = await rpc
+    .getTransaction(result.signature, {
+      commitment: "confirmed",
+      encoding: "json",
+      maxSupportedTransactionVersion: 0,
+    })
+    .send();
+  const logs = tx?.meta?.logMessages ?? [];
+  throw new TransactionFailed(transactionFailure(result.err, logs).message, logs);
+}
+
+export interface Simulation {
+  ok: boolean;
+  message: string;
+  logs: readonly string[];
+  unitsConsumed: bigint | null;
+}
+
+/** Simulate what `sendInstructions` would send, without sending it. */
+export async function simulateInstructions(
+  rpc: Rpc<SolanaRpcApi>,
+  feePayer: TransactionSigner,
+  instructions: Instruction[],
+  signers: TransactionSigner[] = [],
+): Promise<Simulation> {
+  const transaction = await signedTransaction(rpc, feePayer, instructions, signers);
+  const { value } = await rpc
+    .simulateTransaction(getBase64EncodedWireTransaction(transaction), {
+      commitment: "confirmed",
+      encoding: "base64",
+      sigVerify: true,
+    })
+    .send();
+  const logs = value.logs ?? [];
+  return {
+    ok: value.err === null,
+    message: value.err === null ? "ok" : transactionFailure(value.err, logs).message,
+    logs,
+    unitsConsumed: value.unitsConsumed ?? null,
+  };
 }
