@@ -10,7 +10,7 @@
 | 3   | Program accounts and instructions, Phoenix CPI stubbed      | done                               | v0.2-program-stubbed |
 | 4   | Phoenix CPI integration on the local harness                | code done; run blocked by B-001    | v0.3-phoenix-cpi     |
 | 5   | Flight Code integration and fee config                      | code done; run blocked by B-001    | v0.4-flight          |
-| 6   | Crank bot and indexer                                       | not started                        |                      |
+| 6   | Crank bot and indexer                                       | in progress                        |                      |
 | 7   | Frontend: new trade, curve editor, what-if, position, close | not started                        |                      |
 | 8   | Replay page                                                 | not started                        |                      |
 | 9   | Usability acceptance tests and polish                       | not started                        |                      |
@@ -63,9 +63,16 @@
   (`tests/phoenix_flight.rs`: builder fee, account substitution, delegated
   onboarding) skip here until B-001.
 
+- M6 (in progress): `packages/sdk` TypeScript client (instruction builders,
+  account/event decoders, PDAs, Phoenix venue tail, Phoenix account readers,
+  rebalance preview) checked against `test-vectors/program-codec.json`, which
+  the program's tests generate; `apps/crank` core (planner, market sources,
+  venue builders, tick with simulate-then-send) with end-to-end tests against
+  the stub-venue program binary in LiteSVM.
+
 ## Next
 
-- M6: crank bot and indexer.
+- M6: crank JSON-RPC adapter and CLI, planner unit tests, `apps/indexer`.
 
 ## Known issues
 
