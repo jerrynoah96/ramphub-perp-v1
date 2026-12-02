@@ -167,7 +167,7 @@ export async function loadCandles(
 ): Promise<Candle[]> {
   const local = toCandles(session, seconds);
   const remote = await phoenixCandles(symbol, seconds);
-  if (config.cluster === "localnet") {
+  if (config.controlUrl) {
     const history = await loadHistory(symbol).catch(() => []);
     return stitchCandles(remote, mergeCandles(toCandles(history, seconds), local));
   }

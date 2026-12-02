@@ -218,7 +218,9 @@ function VenueProvider({ children }: { children: React.ReactNode }) {
           setError(
             config.cluster === "localnet"
               ? "Can't reach the local cluster. Start it with: pnpm --filter @ramphub-perp/localnet start"
-              : `Can't load markets: ${(reason as Error).message}`,
+              : config.cluster === "devnet"
+                ? "Can't reach the demo's market server. Try again in a minute."
+                : `Can't load markets: ${(reason as Error).message}`,
           );
         },
       );

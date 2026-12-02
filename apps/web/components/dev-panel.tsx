@@ -117,8 +117,15 @@ export function DevPanel() {
     if (!address) return;
     setBusy(true);
     try {
-      await control("/fund", { wallet: address, sol: 10, usdc: 1_000 });
-      toast.success("Wallet funded", { description: "10 SOL and 1,000 test USDC." });
+      // The devnet demo's faucet sends less SOL (devnet SOL is scarce).
+      const sent = (await control("/fund", {
+        wallet: address,
+        sol: config.cluster === "devnet" ? 0.05 : 10,
+        usdc: 1_000,
+      })) as { sol?: number; usdc?: number };
+      toast.success("Wallet funded", {
+        description: `${(sent.sol ?? 0).toLocaleString("en-US")} SOL and ${(sent.usdc ?? 0).toLocaleString("en-US")} test USDC.`,
+      });
     } catch (error) {
       toast.error("Couldn't fund the wallet", { description: (error as Error).message });
     } finally {
@@ -158,8 +165,9 @@ export function DevPanel() {
         </Button>
       </div>
       <p className="mb-3 text-xs text-muted-foreground">
-        Local network only. Markets follow Phoenix's live price; a move here holds the market at
-        your price until you switch it back. The crank reacts within a few seconds.
+        {config.cluster === "devnet"
+          ? "Devnet demo: test money, simulated exchange. Markets follow Phoenix's live price; a move here holds the market at your price for everyone, for up to 10 minutes or until you switch it back. The crank reacts within a few seconds."
+          : "Local network only. Markets follow Phoenix's live price; a move here holds the market at your price until you switch it back. The crank reacts within a few seconds."}
       </p>
       <label className="mb-1 block text-xs font-medium" htmlFor="dev-market">
         Market

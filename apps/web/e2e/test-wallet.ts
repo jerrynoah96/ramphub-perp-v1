@@ -38,7 +38,8 @@ function pageWallet(config: {
   rpcUrl: string;
   icon: string;
 }) {
-  const CHAIN = "solana:localnet";
+  // The local cluster, and the devnet demo when rehearsed on a local validator.
+  const CHAINS = ["solana:localnet", "solana:devnet"];
   const publicKey = new Uint8Array(config.publicKey);
   const key = crypto.subtle.importKey(
     "pkcs8",
@@ -114,7 +115,7 @@ function pageWallet(config: {
   const account = Object.freeze({
     address: config.address,
     publicKey,
-    chains: [CHAIN],
+    chains: CHAINS,
     features: [...features],
     label: "Test account",
     icon: config.icon,
@@ -127,7 +128,7 @@ function pageWallet(config: {
     version: "1.0.0",
     name: "Test Wallet",
     icon: config.icon,
-    chains: [CHAIN],
+    chains: CHAINS,
     get accounts() {
       return connected ? [account] : [];
     },

@@ -23,10 +23,9 @@ export interface Book {
 export async function loadBook(market: Pick<Market, "symbol" | "venue">): Promise<Book | null> {
   if (market.venue === "stub") return null;
   const symbol = encodeURIComponent(market.symbol);
-  const raw =
-    config.cluster === "localnet" && config.controlUrl
-      ? await fetchJson<Book>(`${config.controlUrl}/book?symbol=${symbol}`)
-      : await fetchJson<Book>(`${config.phoenixApiUrl}/v1/view/orderbook/${symbol}`);
+  const raw = config.controlUrl
+    ? await fetchJson<Book>(`${config.controlUrl}/book?symbol=${symbol}`)
+    : await fetchJson<Book>(`${config.phoenixApiUrl}/v1/view/orderbook/${symbol}`);
   return normaliseBook(raw);
 }
 

@@ -209,5 +209,7 @@ async function phoenixVenue(): Promise<Venue> {
 }
 
 export function loadVenue(): Promise<Venue> {
-  return config.cluster === "localnet" ? localVenue() : phoenixVenue();
+  // The local cluster and the devnet demo both describe themselves through
+  // their control API (simulated venue or local Phoenix exchange).
+  return config.cluster === "mainnet" ? phoenixVenue() : localVenue();
 }

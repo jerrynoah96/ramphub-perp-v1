@@ -332,8 +332,8 @@ export function CrossChainDeposit({ recipient, appKey }: { recipient: string; ap
       <p className="text-xs text-muted-foreground">
         Powered by Aurora Intents. It arrives as USDC in this Solana wallet:{" "}
         <code className="break-all font-mono">{recipient}</code>
-        {config.cluster === "localnet" &&
-          ". On this local test cluster it lands on Solana mainnet, not here."}
+        {config.cluster !== "mainnet" &&
+          ". On this test network it lands on Solana mainnet, not here."}
       </p>
     </div>
   );

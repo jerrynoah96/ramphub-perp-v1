@@ -195,9 +195,10 @@ function AddFundsDialog({
                   small deposits a new trade sets aside. 0.05 SOL is enough to start.
                 </li>
               </ul>
-              {config.cluster === "localnet" && (
+              {config.cluster !== "mainnet" && (
                 <p className="text-xs text-muted-foreground">
-                  Local cluster: use the test controls&apos; Fund button instead.
+                  {config.cluster === "devnet" ? "Devnet demo" : "Local cluster"}: use the test
+                  controls&apos; Fund button instead.
                 </p>
               )}
             </>
@@ -229,7 +230,11 @@ function WalletList({ wallets }: { wallets: UiWallet[] }) {
       <p className="font-medium">No Solana wallet found</p>
       <p className="text-xs text-muted-foreground">
         Install one, then reload this page
-        {config.cluster === "localnet" ? " and point it at http://127.0.0.1:8899." : "."}
+        {config.cluster === "localnet"
+          ? " and point it at http://127.0.0.1:8899."
+          : config.cluster === "devnet"
+            ? ", or continue with Google."
+            : "."}
       </p>
       <div className="mt-1 flex flex-col">
         {INSTALL.map((w) => (

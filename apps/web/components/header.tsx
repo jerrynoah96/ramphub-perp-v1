@@ -60,7 +60,7 @@ export function Header() {
               title="Prices and money on this network are not real"
             >
               <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-floor" />
-              Localnet
+              {config.cluster === "devnet" ? "Devnet demo" : "Localnet"}
             </span>
           )}
           <Button

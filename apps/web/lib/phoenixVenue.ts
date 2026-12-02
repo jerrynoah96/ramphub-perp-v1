@@ -129,7 +129,7 @@ export async function onboardForPolicy(input: {
 }
 
 async function collateralKeys() {
-  return config.cluster === "localnet" ? localCollateral() : MAINNET_COLLATERAL;
+  return config.cluster === "mainnet" ? MAINNET_COLLATERAL : localCollateral();
 }
 
 async function onboardingPath(): Promise<Onboarding> {

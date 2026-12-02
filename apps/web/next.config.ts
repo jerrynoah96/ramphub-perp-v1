@@ -1,7 +1,9 @@
 import type { NextConfig } from "next";
 
 const dev = process.env.NODE_ENV !== "production";
-const cluster = process.env.NEXT_PUBLIC_CLUSTER === "mainnet" ? "mainnet" : "localnet";
+const named = process.env.NEXT_PUBLIC_CLUSTER;
+const cluster: "localnet" | "devnet" | "mainnet" =
+  named === "mainnet" || named === "devnet" ? named : "localnet";
 
 /** Origin of `url` and its WebSocket twin, for `connect-src`. */
 function origins(url: string | undefined): string[] {
@@ -20,7 +22,11 @@ const connectSources = [
   "'self'",
   ...origins(
     (process.env.NEXT_PUBLIC_RPC_URL || undefined) ??
-      (cluster === "mainnet" ? "https://api.mainnet-beta.solana.com" : "http://127.0.0.1:8899"),
+      (cluster === "mainnet"
+        ? "https://api.mainnet-beta.solana.com"
+        : cluster === "devnet"
+          ? "https://api.devnet.solana.com"
+          : "http://127.0.0.1:8899"),
   ),
   ...origins(
     (process.env.NEXT_PUBLIC_INDEXER_URL || undefined) ??
@@ -33,7 +39,9 @@ const connectSources = [
     ? origins(
         (process.env.NEXT_PUBLIC_LOCALNET_CONTROL_URL || undefined) ?? "http://127.0.0.1:8788",
       )
-    : []),
+    : cluster === "devnet"
+      ? origins(process.env.NEXT_PUBLIC_LOCALNET_CONTROL_URL || undefined)
+      : []),
 ];
 
 /**
