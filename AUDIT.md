@@ -123,7 +123,12 @@ and/or against Phoenix's real binaries (real).
     position. _Where:_ `math.rs`, `crates/curve-math` (`rebalance.rs`,
     `safety.rs`). _Tests:_ curve-math property tests and
     250 random Rust/TypeScript differential cases.
-11. **Closing always works for the owner.** Neither a crank nor a pause is
+11. **Risk-reducing orders never depend on Flight.** A wrong builder or a
+    Flight outage cannot stop a step down, a pullback cap or a past-stop
+    close; only orders that add risk require Flight when it is enabled.
+    _Where:_ `market_order` in `venue/phoenix.rs`. _Tests:_
+    `a_broken_flight_builder_never_stops_a_step_down` (real).
+12. **Closing always works for the owner.** Neither a crank nor a pause is
     needed; it is re-runnable until everything is withdrawn. _Tests:_ close
     tests on both venues, including within Phoenix's deposit cooldown.
 

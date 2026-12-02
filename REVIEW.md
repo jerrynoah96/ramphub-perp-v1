@@ -31,7 +31,7 @@ and economic leaks.
 | ---- | -------- | ---------------------------------------------------------------------------- | ----------------- |
 | H-1  | High     | Curves with no take-profit and no up level skip the stop-based safety check  | **Fixed**         |
 | H-2  | High     | Anyone can register a trade's isolated Phoenix account first                 | **Fixed**         |
-| M-1  | Medium   | Admin config (or a Flight outage) stops every protective resize              | Reproduced        |
+| M-1  | Medium   | Admin config (or a Flight outage) stops every protective resize              | **Fixed**         |
 | M-2  | Medium   | Up levels have no recovery buffer: price jitter resizes on every crossing    | Reproduced        |
 | M-3  | Medium   | A delisted (tombstoned) market locks the trade's collateral                  | Reproduced        |
 | M-4  | Medium   | The native stop can fill up to 50% past its trigger if sandwiched            | Plausible         |
@@ -145,6 +145,15 @@ slot (the minimum allowed) is a second lever with the same effect.
 **Fix:** route risk-reducing orders (step-downs, pullback caps, past-stop
 closes) through Flight when possible, but never require it. Raise the
 minimum staleness limit. Correct THREAT_MODEL.md.
+
+**Fixed (D-044):**
+
+- With Flight enabled, only orders that add risk require it. Reduce-only
+  orders go straight to Phoenix when the crank leaves Flight out.
+- The crank retries without Flight when the Flight route fails to simulate.
+- The minimum staleness limit is now 25 slots, Phoenix's own window.
+- The regression test now shows a step down succeeding directly under a
+  bogus builder, while a step up without Flight is still refused.
 
 ### M-2. Up levels have no recovery buffer
 

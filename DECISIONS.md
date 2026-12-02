@@ -986,3 +986,35 @@ refused.
   transaction, so ours can't join it.
 - **Deriving the index from on-chain data.** A predictable index is
   squattable.
+
+## D-044 Only orders that add risk require Flight
+
+`rebalance` and `update_curve` used to require Flight for every order once
+the config enabled it, with no fallback. A builder that isn't registered, or
+a Flight outage, therefore stopped every step down for every policy. The
+threat model claims the admin cannot pause rebalances (REVIEW.md M-1,
+reproduced on Phoenix's binaries).
+
+**Decision:**
+
+- When Flight is enabled, a non-reduce-only order without Flight fails with
+  `FlightRequired`. Reduce-only orders (step downs, pullback caps, band
+  reductions, past-stop closes) go straight to Phoenix when the tail leaves
+  Flight out.
+- The opening order still requires Flight (outside the deposit cooldown,
+  D-020), so the builder earns its fee on every order that adds exposure.
+- The crank retries without Flight when the Flight-routed transaction fails
+  to simulate, and logs `flight_bypassed`.
+- The minimum staleness limit is raised from 1 to 25 slots, Phoenix's own
+  oracle window.
+
+**Cost:** a crank may leave Flight out of reductions, so the builder can
+lose its fee (at most 0.1%) on those orders. Protection comes first.
+
+**Rejected:**
+
+- **Making Flight optional for every order.** It would lose the fee on
+  increases for no safety gain.
+- **Keeping Flight required with a program-side fallback when the Flight CPI
+  fails.** A failed CPI aborts the whole transaction on Solana, so the
+  fallback has to happen in the caller.

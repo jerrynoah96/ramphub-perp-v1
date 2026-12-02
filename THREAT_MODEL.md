@@ -22,7 +22,7 @@ tests that cover it. Decision numbers (D-0xx) refer to `DECISIONS.md`.
 | ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
 | Owner                     | Create, edit and close their policies; withdraw tips after closing                                                                     | Act on anyone else's policy                                                                         |
 | Anyone (cranks)           | Call `rebalance`, which does only what the curve and the band require; top up tips                                                     | Move collateral; choose the order's size or direction; redirect fees; be paid without a resize      |
-| Config admin              | Set the staleness limit (1 to 1,500 slots), the Flight fee (at most 10 bps) and builder, pause new policies, hand over the admin role  | Touch collateral or tips; pause rebalances, curve edits, closes or tip withdrawals; change a policy |
+| Config admin              | Set the staleness limit (25 to 1,500 slots), the Flight fee (at most 10 bps) and builder, pause new policies, hand over the admin role | Touch collateral or tips; pause rebalances, curve edits, closes or tip withdrawals; change a policy |
 | Program upgrade authority | Replace the program                                                                                                                    | Nothing is enforced against it: see [Upgrade authority](#upgrade-authority)                         |
 | Phoenix (Ellipsis Labs)   | Everything an exchange can: hold collateral, match, liquidate, set market parameters, gate traders, run the conditional-order executor | (Out of the program's control)                                                                      |
 
@@ -234,11 +234,20 @@ Flight fee (at most 10 bps) and its builder, and a pause that blocks only new
 policies (D-015, D-019). Exits, rebalances, edits and tip withdrawals cannot
 be paused. Withdrawals go only to the owner.
 
+- **Flight can't block de-risking.** Orders that only reduce risk never
+  depend on Flight, so a wrong builder or a Flight outage cannot stop a step
+  down, a pullback cap or a past-stop close. Orders that add risk still
+  require Flight when it is enabled (D-044).
+- **The staleness limit has a floor.** It can't go below Phoenix's own
+  25-slot window, so prices Phoenix considers fresh are never refused.
+
 _Residual:_ a malicious admin could route the (at most 10 bps) Flight fee to
 themselves, or raise the staleness limit.
 
 _Tests:_ `stub_config.rs` (admin bounds, upgrade-authority-only
-initialisation), `flight_accounts_must_match_the_config` (real Phoenix).
+initialisation), `flight_accounts_must_match_the_config`,
+`a_broken_flight_builder_never_stops_a_step_down` and
+`the_staleness_limit_cannot_go_below_phoenix_window` (real Phoenix).
 
 ### Theft attempts by other users
 
