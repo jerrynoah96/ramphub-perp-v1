@@ -13,6 +13,7 @@ export * from "./events";
 export * from "./history";
 export * from "./instructions";
 export * from "./json";
+export * from "./onboarding";
 export * from "./params";
 export * from "./pda";
 export * from "./phoenix";
