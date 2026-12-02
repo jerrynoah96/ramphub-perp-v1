@@ -10,7 +10,14 @@ import { fileURLToPath } from "node:url";
 
 import { describe, expect, it } from "vitest";
 
-import { runSafety, runSimulation, safetyExact, simulationExact, type Json } from "./helpers";
+import {
+  resizeCaps,
+  runSafety,
+  runSimulation,
+  safetyExact,
+  simulationExact,
+  type Json,
+} from "./helpers";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const doc: Json = JSON.parse(
@@ -28,6 +35,7 @@ describe("random differential cases", () => {
       expect(simulationExact(runSimulation(doc, { ...testCase, resize: "marks" }))).toEqual(
         testCase.exact.simulationMarks,
       );
+      expect(resizeCaps(doc, testCase)).toEqual(testCase.exact.resizeCaps);
       expect(safetyExact(runSafety(doc, testCase))).toEqual(testCase.exact.safety);
     });
   }

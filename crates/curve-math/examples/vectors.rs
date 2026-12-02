@@ -69,9 +69,11 @@ fn main() {
             support::simulation_exact(&support::run_simulation(&wrapped, &at_marks));
         let safety = support::safety_exact(&support::run_safety(&wrapped, &vector));
         let mut entry = case;
+        let resize_caps = support::resize_caps(&wrapped, &vector);
         entry["exact"] = json!({
             "simulation": simulation,
             "simulationMarks": simulation_marks,
+            "resizeCaps": resize_caps,
             "safety": safety,
         });
         random.push(entry);

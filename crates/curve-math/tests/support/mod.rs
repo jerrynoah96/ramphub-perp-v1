@@ -11,7 +11,7 @@ use curve_math::curve::{Checkpoint, Curve, CurveParams, PullbackConfig, Pullback
 use curve_math::error::CurveError;
 use curve_math::eval::{CurveState, evaluate, initial_state};
 use curve_math::rebalance::ResizeRule;
-use curve_math::safety::{MarketRisk, ZoneKind, validate_safety};
+use curve_math::safety::{MarketRisk, ZoneKind, safe_multiplier_at, validate_safety};
 use curve_math::sim::{Outcome, SimParams, SimResult, simulate};
 use curve_math::types::Side;
 use serde_json::{Map, Value, json};
@@ -234,6 +234,32 @@ pub fn run_evaluation(vectors: &Value, vector: &Value) -> EvaluationRun {
         run.states.push(state);
     }
     run
+}
+
+/// The resize cap (D-051) after each path price, until the stop or the
+/// take-profit.
+pub fn resize_caps(vectors: &Value, vector: &Value) -> Vec<u32> {
+    let spec = curve_spec(vectors, vector);
+    let curve = curve(&spec);
+    let risk = market(vectors, vector["market"].as_str().expect("market"));
+    let mut state = initial_state(&curve, risk.max_multiplier);
+    let mut caps = Vec::new();
+    for value in vector["path"].as_array().expect("path").iter().skip(1) {
+        let price = price(value);
+        let take_profit = curve.take_profit_price != 0
+            && curve
+                .side
+                .favourable_reached(price, curve.take_profit_price);
+        if curve.side.adverse_reached(price, curve.stop_price) || take_profit {
+            break;
+        }
+        let evaluation = evaluate(&curve, &state, price, risk.max_multiplier);
+        state = evaluation.state;
+        caps.push(
+            safe_multiplier_at(&curve, &risk, &state, price, evaluation.multiplier).expect("cap"),
+        );
+    }
+    caps
 }
 
 pub fn evaluation_exact(run: &EvaluationRun) -> Value {

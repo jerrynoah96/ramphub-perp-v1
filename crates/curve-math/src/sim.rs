@@ -15,7 +15,7 @@ use alloc::vec::Vec;
 use crate::curve::Curve;
 use crate::eval::{CurveState, evaluate, initial_state};
 use crate::rebalance::{ResizeInputs, ResizeRule, plan, target_notional};
-use crate::safety::MarketRisk;
+use crate::safety::{MarketRisk, safe_multiplier_at};
 use crate::types::{BPS_SCALE, MULTIPLIER_SCALE, Side};
 
 /// Position size scale: `1_000_000_000` = 1 base unit.
@@ -231,7 +231,27 @@ pub fn simulate(params: &SimParams, path: &[u64]) -> SimResult {
         );
         let mut fee = 0u128;
         let resized = if let Some(plan) = plan {
-            let new_size = size_for_notional(plan.target_notional, price);
+            // The program's cap on a resize far from where its zone was
+            // checked (D-051).
+            let target = match params.rule {
+                ResizeRule::Marks => {
+                    let safe = safe_multiplier_at(
+                        curve,
+                        &params.risk,
+                        &evaluation.state,
+                        price,
+                        evaluation.multiplier,
+                    )
+                    .unwrap_or(evaluation.multiplier);
+                    if safe < evaluation.multiplier {
+                        target_notional(equity, safe)
+                    } else {
+                        plan.target_notional
+                    }
+                }
+                ResizeRule::Band => plan.target_notional,
+            };
+            let new_size = size_for_notional(target, price);
             fee = fee_for(new_size.abs_diff(size), price, params.fee_ppm);
             equity -= fee as i128;
             total_fees += fee;

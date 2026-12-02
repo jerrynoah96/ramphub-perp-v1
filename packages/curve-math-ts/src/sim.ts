@@ -5,7 +5,7 @@
 import type { Curve } from "./curve";
 import { evaluate, initialState, type CurveState } from "./eval";
 import { plan, targetNotional, type ResizeRule } from "./rebalance";
-import type { MarketRisk } from "./safety";
+import { safeMultiplierAt, type MarketRisk } from "./safety";
 import {
   BPS_SCALE,
   MULTIPLIER_SCALE,
@@ -185,7 +185,19 @@ export function simulate(params: SimParams, path: bigint[]): SimResult {
     let fee = 0n;
     let resized = false;
     if (resize) {
-      const newSize = sizeForNotional(resize.targetNotional, price);
+      // The program's cap on a resize far from where its zone was checked (D-051).
+      let target = resize.targetNotional;
+      if (params.rule === "marks") {
+        const safe = safeMultiplierAt(
+          curve,
+          params.risk,
+          evaluation.state,
+          price,
+          evaluation.multiplier,
+        );
+        if (safe < evaluation.multiplier) target = targetNotional(equity, safe);
+      }
+      const newSize = sizeForNotional(target, price);
       fee = feeFor(absDiff(newSize, size), price, params.feePpm);
       equity -= fee;
       totalFees += fee;

@@ -236,6 +236,11 @@ fn random_differential_cases_match() {
             "{name} at marks"
         );
         assert_eq!(
+            serde_json::json!(resize_caps(&wrapped, &vector)),
+            case["exact"]["resizeCaps"],
+            "{name} resize caps"
+        );
+        assert_eq!(
             safety_exact(&run_safety(&wrapped, &vector)),
             case["exact"]["safety"],
             "{name}"

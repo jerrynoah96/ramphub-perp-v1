@@ -1,7 +1,12 @@
 /** Parsing helpers shared by the vector suites. */
 
 import {
+  adverseReached,
+  evaluate,
+  favourableReached,
+  initialState,
   newCurve,
+  safeMultiplierAt,
   simulate,
   validateSafety,
   type Checkpoint,
@@ -108,6 +113,24 @@ export function simulationExact(result: SimResult): Json {
     totalFees: result.totalFees.toString(),
     outcome: result.outcome,
   };
+}
+
+/** The resize cap (D-051) after each path price, until the stop or take-profit. */
+export function resizeCaps(vectors: Json, vector: Json): number[] {
+  const curve = curveOf(curveSpec(vectors, vector));
+  const risk = market(vectors, vector.market);
+  let state = initialState(curve, risk.maxMultiplier);
+  const caps: number[] = [];
+  for (const value of (vector.path as Json[]).slice(1)) {
+    const at = price(value);
+    const takeProfit =
+      curve.takeProfitPrice !== 0n && favourableReached(curve.side, at, curve.takeProfitPrice);
+    if (adverseReached(curve.side, at, curve.stopPrice) || takeProfit) break;
+    const evaluation = evaluate(curve, state, at, risk.maxMultiplier);
+    state = evaluation.state;
+    caps.push(safeMultiplierAt(curve, risk, state, at, evaluation.multiplier));
+  }
+  return caps;
 }
 
 export function runSafety(vectors: Json, vector: Json): Result<void> {

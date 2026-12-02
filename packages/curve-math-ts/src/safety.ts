@@ -4,6 +4,7 @@
  */
 
 import { curveCheckpoints, type Curve } from "./curve";
+import type { CurveState } from "./eval";
 import { err, ok, type CurveError, type Result, type ZoneKind, type ZoneViolation } from "./errors";
 import {
   BPS_SCALE,
@@ -97,7 +98,11 @@ export function zones(curve: Curve): Zone[] {
   const startNear = adverse[0]?.price ?? curve.stopPrice;
   const startFar = favourable[0]?.price ?? takeProfit;
   // With no far edge, the position is at least sized where it opens (REVIEW.md H-1).
-  push({ kind: "start" }, curve.startMultiplier, startNear, startFar, startFar ?? curve.entryPrice);
+  // With no checkpoints at all the multiplier never changes, so it is sized
+  // only there (D-051).
+  const noMarks = adverse.length === 0 && favourable.length === 0;
+  const startSizing = noMarks ? curve.entryPrice : (startFar ?? curve.entryPrice);
+  push({ kind: "start" }, curve.startMultiplier, startNear, startFar, startSizing);
 
   for (let level = 1; level <= favourable.length; level++) {
     const checkpoint = favourable[level - 1]!;
@@ -157,6 +162,34 @@ export function requiredBound(side: Side, adverseBoundary: bigint, marginBps: nu
   const margin = BigInt(marginBps);
   if (side === "long") return (adverseBoundary * (bps > margin ? bps - margin : 0n)) / bps;
   return ceilDiv(adverseBoundary * (bps + margin), bps);
+}
+
+/**
+ * Highest multiplier, at most `multiplier`, for a position sized now at
+ * `price` in the zone `state` applies, so its liquidation stays past the
+ * zone's adverse boundary by the safety margin (D-051). Mirrors
+ * `safe_multiplier_at`.
+ */
+export function safeMultiplierAt(
+  curve: Curve,
+  risk: MarketRisk,
+  state: CurveState,
+  price: bigint,
+  multiplier: number,
+): number {
+  const zone = zones(curve).find((z) =>
+    state.latchedLevel > 0
+      ? z.kind.kind === "down" && z.kind.level === state.latchedLevel
+      : state.upLevel > 0
+        ? z.kind.kind === "up" && z.kind.level === state.upLevel
+        : z.kind.kind === "start",
+  );
+  if (!zone) return multiplier;
+  const atPrice: Zone = { ...zone, sizingPrice: price };
+  const { bandBps, safetyMarginBps } = curve;
+  if (zoneSafe(curve.side, atPrice, multiplier, bandBps, safetyMarginBps, risk)) return multiplier;
+  const suggested = suggestMultiplier(curve.side, atPrice, bandBps, safetyMarginBps, risk);
+  return Math.min(Math.max(suggested, MIN_MULTIPLIER), multiplier);
 }
 
 /** Highest multiplier in 0.1x steps that keeps `zone` safe, `0` if none. */

@@ -4,8 +4,8 @@ use curve_math::curve::{Checkpoint, Curve, CurveParams, PullbackConfig, Pullback
 use curve_math::eval::{CurveState, curve_multiplier, evaluate, favourable_level, initial_state};
 use curve_math::rebalance::{ResizeInputs, ResizeRule, plan_resize, within_band};
 use curve_math::safety::{
-    MarketRisk, liquidation_price, stop_execution_bound, suggest_multiplier, validate_safety,
-    zone_safe, zones,
+    MarketRisk, Zone, ZoneKind, liquidation_price, safe_multiplier_at, stop_execution_bound,
+    suggest_multiplier, validate_safety, zone_safe, zones,
 };
 use curve_math::sim::{SimParams, notional_for_size, simulate};
 use curve_math::types::{BPS_SCALE, MULTIPLIER_SCALE, SUGGESTION_STEP, Side, release_threshold};
@@ -344,6 +344,62 @@ proptest! {
         }
     }
 
+    /// The resize cap (D-051) never raises leverage, a capped size is safe,
+    /// and on a validated curve it never binds where the zone was checked.
+    #[test]
+    fn resize_cap_binds_only_where_a_zone_was_not_checked(
+        raw in curve_strategy(false),
+        path in path_strategy(),
+        factor in 0u16..=6_000,
+        make_safe in any::<bool>(),
+    ) {
+        let risk = MarketRisk { max_multiplier: 2_500, maintenance_factor_bps: factor };
+        // Half the cases are lowered to each zone's suggestion, so the
+        // validated branch below is exercised.
+        let curve = if make_safe { safe_version(&raw, &risk) } else { Some(raw) };
+        let Some(curve) = curve else { return Ok(()); };
+        let validated = validate_safety(&curve, &risk).is_ok();
+        prop_assert!(!make_safe || validated);
+        let list = zones(&curve);
+        let mut state = initial_state(&curve, risk.max_multiplier);
+        for price in path {
+            let past_stop = curve.side.adverse_reached(price, curve.stop_price);
+            let past_take_profit = curve.take_profit_price != 0
+                && curve.side.favourable_reached(price, curve.take_profit_price);
+            if past_stop || past_take_profit {
+                break;
+            }
+            let evaluation = evaluate(&curve, &state, price, risk.max_multiplier);
+            state = evaluation.state;
+            let multiplier = evaluation.multiplier;
+            let cap = safe_multiplier_at(&curve, &risk, &state, price, multiplier).unwrap();
+            prop_assert!(cap <= multiplier);
+            prop_assert!(cap >= multiplier.min(100));
+            let kind = if state.latched_level > 0 {
+                ZoneKind::Down { level: state.latched_level }
+            } else if state.up_level > 0 {
+                ZoneKind::Up { level: state.up_level }
+            } else {
+                ZoneKind::Start
+            };
+            let zone = *list.as_slice().iter().find(|z| z.kind == kind).unwrap();
+            let at_price = Zone { sizing_price: Some(price), ..zone };
+            if cap > 100 {
+                prop_assert!(zone_safe(
+                    curve.side, &at_price, cap, curve.band_bps, curve.safety_margin_bps, &risk,
+                ).unwrap());
+            }
+            let checked = match (zone.sizing_price, curve.side) {
+                (Some(s), Side::Long) => price <= s,
+                (Some(s), Side::Short) => price >= s,
+                (None, _) => false,
+            };
+            if validated && checked && curve.band_bps == 0 {
+                prop_assert_eq!(cap, multiplier);
+            }
+        }
+    }
+
     #[test]
     fn safety_is_monotone_in_settings(
         curve in curve_strategy(false),
@@ -453,6 +509,36 @@ proptest! {
             prop_assert_eq!(result.resize_count, 0);
         }
     }
+}
+
+/// `curve` with band 0 and every zone's multiplier lowered to its suggested
+/// safe multiplier; `None` when a zone has none.
+fn safe_version(curve: &Curve, risk: &MarketRisk) -> Option<Curve> {
+    let mut params = curve.to_params();
+    params.band_bps = 0;
+    let base = Curve::new(&params).ok()?;
+    let adverse_len = base.adverse().len();
+    for zone in zones(&base).as_slice() {
+        let suggestion =
+            suggest_multiplier(base.side, zone, 0, base.safety_margin_bps, risk).ok()?;
+        if suggestion == 0 {
+            return None;
+        }
+        let safe = zone.multiplier.min(suggestion);
+        match zone.kind {
+            ZoneKind::Start => params.start_multiplier = safe,
+            ZoneKind::Down { level } => {
+                params.checkpoints[usize::from(level) - 1].multiplier = safe;
+            }
+            ZoneKind::Up { level } => {
+                params.checkpoints[adverse_len + usize::from(level) - 1].multiplier = safe;
+            }
+        }
+    }
+    if let Some(pullback) = params.pullback.as_mut() {
+        pullback.multiplier = pullback.multiplier.min(risk.max_multiplier);
+    }
+    Curve::new(&params).ok()
 }
 
 #[test]

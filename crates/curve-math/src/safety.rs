@@ -26,15 +26,23 @@
 //! boundary is its own near edge, where a step up sizes it, so the two forms
 //! agree there.
 //!
-//! Above the price where a zone without a far edge was last sized, the
-//! position grows with price and no static check can bound it; there the
-//! band rebalancing keeps leverage within `m * (1 + band)` (REVIEW.md H-1).
+//! A curve with no checkpoints at all never changes its multiplier, so its
+//! position is sized only where it opens: its one zone is checked at the
+//! entry price even when a take-profit bounds it (D-051).
+//!
+//! The program resizes only at the owner's marks (D-051), so nothing trims a
+//! position between marks. A resize can still land at a price beyond where a
+//! zone was checked: in a zone without a far edge, after a late crank, a
+//! curve edit or a pullback release at a new peak. [`safe_multiplier_at`]
+//! caps such a resize so its liquidation still sits past the zone's adverse
+//! boundary by the safety margin (REVIEW.md H-1).
 //!
 //! Every comparison is an exact integer cross-multiplication, so the Rust and
 //! TypeScript implementations agree bit for bit.
 
 use crate::curve::Curve;
 use crate::error::CurveError;
+use crate::eval::CurveState;
 use crate::types::{
     BPS_SCALE, MAX_CHECKPOINTS, MAX_MULTIPLIER, MIN_MULTIPLIER, MULTIPLIER_SCALE, SUGGESTION_STEP,
     Side, release_threshold,
@@ -189,8 +197,14 @@ pub fn zones(curve: &Curve) -> ZoneList {
     // Start zone.
     let start_near = adverse.first().map_or(curve.stop_price, |c| c.price);
     let start_far = favourable.first().map(|c| c.price).or(take_profit);
-    // With no far edge, the position is at least sized where it opens.
-    let start_sizing = start_far.or(Some(curve.entry_price));
+    // With no far edge, the position is at least sized where it opens. With
+    // no checkpoints at all the multiplier never changes, so it is sized only
+    // there (D-051).
+    let start_sizing = if adverse.is_empty() && favourable.is_empty() {
+        Some(curve.entry_price)
+    } else {
+        start_far.or(Some(curve.entry_price))
+    };
     push(
         ZoneKind::Start,
         curve.start_multiplier,
@@ -384,6 +398,46 @@ pub fn required_bound(side: Side, adverse_boundary: u64, margin_bps: u16) -> u64
         Side::Short => (a * (bps + margin)).div_ceil(bps),
     };
     value.min(u64::MAX as u128) as u64
+}
+
+/// Highest multiplier, at most `multiplier`, for a position sized now at
+/// `price` in the zone `state` applies: its liquidation must stay past the
+/// zone's adverse boundary by the safety margin. For a validated curve this
+/// is `multiplier` everywhere inside a zone with a far edge; it binds only
+/// where a zone was not checked at `price` (see the module docs). Below the
+/// smallest multiplier nothing is safer, so that is the floor.
+pub fn safe_multiplier_at(
+    curve: &Curve,
+    risk: &MarketRisk,
+    state: &CurveState,
+    price: u64,
+    multiplier: u32,
+) -> Result<u32, CurveError> {
+    let kind = if state.latched_level > 0 {
+        ZoneKind::Down {
+            level: state.latched_level,
+        }
+    } else if state.up_level > 0 {
+        ZoneKind::Up {
+            level: state.up_level,
+        }
+    } else {
+        ZoneKind::Start
+    };
+    let list = zones(curve);
+    let Some(zone) = list.as_slice().iter().find(|zone| zone.kind == kind) else {
+        return Ok(multiplier);
+    };
+    let at_price = Zone {
+        sizing_price: Some(price),
+        ..*zone
+    };
+    let (band, margin) = (curve.band_bps, curve.safety_margin_bps);
+    if zone_safe(curve.side, &at_price, multiplier, band, margin, risk)? {
+        return Ok(multiplier);
+    }
+    let suggested = suggest_multiplier(curve.side, &at_price, band, margin, risk)?;
+    Ok(suggested.max(MIN_MULTIPLIER).min(multiplier))
 }
 
 /// Highest multiplier in 0.1x steps that keeps `zone` safe, `0` if none.
