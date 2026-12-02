@@ -2,6 +2,9 @@
  * The smoke test (milestone 11): one small protected trade through every
  * step a real user goes through, on the cluster the config file names.
  *
+ *   0. with `--onboarding api` (the default), Phoenix's builder onboarding
+ *      API registers and enables the policy's parent trader, after the SDK
+ *      checks what the wallet is asked to sign;
  *   1. open: `create_policy`, a 2x long with a stop 8% below and a
  *      take-profit 8% above, levels at -3% (1x) and +3% (3x);
  *   2. step down: `update_curve` lowers the starting leverage to 1.5x, which
@@ -40,6 +43,9 @@ import {
   findConfigAddress,
   findPolicyAddresses,
   findPolicyVenueAddresses,
+  buildRegisterIxs,
+  checkOnboardingResponse,
+  onboardThroughApi,
   perpMarketSlots,
   rebalanceInstruction,
   sendInstructions,
@@ -75,7 +81,9 @@ export interface SmokeInput {
   collateral: CollateralKeys;
   symbol: string;
   usd: number;
-  onboarding: Onboarding;
+  /** `api`: Phoenix's builder onboarding API at `onboardingApiUrl` first. */
+  onboarding: Onboarding | "api";
+  onboardingApiUrl: string;
   lookupTables: AddressesByLookupTableAddress;
   send: boolean;
   /** `--approve-usd`: required to send on mainnet, must equal `usd`. */
@@ -275,6 +283,46 @@ export async function runSmoke(input: SmokeInput): Promise<void> {
     return after;
   };
 
+  // Phoenix's builder onboarding API registers and enables the parent trader
+  // first; the program then attaches to it.
+  if (input.onboarding === "api") {
+    if (!input.send) {
+      const built = await buildRegisterIxs(input.onboardingApiUrl, {
+        traderAuthority: keys.authority,
+        txFeePayer: owner.address,
+        maxPositions: 32,
+      });
+      await checkOnboardingResponse(built, {
+        traderAuthority: keys.authority,
+        feePayer: owner.address,
+      });
+      print({
+        step: "onboard (Phoenix API)",
+        simulated: true,
+        ok: true,
+        instructions: built.instructions.length,
+        onboarder: built.traderOnboarder,
+      });
+      print({
+        plan: "checked the onboarding Phoenix's API would sign; opening needs the onboarded trader. Run again with --send (and --approve-usd on mainnet) to run every step.",
+      });
+      return;
+    }
+    const onboarded = await onboardThroughApi({
+      rpc,
+      apiUrl: input.onboardingApiUrl,
+      traderAuthority: keys.authority,
+      feePayer: owner,
+    });
+    for (let i = 0; i < 100 && !(await account(rpc, traders.parentTrader)); i++) {
+      await new Promise((resolve) => setTimeout(resolve, 400));
+    }
+    print({
+      step: "onboard (Phoenix API)",
+      signature: onboarded.signature,
+      trader: onboarded.traderPda,
+    });
+  }
   const [minEntryPrice, maxEntryPrice] = [
     (market.markPriceTicks * 99n) / 100n,
     (market.markPriceTicks * 101n) / 100n,
@@ -293,7 +341,7 @@ export async function runSmoke(input: SmokeInput): Promise<void> {
         minEntryPrice,
         maxEntryPrice,
       },
-      venue: await venue(true, input.onboarding),
+      venue: await venue(true, input.onboarding === "api" ? Onboarding.None : input.onboarding),
       programId: input.programId,
     }),
   ]);

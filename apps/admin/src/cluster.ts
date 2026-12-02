@@ -35,6 +35,8 @@ export interface ClusterFile {
   };
   /** Created with `create-lookup-table`; `null` until then. */
   lookupTable: string | null;
+  /** Phoenix's builder onboarding API; Phoenix's public API when absent. */
+  onboardingApiUrl?: string;
   /** Ember and its USDC mint; mainnet's when absent (a local exchange has its own). */
   collateral?: { usdcMint: string; emberState: string; emberVault: string };
 }
