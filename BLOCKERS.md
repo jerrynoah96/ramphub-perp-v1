@@ -101,3 +101,53 @@ should get access to the private `tradingview/charting_library` repository.
 The library may not be committed to this public repository; once access is
 granted, give the build a read token for that repository (for example
 `TV_CHARTING_LIBRARY_TOKEN`) and the web app will switch its chart to it.
+
+## B-007 Mainnet smoke test (needs your approval; never run without it)
+
+**Status:** ready, waiting for your approval and for B-003 and B-005.
+
+**Amount:** 15 USD of USDC (hard limit 20 USD in the script), plus about
+0.05 SOL for account rent and fees (most of the rent is not returned:
+Phoenix's trader and conditional-order accounts stay open).
+
+**Purpose:** one small protected trade through every step a user goes
+through, on real Phoenix: open a 2x SOL long with a stop 8% below, step down
+to 1.5x, step up to 2.5x (by editing the curve, so it does not depend on the
+market moving), check that a rebalance with nothing to do is refused, close,
+and collect the tips. Rehearsed end to end on the local Phoenix exchange
+(D-027): 15 USD in, 0.035 USD spent on fees and spread, 0.032 SOL on rent and
+fees.
+
+**Before it can run (all yours to do):**
+
+1. B-005: deploy the program with your own keypair (the repository never
+   deploys to mainnet), then `init-config` and `create-lookup-table` with
+   `ramphub-admin` (`config/mainnet.json`, simulate first, then `--send`),
+   and put the lookup table in `config/mainnet.json`.
+2. B-003: Phoenix's onboarding for the program's PDA traders.
+3. A wallet you control holding at least 15 USDC and 0.1 SOL. Its keypair
+   file stays on your machine; nothing in this repository asks for or stores
+   it.
+
+**Commands:**
+
+```sh
+cd apps/admin
+# Simulate the opening (sends nothing):
+pnpm exec tsx src/cli.ts smoke --config ../../config/mainnet.json \
+  --keypair <your-wallet-keypair.json> --usd 15 --onboarding delegated
+# Run every step for real (spends up to 15 USD):
+pnpm exec tsx src/cli.ts smoke --config ../../config/mainnet.json \
+  --keypair <your-wallet-keypair.json> --usd 15 --onboarding delegated \
+  --send --approve-usd 15
+```
+
+Use `--onboarding flight` instead if Phoenix grants the Flight path (B-003).
+
+**Option without real USDC:** Phoenix is not on devnet, but its beta
+deployment runs on mainnet with test USDC (`DPTSTVhvfzQhY8pAJL5EeqfZxf9aNKTmHErfG4R3Z1SE`,
+minted by Phoenix). If Ellipsis Labs gives access and test USDC, a build of
+the program pointed at the beta addresses could run the same smoke test for
+SOL fees only (D-036). Ask them alongside B-003.
+The script prints each step's signature, leverage and equity, and at the end
+the USDC and SOL spent.

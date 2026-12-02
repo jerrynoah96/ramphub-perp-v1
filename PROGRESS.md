@@ -15,7 +15,7 @@
 | 8   | Replay page                                                 | done                          | v0.8-replay          |
 | 9   | Usability acceptance tests and polish                       | done                          | v0.7-usability       |
 | 10  | Threat model, fuzz and property tests, security checklist   | done                          | v0.9-security        |
-| 11  | Devnet or mainnet smoke test                                | not started                   |                      |
+| 11  | Devnet or mainnet smoke test                                | script ready (B-007)          | v0.10-smoke          |
 | 12  | README, architecture, trust model, roadmap, demo script     | not started                   |                      |
 
 ## Done
@@ -150,11 +150,15 @@ floor resized each time, close, money back, savings report) is covered by
   compute measured per instruction (D-035, at most 330,445 units); D-010 and
   D-011 refreshed with live parameters.
 
+- M11 (script ready): `ramphub-admin smoke` runs open, step down, step up,
+  a refused no-op rebalance, close and tip withdrawal with at most 20 USD
+  (D-036). Phoenix is not on devnet (checked; its beta runs on mainnet with
+  test USDC), so it was rehearsed end to end on the local Phoenix exchange (15 USD in, 0.035 USD and 0.032 SOL spent). The mainnet
+  run waits for the owner's approval in BLOCKERS.md B-007 (with B-003 and
+  B-005).
+
 ## Next
 
-- M11: mainnet smoke-test script (open, step down, step up, close with under
-  20 USD), listed in BLOCKERS.md for the owner's approval; never run without
-  it.
 - M12: README (architecture diagram, setup, how the curve works with the
   fixture tables, trust model, roadmap, 3-minute demo script).
 

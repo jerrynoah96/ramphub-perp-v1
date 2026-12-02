@@ -635,3 +635,37 @@ and the presets are built per market (D-014). The fee-enabled curve-math
 vectors keep their 2 bp rate (a vector input documented in their file, D-011)
 because they pin the hand-calculated expectations; the frontend, crank,
 replay and local exchange use the live 3.5 bp.
+
+## D-036 The mainnet smoke test is the admin tool's `smoke` command
+
+`ramphub-admin smoke` (apps/admin/src/smoke.ts) runs one small protected
+trade through open, step down, step up, a refused no-op rebalance, close and
+tip withdrawal, against whatever cluster its config file names. The steps
+down and up are owner curve edits (the starting leverage goes 2x, 1.5x,
+2.5x), so the test exercises reduce-only and increase orders and the floor
+replacement on Phoenix without waiting for the market to move.
+
+Guards: at most 20 USD (`MAX_SMOKE_USD`, unit-tested); leverage at most 3x on
+every curve, each validated against the market's live risk parameters before
+anything is sent; it simulates unless `--send`; on mainnet `--send` also
+needs `--approve-usd` equal to the amount. The trader's keypair is a file on
+the operator's machine, read at run time, never stored. The close is retried
+while Phoenix's deposit cooldown holds the collateral back (D-017).
+
+Rehearsed on the local Phoenix exchange (D-027), which now writes
+`.localnet/cluster.json` for the admin tool. The SDK's send and simulate
+helpers gained address lookup tables, which mainnet's Phoenix transactions
+need.
+
+**Devnet:** checked 2026-10-06, Phoenix is not on devnet: neither the
+production program (`EtrnLz…`) nor the beta deployment Rise knows
+(`PHOENIX_ENV=beta`, program `phDEVv4…`) exists there. The beta runs on
+mainnet with a test USDC mint (`DPTST…`, minted by Phoenix), so a smoke run
+there would spend only SOL fees; it would need a program build pointed at the
+beta addresses (the on-chain constants are production's) and access from
+Ellipsis Labs, listed as an option in BLOCKERS.md B-007.
+
+Rejected: a separate script with its own builders (would drift from the
+tooling the deployer already uses); waiting for real price moves (slow and
+not repeatable); running it from CI (it spends real money; only the owner
+runs it).
