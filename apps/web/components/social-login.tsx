@@ -41,8 +41,10 @@ export interface SocialLogin {
   /** Signed in with Google, whether or not the wallet is ready yet. */
   authenticated: boolean;
   /** Signed in but the wallet isn't usable yet: being set up, or why it failed. */
-  walletStatus: "none" | "setting-up" | "ready" | "failed";
+  walletStatus: "none" | "setting-up" | "ready" | "failed" | "stalled";
   walletError: string | null;
+  /** What Privy reports while the wallet isn't ready, for support. */
+  diagnostics: string | null;
   /** Tries setting up the wallet again. */
   retryWallet: () => void;
   email: string | null;
@@ -62,6 +64,7 @@ const OFF: SocialLogin = {
   authenticated: false,
   walletStatus: "none",
   walletError: null,
+  diagnostics: null,
   retryWallet: () => undefined,
   email: null,
   address: null,
@@ -132,6 +135,7 @@ function SocialBridge({ children }: { children: React.ReactNode }) {
   const { exportWallet } = useExportWallet();
   const [walletError, setWalletError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
+  const [stalled, setStalled] = useState(false);
 
   const wallet = authenticated ? embedded(wallets) : null;
   const linked = authenticated ? linkedSolanaWallet(user) : null;
@@ -177,6 +181,37 @@ function SocialBridge({ children }: { children: React.ReactNode }) {
       });
   }, [ready, authenticated, walletsReady, wallet, linked, createWallet, attempt]);
 
+  // Still no usable wallet after 20 s: say so instead of spinning.
+  const waiting = authenticated && !wallet && !walletError;
+  useEffect(() => {
+    if (!waiting) return;
+    const timer = setTimeout(() => setStalled(true), 20_000);
+    return () => clearTimeout(timer);
+  }, [waiting, attempt]);
+
+  const diagnostics =
+    !authenticated || wallet
+      ? null
+      : [
+          `privy ready: ${ready}`,
+          `wallet list ready: ${walletsReady}`,
+          `wallets listed: ${wallets.length}`,
+          `solana wallet on account: ${linked ?? "none"}`,
+          `accounts: ${
+            user?.linkedAccounts
+              .map((a) => {
+                const w = a as { chainType?: string; walletClientType?: string };
+                return [a.type, w.chainType, w.walletClientType].filter(Boolean).join("/");
+              })
+              .join(", ") || "none"
+          }`,
+          `cluster: ${config.cluster}`,
+          `origin: ${typeof window === "undefined" ? "" : window.location.origin}`,
+        ].join("\n");
+  useEffect(() => {
+    if (stalled && diagnostics) console.warn("[ramphub] Wallet still not ready:\n" + diagnostics);
+  }, [stalled, diagnostics]);
+
   const value = useMemo<SocialLogin>(() => {
     const owner = wallet ? address(wallet.address) : null;
     const sign: SignWire | null = wallet
@@ -195,10 +230,14 @@ function SocialBridge({ children }: { children: React.ReactNode }) {
           ? "ready"
           : walletError
             ? "failed"
-            : "setting-up",
+            : stalled
+              ? "stalled"
+              : "setting-up",
       walletError,
+      diagnostics,
       retryWallet: () => {
         setWalletError(null);
+        setStalled(false);
         setAttempt((n) => n + 1);
       },
       email: user?.google?.email ?? user?.email?.address ?? null,
@@ -216,6 +255,8 @@ function SocialBridge({ children }: { children: React.ReactNode }) {
     loading,
     authenticated,
     walletError,
+    stalled,
+    diagnostics,
     user,
     initOAuth,
     logout,

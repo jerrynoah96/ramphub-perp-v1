@@ -285,7 +285,8 @@ export function WalletButton({ className }: { className?: string }) {
 
   // Signed in with Google, wallet not usable yet: never look signed out.
   if (social.authenticated && !selected) {
-    const failed = social.walletStatus === "failed";
+    const stalled = social.walletStatus === "stalled";
+    const failed = social.walletStatus === "failed" || stalled;
     return (
       <Menu.Root>
         <Menu.Trigger asChild>
@@ -295,7 +296,7 @@ export function WalletButton({ className }: { className?: string }) {
             ) : (
               <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" aria-hidden />
             )}
-            {failed ? "Wallet not set up" : "Finishing sign-in..."}
+            {stalled ? "Wallet not loading" : failed ? "Wallet not set up" : "Finishing sign-in..."}
           </Button>
         </Menu.Trigger>
         <Menu.Portal>
@@ -305,15 +306,32 @@ export function WalletButton({ className }: { className?: string }) {
                 Signed in as {social.email}
               </Menu.Label>
             )}
-            <p className="max-w-64 px-2 pb-2 text-xs text-muted-foreground">
-              {failed
-                ? `Your Solana wallet couldn't be set up: ${social.walletError}`
-                : "Setting up your Solana wallet. This takes a few seconds."}
+            <p className="max-w-72 px-2 pb-2 text-xs text-muted-foreground">
+              {stalled
+                ? "Your Solana wallet is taking too long to load. Privy runs it in a secure frame from auth.privy.io; a browser that blocks third-party storage, or an extension, can stop it. Try again, or reload the page."
+                : failed
+                  ? `Your Solana wallet couldn't be set up: ${social.walletError}`
+                  : "Setting up your Solana wallet. This takes a few seconds."}
             </p>
             {failed && (
               <Menu.Item className={itemClass} onSelect={() => social.retryWallet()}>
                 <RotateCcw className="h-4 w-4" aria-hidden />
                 Try again
+              </Menu.Item>
+            )}
+            {stalled && (
+              <Menu.Item className={itemClass} onSelect={() => window.location.reload()}>
+                <RotateCcw className="h-4 w-4" aria-hidden />
+                Reload the page
+              </Menu.Item>
+            )}
+            {failed && social.diagnostics && (
+              <Menu.Item
+                className={itemClass}
+                onSelect={() => void navigator.clipboard.writeText(social.diagnostics!)}
+              >
+                <Copy className="h-4 w-4" aria-hidden />
+                Copy details for support
               </Menu.Item>
             )}
             <Menu.Separator className="my-1 h-px bg-border" />
