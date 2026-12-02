@@ -1,0 +1,47 @@
+# The crank and the indexer with Docker Compose (deploy/OPERATIONS.md):
+#
+#   RAMPHUB_RPC_URL=https://<your rpc> \
+#   RAMPHUB_CRANK_KEYPAIR_FILE=/secure/crank-keypair.json \
+#   RAMPHUB_LOOKUP_TABLES=<the lookup table in config/mainnet.json> \
+#   docker compose -f deploy/compose.yml up -d --build
+#
+# The keypair stays on the host and is mounted read-only as a secret; it only
+# pays fees and receives tips, so keep little SOL in it.
+name: ramphub-perp
+
+services:
+  indexer:
+    build: { context: .., dockerfile: deploy/Dockerfile, target: indexer }
+    image: ramphub-indexer
+    environment:
+      RAMPHUB_RPC_URL: ${RAMPHUB_RPC_URL:?set RAMPHUB_RPC_URL}
+      RAMPHUB_PROGRAM_ID: ${RAMPHUB_PROGRAM_ID:-}
+    volumes:
+      - indexer-data:/data
+    # Read-only API; put a TLS proxy in front to publish it.
+    ports:
+      - "127.0.0.1:8787:8787"
+    restart: unless-stopped
+
+  crank:
+    build: { context: .., dockerfile: deploy/Dockerfile, target: crank }
+    image: ramphub-crank
+    environment:
+      RAMPHUB_RPC_URL: ${RAMPHUB_RPC_URL:?set RAMPHUB_RPC_URL}
+      RAMPHUB_PROGRAM_ID: ${RAMPHUB_PROGRAM_ID:-}
+      RAMPHUB_CRANK_KEYPAIR: /run/secrets/crank_keypair
+      RAMPHUB_PHOENIX_EXCHANGE: ${RAMPHUB_PHOENIX_EXCHANGE:-https://perp-api.phoenix.trade/v1/view/exchange/keys}
+      RAMPHUB_LOOKUP_TABLES: ${RAMPHUB_LOOKUP_TABLES:-}
+      RAMPHUB_PRIORITY_FEE: ${RAMPHUB_PRIORITY_FEE:-10000}
+      RAMPHUB_MIN_TIP: ${RAMPHUB_MIN_TIP:-5000}
+      RAMPHUB_DRY_RUN: ${RAMPHUB_DRY_RUN:-0}
+    secrets:
+      - crank_keypair
+    restart: unless-stopped
+
+secrets:
+  crank_keypair:
+    file: ${RAMPHUB_CRANK_KEYPAIR_FILE:?path to the crank's fee-payer keypair}
+
+volumes:
+  indexer-data:

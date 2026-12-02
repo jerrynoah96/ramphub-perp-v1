@@ -1,0 +1,15 @@
+# Only what deploy/Dockerfile copies: manifests and runtime sources. Keys,
+# env files, builds and dependencies never enter the build context.
+*
+!package.json
+!pnpm-lock.yaml
+!pnpm-workspace.yaml
+!packages/curve-math-ts/package.json
+!packages/curve-math-ts/src/
+!packages/sdk/package.json
+!packages/sdk/src/
+!apps/localnet/package.json
+!apps/crank/package.json
+!apps/crank/src/
+!apps/indexer/package.json
+!apps/indexer/src/
