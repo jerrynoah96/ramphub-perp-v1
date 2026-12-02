@@ -25,7 +25,7 @@ use pinocchio::sysvars::Sysvar;
 use pinocchio::sysvars::clock::Clock;
 
 use crate::ID;
-use crate::checks::{require_signer, require_system_program};
+use crate::checks::{require_signer, require_system_program, require_writable};
 use crate::discriminator::account;
 use crate::engine::{StepContext, StepMode, fresh_market, step};
 use crate::error::{RamphubError, curve_error};
@@ -54,6 +54,8 @@ pub fn process(accounts: &[AccountInfo], data: &[u8]) -> ProgramResult {
         return Err(RamphubError::InvalidInstruction.into());
     };
     require_signer(owner)?;
+    // Pays for the floor order's account if it has to be created.
+    require_writable(owner)?;
     require_system_program(system_program)?;
     if params.max_slippage_bps == 0 || params.max_slippage_bps > MAX_POLICY_SLIPPAGE_BPS {
         return Err(RamphubError::SlippageTooHigh.into());

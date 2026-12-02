@@ -431,3 +431,29 @@ fn policy_slippage_is_capped_at_three_percent_and_the_owner_close_at_ten() {
     let ix = h.close_policy_ix(&owner.pubkey(), &keys, &owner.usdc, MAX_SLIPPAGE_BPS);
     expect_ok(h.send(&[ix], &[&owner.keypair]));
 }
+
+#[test]
+fn update_curve_needs_a_writable_owner() {
+    // The owner pays for the floor order's account (REVIEW.md I-9).
+    let mut h = Harness::new(MarketConfig::default());
+    let (owner, keys) = open_default(&mut h);
+    let mut ix = h.update_curve_ix(
+        &owner.pubkey(),
+        &keys,
+        &UpdateCurveParams {
+            curve: fixture_curve(),
+            max_slippage_bps: 100,
+            tip_lamports: 5_000,
+            venue: VenueParams::default(),
+        },
+    );
+    ix.accounts[0].is_writable = false;
+    // Someone else pays the fee, so the owner stays read-only.
+    let payer = h.funded_signer();
+    h.advance_slots(1);
+    h.set_price(ticks(100.0));
+    expect_error(
+        h.send(&[ix], &[&payer, &owner.keypair]),
+        RamphubError::InvalidAccountData as u32,
+    );
+}
