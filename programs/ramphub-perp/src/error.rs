@@ -48,6 +48,10 @@ pub enum RamphubError {
     /// The exchange holds the collateral until its deposit cooldown ends;
     /// closing again afterwards forwards it to the owner.
     WithdrawalPending = 6031,
+    /// The child trader or its conditional-orders account already exists
+    /// and is not set up the way this program sets it up (anyone can
+    /// register them, REVIEW.md H-2); open again with another subaccount.
+    ChildTraderUnusable = 6032,
 }
 
 impl From<RamphubError> for ProgramError {

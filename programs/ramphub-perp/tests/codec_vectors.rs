@@ -114,6 +114,7 @@ fn params() -> Value {
         min_entry_price: 99_000,
         max_entry_price: 101_000,
         venue: venue(),
+        child_subaccount: 173,
     };
     let mut no_pullback = curve();
     no_pullback.pullback = None;
@@ -151,6 +152,7 @@ fn params() -> Value {
                 "minEntryPrice": "99000",
                 "maxEntryPrice": "101000",
                 "venue": venue_json(&create.venue),
+                "childSubaccount": 173,
             },
             "hex": hex(&borsh::to_vec(&create).unwrap()),
         },

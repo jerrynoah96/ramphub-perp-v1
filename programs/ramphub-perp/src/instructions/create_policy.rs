@@ -178,7 +178,7 @@ pub fn process(accounts: &[AccountInfo], data: &[u8]) -> ProgramResult {
         Seed::from(&authority_bump_seed[..]),
     ];
     let signer = [Signer::from(&authority_seeds[..])];
-    let trader_keys = venue.open_trader(owner, authority, &signer)?;
+    let trader_keys = venue.open_trader(owner, authority, &signer, params.child_subaccount)?;
     venue.deposit(
         owner,
         owner_collateral,

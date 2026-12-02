@@ -105,7 +105,13 @@ pub const ASSOCIATED_TOKEN_PROGRAM_ID: Pubkey =
 pub const TRADER_SEED: &[u8] = b"trader";
 pub const CONDITIONAL_ORDERS_SEED: &[u8] = b"conditional_orders";
 pub const PARENT_SUBACCOUNT_INDEX: u8 = 0;
+/// The child's subaccount index used by tests and clients before
+/// `create_policy` took it as a parameter; any of 1 to
+/// [`MAX_CHILD_SUBACCOUNT`] works.
 pub const CHILD_SUBACCOUNT_INDEX: u8 = 1;
+/// Highest child subaccount index: Rise's `register_trader` encoder refuses
+/// indexes above 100 (Phoenix itself accepted up to 255 on the fixture).
+pub const MAX_CHILD_SUBACCOUNT: u8 = 100;
 /// Order slots in the child's conditional-orders account (Rise default).
 pub const CONDITIONAL_ORDERS_CAPACITY: u8 = 8;
 /// Scratch size for Phoenix CPIs: 13 fixed accounts plus the arenas.
@@ -554,19 +560,29 @@ impl<'a> Venue<'a> {
 
     /// Attach the policy to the authority's Phoenix traders, creating the
     /// isolated child (and its conditional-orders account) when missing.
+    ///
+    /// Phoenix lets anyone register a trader, or create its conditional-orders
+    /// account, for any authority (REVIEW.md H-2). The child's subaccount is
+    /// chosen at random by the client so its address is unknown in advance,
+    /// and an existing child is used only when it is isolated exactly as this
+    /// program would register it; it is synced if not yet enabled.
     pub fn open_trader(
         &self,
         payer: &AccountInfo,
         authority: &AccountInfo,
         authority_signer: &[Signer],
+        child_subaccount: u8,
     ) -> Result<TraderKeys, ProgramError> {
+        if child_subaccount == PARENT_SUBACCOUNT_INDEX || child_subaccount > MAX_CHILD_SUBACCOUNT {
+            return Err(RamphubError::InvalidInstruction.into());
+        }
         require_key(
             self.parent_trader,
             &trader_address(authority.key(), PARENT_SUBACCOUNT_INDEX),
         )?;
         require_key(
             self.child_trader,
-            &trader_address(authority.key(), CHILD_SUBACCOUNT_INDEX),
+            &trader_address(authority.key(), child_subaccount),
         )?;
         let conditional_orders = find_program_address(
             &[CONDITIONAL_ORDERS_SEED, self.child_trader.key()],
@@ -590,21 +606,42 @@ impl<'a> Venue<'a> {
                 payer,
                 authority,
                 self.child_trader,
-                px::RegisterTraderArgs::new(1, PARENT_SUBACCOUNT_INDEX, CHILD_SUBACCOUNT_INDEX)
+                px::RegisterTraderArgs::new(1, PARENT_SUBACCOUNT_INDEX, child_subaccount)
                     .with_disable_collateral_sweep(true),
             )?;
             self.sync_child(authority, authority_signer)?;
+        } else {
+            let (isolated, ready) = Self::with_trader_header(self.child_trader, |header| {
+                (
+                    header.authority() == authority.key()
+                        && header.trader_subaccount_index() == child_subaccount
+                        && header.max_positions() == 1
+                        && header.disable_collateral_sweep(),
+                    header.is_ready(),
+                )
+            })?;
+            if !isolated {
+                return Err(RamphubError::ChildTraderUnusable.into());
+            }
+            if !ready {
+                self.sync_child(authority, authority_signer)?;
+            }
         }
-        let child_ready = Self::with_trader_header(self.child_trader, |header| {
-            header.authority() == authority.key()
-                && header.trader_subaccount_index() == CHILD_SUBACCOUNT_INDEX
-                && header.is_ready()
-        })?;
+        let child_ready = Self::with_trader_header(self.child_trader, |header| header.is_ready())?;
         if !child_ready {
             return Err(RamphubError::TraderNotReady.into());
         }
         if self.conditional_orders.data_is_empty() {
             self.create_conditional_orders(payer, authority)?;
+        } else {
+            require(self.conditional_orders.is_owned_by(&PHOENIX_PROGRAM_ID))?;
+            let data = self.conditional_orders.try_borrow_data()?;
+            let orders = ConditionalOrders::try_from_account_bytes(&data).map_err(|_| invalid())?;
+            if !orders.header().validate_trader(self.child_trader.key())
+                || orders.header().capacity() < CONDITIONAL_ORDERS_CAPACITY
+            {
+                return Err(RamphubError::ChildTraderUnusable.into());
+            }
         }
         Ok(TraderKeys {
             market: *self.orderbook.key(),

@@ -42,6 +42,7 @@ import {
   decodePolicy,
   findConfigAddress,
   findPolicyAddresses,
+  chooseChildSubaccount,
   findPolicyVenueAddresses,
   buildRegisterIxs,
   checkOnboardingResponse,
@@ -223,7 +224,17 @@ export async function runSmoke(input: SmokeInput): Promise<void> {
 
   const policyId = BigInt(Date.now());
   const keys = await findPolicyAddresses(owner.address, policyId, input.programId);
-  const traders = await findPolicyVenueAddresses(keys.authority, exchange, collateral);
+  // A random, unused child so it cannot be registered first (REVIEW.md H-2).
+  const childSubaccount = await chooseChildSubaccount(
+    keys.authority,
+    async (address) => (await account(rpc, address)) !== null,
+  );
+  const traders = await findPolicyVenueAddresses(
+    keys.authority,
+    exchange,
+    collateral,
+    childSubaccount,
+  );
   const marketKeys = {
     symbol: input.symbol,
     orderbook: market.marketAccount,
@@ -340,6 +351,7 @@ export async function runSmoke(input: SmokeInput): Promise<void> {
         tipDeposit: TIP_DEPOSIT,
         minEntryPrice,
         maxEntryPrice,
+        childSubaccount,
       },
       venue: await venue(true, input.onboarding === "api" ? Onboarding.None : input.onboarding),
       programId: input.programId,

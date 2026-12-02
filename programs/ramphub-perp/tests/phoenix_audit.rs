@@ -13,19 +13,27 @@ use solana_pubkey::Pubkey;
 const ENTRY: f64 = 150.0;
 const COLLATERAL: u64 = 100 * USDC;
 
-/// Phoenix `register_trader` for `keys.child_trader`, sent and paid by an
-/// outsider: the trader authority does not sign registration.
-fn squat_child(h: &mut PhoenixHarness, keys: &PolicyKeys, preference_bits: u32) {
+/// Phoenix `register_trader` for the child at `subaccount`, sent and paid by
+/// an outsider: the trader authority does not sign registration.
+fn squat_child(h: &mut PhoenixHarness, keys: &PolicyKeys, subaccount: u8, preference_bits: u32) {
     let squatter = h.ctx.add_signer("squatter", 10_000_000_000);
     let mut register = h.fixture_ix_pub("seedTaker0Collateral", "registerTaker0Trader");
     register.accounts[3] = AccountMeta::new(squatter, true);
     register.accounts[4] = AccountMeta::new_readonly(keys.authority, false);
-    register.accounts[5] = AccountMeta::new(keys.child_trader, false);
-    // [disc 8][max_positions u32][preferences u32][pda index u8][subaccount u8]
+    register.accounts[5] = AccountMeta::new(phoenix_trader(&keys.authority, subaccount), false);
+    // [disc 8][max_positions u32][preferences u32][pda index u8][subaccount u8];
+    // Phoenix requires one position for a subaccount.
     register.data[8..12].copy_from_slice(&1u32.to_le_bytes());
     register.data[12..16].copy_from_slice(&preference_bits.to_le_bytes());
-    register.data[17] = 1;
+    register.data[17] = subaccount;
     expect_ok(h.send(vec![register], "squatter"));
+}
+
+/// `keys` with the child at `subaccount`.
+fn with_child(mut keys: PolicyKeys, subaccount: u8) -> PolicyKeys {
+    keys.child_trader = phoenix_trader(&keys.authority, subaccount);
+    keys.conditional_orders = conditional_orders_address(&keys.child_trader);
+    keys
 }
 
 fn child_header(h: &PhoenixHarness, keys: &PolicyKeys) -> (bool, bool, u32) {
@@ -38,59 +46,96 @@ fn child_header(h: &PhoenixHarness, keys: &PolicyKeys) -> (bool, bool, u32) {
     )
 }
 
-/// Review finding: anyone can register a policy's isolated child before
-/// `create_policy`. On a gated exchange (mainnet) the squatted child is not
-/// ready and the program never syncs an existing child.
-#[test]
-#[ignore = "REVIEW.md H-2: fails until fixed"]
-fn squatted_child_on_a_gated_exchange() {
-    let Some(mut h) = PhoenixHarness::setup("SOL") else {
-        return;
-    };
-    let (owner, owner_usdc) = h.new_owner("owner-squat", 10 * COLLATERAL);
-    let keys = h.policy_keys(owner, "owner-squat", owner_usdc, 1);
-    h.onboard(&keys, true);
-    squat_child(&mut h, &keys, 0);
-    let (ready, sweep_disabled, max_positions) = child_header(&h, &keys);
-    eprintln!(
-        "squatted child: ready={ready} sweep_disabled={sweep_disabled} max_positions={max_positions}"
-    );
-
-    let params = h.create_params(1, COLLATERAL, h.long_curve(ENTRY));
-    let result = h.send(vec![h.create_policy_ix(&keys, &params)], "owner-squat");
-    eprintln!("create_policy after squat: {:?}", custom_error(&result));
-    assert!(result.is_ok(), "create_policy must still open the trade");
+#[allow(clippy::result_large_err)]
+fn create(h: &mut PhoenixHarness, keys: &PolicyKeys, subaccount: u8) -> TxResult {
+    let mut params = h.create_params(1, COLLATERAL, h.long_curve(ENTRY));
+    params.child_subaccount = subaccount;
+    h.send(vec![h.create_policy_ix(keys, &params)], keys.owner_seed)
 }
 
-/// Review finding, ungated variant: a squatted child is ready at once and the
-/// program accepts it with the squatter's settings (collateral sweeps on).
+/// REVIEW.md H-2: an outsider registers the child at the expected index with
+/// collateral sweeps on. The program refuses it (on a gated exchange it was
+/// not ready; on an ungated one it would not be isolated); the owner opens
+/// with another index.
 #[test]
-#[ignore = "REVIEW.md H-2: fails until fixed"]
-fn squatted_child_on_an_ungated_exchange() {
+fn a_squatted_child_with_sweeps_on_is_refused_and_another_index_opens() {
+    for gated in [true, false] {
+        let Some(mut h) = PhoenixHarness::setup("SOL") else {
+            return;
+        };
+        if !gated {
+            ungate_exchange(&mut h.ctx);
+        }
+        let (owner, owner_usdc) = h.new_owner("owner-squat", 10 * COLLATERAL);
+        let keys = h.policy_keys(owner, "owner-squat", owner_usdc, 1);
+        h.onboard(&keys, true);
+        squat_child(&mut h, &keys, 1, 0);
+        expect_error(
+            create(&mut h, &keys, 1),
+            RamphubError::ChildTraderUnusable as u32,
+        );
+
+        let keys = with_child(keys, 77);
+        expect_ok(create(&mut h, &keys, 77));
+        assert_eq!(h.policy(&keys).child_trader, keys.child_trader.to_bytes());
+        assert_eq!(child_header(&h, &keys), (true, true, 1), "gated: {gated}");
+        assert!(h.child_lots(&keys, h.policy(&keys).asset_id) > 0);
+    }
+}
+
+/// REVIEW.md H-2: a squatter who registers the child exactly as the program
+/// would (one position, sweeps off) changes nothing: the program syncs it
+/// from the parent and uses it.
+#[test]
+fn an_isolated_squatted_child_is_synced_and_used() {
     let Some(mut h) = PhoenixHarness::setup("SOL") else {
         return;
     };
-    ungate_exchange(&mut h.ctx);
-    let (owner, owner_usdc) = h.new_owner("owner-squat2", 10 * COLLATERAL);
-    let keys = h.policy_keys(owner, "owner-squat2", owner_usdc, 1);
+    let (owner, owner_usdc) = h.new_owner("owner-squat-ok", 10 * COLLATERAL);
+    let keys = h.policy_keys(owner, "owner-squat-ok", owner_usdc, 1);
     h.onboard(&keys, true);
-    squat_child(&mut h, &keys, 0);
-    let (ready, sweep_disabled, max_positions) = child_header(&h, &keys);
-    eprintln!(
-        "squatted child: ready={ready} sweep_disabled={sweep_disabled} max_positions={max_positions}"
+    squat_child(&mut h, &keys, 1, 1);
+    assert_eq!(
+        child_header(&h, &keys),
+        (false, true, 1),
+        "gated: not ready yet"
     );
+    expect_ok(create(&mut h, &keys, 1));
+    assert_eq!(child_header(&h, &keys), (true, true, 1));
+    assert!(h.child_lots(&keys, h.policy(&keys).asset_id) > 0);
+}
 
-    let params = h.create_params(1, COLLATERAL, h.long_curve(ENTRY));
-    let result = h.send(vec![h.create_policy_ix(&keys, &params)], "owner-squat2");
-    eprintln!("create_policy after squat: {:?}", custom_error(&result));
-    if result.is_ok() {
-        let (_, sweep_disabled, max_positions) = child_header(&h, &keys);
-        assert!(
-            sweep_disabled && max_positions == 1,
-            "the policy's child must be isolated (sweep disabled, one position), got sweep_disabled={sweep_disabled} max_positions={max_positions}"
-        );
-    }
-    let _ = RamphubError::TraderNotReady;
+/// REVIEW.md H-2: the child's conditional-orders account can be created by
+/// anyone too; one too small to hold the floor is refused.
+#[test]
+fn a_squatted_conditional_orders_account_too_small_for_the_floor_is_refused() {
+    use phoenix_rise::ix::conditional_order::{
+        CreateConditionalOrdersAccountParams, create_create_conditional_orders_account_ix,
+    };
+    let Some(mut h) = PhoenixHarness::setup("SOL") else {
+        return;
+    };
+    let (owner, owner_usdc) = h.new_owner("owner-squat-co", 10 * COLLATERAL);
+    let keys = h.policy_keys(owner, "owner-squat-co", owner_usdc, 1);
+    h.onboard(&keys, true);
+    squat_child(&mut h, &keys, 1, 1);
+    let squatter = h.ctx.signer_pubkey("squatter");
+    let ix = create_create_conditional_orders_account_ix(
+        CreateConditionalOrdersAccountParams::builder()
+            .payer(squatter)
+            .trader_wallet(keys.authority)
+            .trader_account(keys.child_trader)
+            .trader_conditional_orders(keys.conditional_orders)
+            .capacity(1)
+            .build()
+            .unwrap(),
+    )
+    .unwrap();
+    expect_ok(h.send(vec![ix.into()], "squatter"));
+    expect_error(
+        create(&mut h, &keys, 1),
+        RamphubError::ChildTraderUnusable as u32,
+    );
 }
 
 /// Review finding: with Flight enabled, every rebalance must go through the
@@ -189,4 +234,22 @@ fn a_tombstoned_market_must_not_lock_the_collateral() {
     let close = h.send(vec![h.close_policy_ix(&keys, 200)], "owner-tomb");
     eprintln!("close on a tombstoned market: {:?}", custom_error(&close));
     assert!(close.is_ok(), "the owner must be able to withdraw");
+}
+
+/// The child's subaccount must be 1 to 100 (Rise's encoder limit).
+#[test]
+fn the_child_subaccount_must_be_one_to_one_hundred() {
+    let Some(mut h) = PhoenixHarness::setup("SOL") else {
+        return;
+    };
+    let (owner, owner_usdc) = h.new_owner("owner-index", 10 * COLLATERAL);
+    let keys = h.policy_keys(owner, "owner-index", owner_usdc, 1);
+    h.onboard(&keys, true);
+    for index in [0u8, 101, 255] {
+        expect_error(
+            create(&mut h, &with_child(keys, index), index),
+            RamphubError::InvalidInstruction as u32,
+        );
+    }
+    expect_ok(create(&mut h, &with_child(keys, 100), 100));
 }

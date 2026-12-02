@@ -114,6 +114,10 @@ pub struct CreatePolicyParams {
     pub min_entry_price: u64,
     pub max_entry_price: u64,
     pub venue: VenueParams,
+    /// Subaccount index (1 to 100) of the isolated child trader. Chosen at
+    /// random by the client so the child's address is not known before the
+    /// transaction lands (REVIEW.md H-2). Ignored by the simulated venue.
+    pub child_subaccount: u8,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, BorshSerialize, BorshDeserialize)]

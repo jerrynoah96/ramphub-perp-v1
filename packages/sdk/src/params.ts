@@ -60,6 +60,12 @@ export interface CreatePolicyParams {
   /** `0n` = no upper bound. */
   maxEntryPrice: bigint;
   venue: VenueParams;
+  /**
+   * The isolated child trader's subaccount, 1 to 100. Choose it at random
+   * (`chooseChildSubaccount`) so the child's address is not known before the
+   * transaction lands (REVIEW.md H-2). Ignored by the simulated venue.
+   */
+  childSubaccount: number;
 }
 
 export interface RebalanceParams {
@@ -129,6 +135,7 @@ export function encodeCreatePolicy(
     .u64(params.minEntryPrice)
     .u64(params.maxEntryPrice);
   writeVenue(writer, params.venue);
+  writer.u8(params.childSubaccount);
   return writer.toBytes();
 }
 

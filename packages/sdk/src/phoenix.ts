@@ -100,6 +100,26 @@ export const USDC_MINT = deployment.usdcMint;
 
 export const PARENT_SUBACCOUNT_INDEX = 0;
 export const CHILD_SUBACCOUNT_INDEX = 1;
+/** Highest child subaccount the program accepts (Rise's encoder limit). */
+export const MAX_CHILD_SUBACCOUNT = 100;
+
+/**
+ * A random child subaccount (1 to 100) whose trader account does not exist
+ * yet. Anyone can register a policy's traders, so a predictable child could
+ * be taken first (REVIEW.md H-2); the program also refuses an existing child
+ * that is not isolated.
+ */
+export async function chooseChildSubaccount(
+  authority: Address,
+  exists: (account: Address) => Promise<boolean>,
+  random: () => number = Math.random,
+): Promise<number> {
+  for (let attempt = 0; attempt < 16; attempt++) {
+    const index = 1 + Math.floor(random() * MAX_CHILD_SUBACCOUNT);
+    if (!(await exists(await phoenixTraderAddress(authority, index)))) return index;
+  }
+  throw new Error("no free child subaccount found for this policy; try another policy id");
+}
 
 /** Exchange-wide Phoenix accounts (the Rise `ExchangeKeys` fields we use). */
 export interface PhoenixExchangeKeys {
@@ -192,14 +212,20 @@ export interface PolicyVenueAddresses {
   authorityPhoenix: Address;
 }
 
+/**
+ * The policy's Phoenix accounts. `childSubaccount` is the one chosen for
+ * `create_policy`; for an existing policy pass the policy's own child
+ * (`policy.childTrader`) to the tail instead of deriving it.
+ */
 export async function findPolicyVenueAddresses(
   authority: Address,
   exchange: Pick<PhoenixExchangeKeys, "canonicalMint">,
   collateral: CollateralKeys,
+  childSubaccount: number,
 ): Promise<PolicyVenueAddresses> {
   const [parentTrader, childTrader, authorityUsdc, authorityPhoenix] = await Promise.all([
     phoenixTraderAddress(authority, PARENT_SUBACCOUNT_INDEX),
-    phoenixTraderAddress(authority, CHILD_SUBACCOUNT_INDEX),
+    phoenixTraderAddress(authority, childSubaccount),
     associatedTokenAddress(authority, collateral.usdcMint),
     associatedTokenAddress(authority, exchange.canonicalMint),
   ]);

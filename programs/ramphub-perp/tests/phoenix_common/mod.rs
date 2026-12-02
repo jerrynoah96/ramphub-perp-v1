@@ -805,6 +805,7 @@ impl PhoenixHarness {
             min_entry_price: 0,
             max_entry_price: 0,
             venue: self.venue_params(),
+            child_subaccount: CHILD_SUBACCOUNT_INDEX,
         }
     }
 

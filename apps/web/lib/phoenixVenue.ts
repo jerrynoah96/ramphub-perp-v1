@@ -10,9 +10,12 @@
 
 import type { Address, Signature, TransactionSigner } from "@solana/kit";
 import {
+  CHILD_SUBACCOUNT_INDEX,
   MAINNET_COLLATERAL,
   Onboarding,
   PHOENIX_GLOBAL_CONFIG,
+  chooseChildSubaccount,
+  conditionalOrdersAddress,
   decodeConfig,
   exchangeKeysFromView,
   findConfigAddress,
@@ -133,16 +136,38 @@ async function onboardingPath(): Promise<Onboarding> {
   return ONBOARDING[await onboardingMode()];
 }
 
+/**
+ * A random child subaccount for a new policy, one with no trader account yet
+ * (REVIEW.md H-2).
+ */
+export async function newChildSubaccount(authority: Address): Promise<number> {
+  return chooseChildSubaccount(authority, async (account) => {
+    const { value } = await getRpc().getAccountInfo(account, { encoding: "base64" }).send();
+    return value !== null;
+  });
+}
+
 export async function phoenixVenue(input: {
   market: Market;
   authority: Address;
   funding: boolean;
+  /** An existing policy: its own traders are used. */
   policy?: Policy;
+  /** A new policy: the child subaccount chosen for `create_policy`. */
+  childSubaccount?: number;
 }): Promise<VenueAccounts> {
   const collateral = await collateralKeys();
-  const [keys, traders, programConfig] = await Promise.all([
+  if (!input.policy && input.childSubaccount === undefined) {
+    throw new Error("a new policy needs its child subaccount");
+  }
+  const [keys, derived, programConfig] = await Promise.all([
     exchangeKeys(),
-    findPolicyVenueAddresses(input.authority, await exchangeKeys(), collateral),
+    findPolicyVenueAddresses(
+      input.authority,
+      await exchangeKeys(),
+      collateral,
+      input.childSubaccount ?? CHILD_SUBACCOUNT_INDEX,
+    ),
     findConfigAddress(config.programId).then(async ({ address }) => {
       const { value } = await getRpc().getAccountInfo(address, { encoding: "base64" }).send();
       return value ? decodeConfig(decodeBase64(value.data)) : null;
@@ -154,6 +179,15 @@ export async function phoenixVenue(input: {
         builderTraderAccount: programConfig.flightBuilderTraderAccount,
       }
     : null;
+  // An existing policy's child is whatever it was opened with.
+  const traders = input.policy
+    ? {
+        ...derived,
+        parentTrader: input.policy.parentTrader,
+        childTrader: input.policy.childTrader,
+        conditionalOrders: await conditionalOrdersAddress(input.policy.childTrader),
+      }
+    : derived;
   const onboarding = !input.policy && input.funding ? await onboardingPath() : Onboarding.None;
   const tailInput = {
     funding: input.funding,

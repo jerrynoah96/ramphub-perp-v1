@@ -7,6 +7,8 @@ import { describe, expect, it } from "vitest";
 
 import {
   CHILD_SUBACCOUNT_INDEX,
+  MAX_CHILD_SUBACCOUNT,
+  chooseChildSubaccount,
   GLOBAL_CONFIG_DISCRIMINATOR,
   PERP_ASSET_MAP_DISCRIMINATOR,
   PARENT_SUBACCOUNT_INDEX,
@@ -178,5 +180,36 @@ describe("lookup table", () => {
     const own = new Set<string>(Object.values(traders));
     const missing = tail.map((a) => a.address).filter((a) => !own.has(a) && !table.includes(a));
     expect(missing).toEqual([]);
+  });
+});
+
+describe("chooseChildSubaccount", () => {
+  const authority = address("9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM");
+
+  it("picks an index from 1 to 100 whose child does not exist", async () => {
+    const taken = new Set([await phoenixTraderAddress(authority, 51)]);
+    // The first draw lands on the taken 51, the second on 100.
+    const draws = [0.505, 0.999];
+    const index = await chooseChildSubaccount(
+      authority,
+      async (account) => taken.has(account),
+      () => draws.shift()!,
+    );
+    expect(index).toBe(100);
+    for (const r of [0, 0.5, 0.9999]) {
+      const i = await chooseChildSubaccount(
+        authority,
+        async () => false,
+        () => r,
+      );
+      expect(i).toBeGreaterThanOrEqual(1);
+      expect(i).toBeLessThanOrEqual(MAX_CHILD_SUBACCOUNT);
+    }
+  });
+
+  it("gives up when every draw is taken", async () => {
+    await expect(chooseChildSubaccount(authority, async () => true)).rejects.toThrow(
+      /no free child subaccount/,
+    );
   });
 });

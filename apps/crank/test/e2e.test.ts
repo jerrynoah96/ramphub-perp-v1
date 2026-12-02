@@ -132,6 +132,8 @@ async function world(): Promise<World> {
           tipDeposit: 100_000_000n,
           minEntryPrice: 0n,
           maxEntryPrice: 0n,
+          // The simulated venue ignores the child subaccount.
+          childSubaccount: 1,
         },
         venue: await stubVenue({ market, authority: keys.authority, vault }),
       }),

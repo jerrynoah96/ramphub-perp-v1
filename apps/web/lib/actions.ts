@@ -6,6 +6,7 @@
 import type { CurveParams } from "@ramphub-perp/curve-math";
 import type { Address, Instruction } from "@solana/kit";
 import {
+  CHILD_SUBACCOUNT_INDEX,
   associatedTokenAddress,
   closePolicyInstruction,
   computeUnitLimit,
@@ -23,7 +24,7 @@ import {
 import { config } from "./config";
 import type { Market } from "./market";
 import type { Collateral } from "./markets";
-import { phoenixVenue } from "./phoenixVenue";
+import { newChildSubaccount, phoenixVenue } from "./phoenixVenue";
 
 /** Every transaction asks for this much compute (the program needs ~0.3M). */
 const COMPUTE_UNITS = 1_000_000;
@@ -59,6 +60,7 @@ async function venue(
   authority: Address,
   funding: boolean,
   policy?: Policy,
+  childSubaccount?: number,
 ): Promise<VenueAccounts> {
   if (market.venue === "stub") {
     return stubVenue({
@@ -68,7 +70,13 @@ async function venue(
       ...(funding ? { vault: market.vault! } : {}),
     });
   }
-  return phoenixVenue({ market, authority, funding, policy });
+  return phoenixVenue({
+    market,
+    authority,
+    funding,
+    ...(policy ? { policy } : {}),
+    ...(childSubaccount === undefined ? {} : { childSubaccount }),
+  });
 }
 
 /** Entry bounds: the order may fill at most `slippageBps` from the shown price. */
@@ -96,6 +104,11 @@ export async function openTradeInstructions(input: OpenTrade) {
   const keys = await findPolicyAddresses(input.owner, policyId, config.programId);
   const slippage = input.slippageBps ?? DEFAULT_SLIPPAGE_BPS;
   const [minEntryPrice, maxEntryPrice] = entryBounds(input.market.markPriceTicks, slippage);
+  // A random, unused child so it cannot be registered first (REVIEW.md H-2).
+  const childSubaccount =
+    input.market.venue === "stub"
+      ? CHILD_SUBACCOUNT_INDEX
+      : await newChildSubaccount(keys.authority);
   const instruction = await createPolicyInstruction({
     owner: input.owner,
     ownerCollateral: await associatedTokenAddress(input.owner, input.collateral.mint),
@@ -108,8 +121,9 @@ export async function openTradeInstructions(input: OpenTrade) {
       tipDeposit: input.tipDeposit ?? DEFAULT_TIP_DEPOSIT,
       minEntryPrice,
       maxEntryPrice,
+      childSubaccount,
     },
-    venue: await venue(input.market, keys.authority, true),
+    venue: await venue(input.market, keys.authority, true, undefined, childSubaccount),
     programId: config.programId,
   });
   return {

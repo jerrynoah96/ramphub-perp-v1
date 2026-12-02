@@ -229,6 +229,7 @@ describe("instruction parameters", () => {
       minEntryPrice: big(v.minEntryPrice),
       maxEntryPrice: big(v.maxEntryPrice),
       venue: venue(v.venue),
+      childSubaccount: v.childSubaccount,
     });
     expect(hex(bytes)).toBe(p.createPolicy.hex);
   });

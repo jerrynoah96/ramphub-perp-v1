@@ -219,6 +219,7 @@ impl<'a> Venue<'a> {
         payer: &AccountInfo,
         authority: &AccountInfo,
         _authority_signer: &[Signer],
+        _child_subaccount: u8,
     ) -> Result<TraderKeys, ProgramError> {
         let (expected, bump) = self.expected_trader(authority.key());
         if self.trader.key() != &expected {
