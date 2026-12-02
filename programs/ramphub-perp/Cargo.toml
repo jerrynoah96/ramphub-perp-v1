@@ -17,6 +17,10 @@ default = []
 # instruction can be tested without the Phoenix protocol binaries. Never
 # deploy a build with this feature.
 stub-venue = []
+# Points the Phoenix venue at Phoenix's beta deployment on mainnet (program
+# phDEVv4…, test USDC DPTST…) instead of production (D-041). For a beta
+# deployment under its own program id only.
+phoenix-beta = []
 # Exclude the entrypoint when linking the crate as a library.
 no-entrypoint = []
 

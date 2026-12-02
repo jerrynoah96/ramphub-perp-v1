@@ -31,6 +31,9 @@ use pinocchio::{ProgramResult, msg};
 use crate::discriminator::instruction as ix;
 use crate::error::RamphubError;
 
+#[cfg(all(feature = "phoenix-beta", feature = "stub-venue"))]
+compile_error!("the phoenix-beta and stub-venue features are exclusive");
+
 pinocchio_pubkey::declare_id!("i7AHKM62Pzuxq1sAPQ3dDFVcG441BWxSXoejJcHWPpc");
 
 #[cfg(not(feature = "no-entrypoint"))]

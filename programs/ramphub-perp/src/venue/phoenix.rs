@@ -61,22 +61,44 @@ use crate::math::slippage_limit;
 use crate::pda::ONBOARDER_SEED;
 
 /// Phoenix Eternal (mainnet).
+#[cfg(not(feature = "phoenix-beta"))]
 pub const PHOENIX_PROGRAM_ID: Pubkey =
     pinocchio_pubkey::pubkey!("EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih");
+#[cfg(not(feature = "phoenix-beta"))]
 pub const PHOENIX_LOG_AUTHORITY: Pubkey =
     pinocchio_pubkey::pubkey!("GdxfTLSsdSY37G6fZoYtdGDSfgFnbT2EmRpuePZxWShS");
+#[cfg(not(feature = "phoenix-beta"))]
 pub const PHOENIX_GLOBAL_CONFIG: Pubkey =
     pinocchio_pubkey::pubkey!("2zskx2iyCvb6Stg7RBZkt1f6MrF4dpYtMG3yMvKwqtUZ");
+/// Phoenix's beta deployment on mainnet (Rise `BETA_*` constants, D-041).
+#[cfg(feature = "phoenix-beta")]
+pub const PHOENIX_PROGRAM_ID: Pubkey =
+    pinocchio_pubkey::pubkey!("phDEVv4w6BcfkLrLNeXr8HhhgQxnxziVGXpGPcaadMf");
+#[cfg(feature = "phoenix-beta")]
+pub const PHOENIX_LOG_AUTHORITY: Pubkey =
+    pinocchio_pubkey::pubkey!("8Q1zeC7qAPUhJ2ncHAW8N1TGcpMVDsSxdSBPLaE8G2ab");
+#[cfg(feature = "phoenix-beta")]
+pub const PHOENIX_GLOBAL_CONFIG: Pubkey =
+    pinocchio_pubkey::pubkey!("3CkM38UaZW6nyTJku4ABE5jjS5AComQErrkd55LGTfxa");
+/// Hawkeye and Ember serve both deployments.
 pub const HAWKEYE_PROGRAM_ID: Pubkey =
     pinocchio_pubkey::pubkey!("RiSeVw3ZjNfsaXPRb4mgaqYaEEt41pNNJoDvVh7pgQj");
 pub const EMBER_PROGRAM_ID: Pubkey =
     pinocchio_pubkey::pubkey!("EMBERpYNE6ehWmXymZZS2skiFmCa9V5dp14e1iduM5qy");
 /// Ember state PDA `[phoenix_program, b"state"]` under Ember.
+#[cfg(not(feature = "phoenix-beta"))]
 pub const EMBER_STATE: Pubkey =
     pinocchio_pubkey::pubkey!("6ur7v6AXNpnHeEb6xuk7PyezvZ1i5GrgYyWZkNCpzbRz");
+#[cfg(feature = "phoenix-beta")]
+pub const EMBER_STATE: Pubkey =
+    pinocchio_pubkey::pubkey!("HVpfk2HMkR85rvaXezoNjXfB5J4ds4PurSfi6n4DPm2Z");
 /// Ember vault PDA `[phoenix_program, b"vault"]` under Ember.
+#[cfg(not(feature = "phoenix-beta"))]
 pub const EMBER_VAULT: Pubkey =
     pinocchio_pubkey::pubkey!("FKcEb4TdPDTRuMnQDpSEPQBcrm15S73xiUD6Qf8ZLUkq");
+#[cfg(feature = "phoenix-beta")]
+pub const EMBER_VAULT: Pubkey =
+    pinocchio_pubkey::pubkey!("GtoESoG71roKfMD4SKADGcCV5s2KHNLq5RER7tMDfD8T");
 pub const ASSOCIATED_TOKEN_PROGRAM_ID: Pubkey =
     pinocchio_pubkey::pubkey!("ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL");
 
@@ -1472,16 +1494,35 @@ mod tests {
     use super::*;
     use phoenix_rise::ix::constants as rise;
 
+    /// Rise resolves its addresses (and the PDAs below) from `PHOENIX_ENV`;
+    /// the build picks ours with the `phoenix-beta` feature. They must agree,
+    /// or the address tests would compare one deployment with the other.
+    #[test]
+    fn build_and_rise_target_the_same_deployment() {
+        let rise_beta = std::env::var("PHOENIX_ENV")
+            .map(|v| v.trim().eq_ignore_ascii_case("beta"))
+            .unwrap_or(false);
+        assert_eq!(
+            cfg!(feature = "phoenix-beta"),
+            rise_beta,
+            "test the phoenix-beta build with PHOENIX_ENV=beta, and the default build without it"
+        );
+    }
+
     #[test]
     fn hard_coded_addresses_match_rise() {
-        assert_eq!(PHOENIX_PROGRAM_ID, rise::PROD_PHOENIX_PROGRAM_ID.to_bytes());
-        assert_eq!(
-            PHOENIX_LOG_AUTHORITY,
-            rise::PROD_PHOENIX_LOG_AUTHORITY.to_bytes()
-        );
+        let addresses = rise::phoenix_instruction_addresses();
+        let expected = if cfg!(feature = "phoenix-beta") {
+            rise::BETA_PHOENIX_INSTRUCTION_ADDRESSES
+        } else {
+            rise::PROD_PHOENIX_INSTRUCTION_ADDRESSES
+        };
+        assert_eq!(addresses, expected);
+        assert_eq!(PHOENIX_PROGRAM_ID, addresses.program_id.to_bytes());
+        assert_eq!(PHOENIX_LOG_AUTHORITY, addresses.log_authority.to_bytes());
         assert_eq!(
             PHOENIX_GLOBAL_CONFIG,
-            rise::PROD_PHOENIX_GLOBAL_CONFIGURATION.to_bytes()
+            addresses.global_configuration.to_bytes()
         );
         assert_eq!(
             HAWKEYE_PROGRAM_ID,

@@ -15,11 +15,19 @@ use super::OrderRequest;
 pub const FLIGHT_PROGRAM_ID: Pubkey =
     pinocchio_pubkey::pubkey!("F1ightu9cujFYo34k9CabifLrJT8qzfDVM2Q7BqhJn2W");
 /// `[phoenix_program, b"global_state"]` under Flight.
+#[cfg(not(feature = "phoenix-beta"))]
 pub const FLIGHT_GLOBAL_STATE: Pubkey =
     pinocchio_pubkey::pubkey!("8nccjm9jfLCCLvwEsuWy9N6Afanv32FkCBSvryuZeQc5");
+#[cfg(feature = "phoenix-beta")]
+pub const FLIGHT_GLOBAL_STATE: Pubkey =
+    pinocchio_pubkey::pubkey!("BDE6ZJeapXy7rUPrZTJMfz19MKzKkMhymPmftqeZtwn");
 /// `[b"trader_onboarding_authority", phoenix_program]` under Flight.
+#[cfg(not(feature = "phoenix-beta"))]
 pub const FLIGHT_TRADER_ONBOARDING_AUTHORITY: Pubkey =
     pinocchio_pubkey::pubkey!("7hfhMuRvj3nURyVYQU7s4vhYgYpcUuLzpNbcpZMAfyKM");
+#[cfg(feature = "phoenix-beta")]
+pub const FLIGHT_TRADER_ONBOARDING_AUTHORITY: Pubkey =
+    pinocchio_pubkey::pubkey!("HAHPRQQd5CmC9vbYB4W2fddayV71V5oHhUBd72CLyKTf");
 
 /// Encoded Phoenix `PlaceMarketOrder` length with every option present.
 pub const MARKET_ORDER_MAX_LEN: usize = 89;
