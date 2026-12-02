@@ -496,3 +496,79 @@ position open (`IOC order does not meet minimum requirements`).
   and `rebalance_closes_a_position_past_its_stop_when_the_floor_did_not_fire`
   (stub). THREAT_MODEL.md must record that a gap past 50% still leaves the
   floor unfilled until the crank or the owner closes.
+
+## D-029 Positions use the terminal layout; the position chart fits the zones
+
+The position view and the positions list share the trade terminal's grid
+and density instead of the earlier card layout, so moving between trading
+and managing feels like one product. The position page's top bar carries
+the four numbers the brief wants above the fold (your money, leverage now,
+zone, if your stop hits now); on phones they wrap to a 2x2 grid under the
+title and still fit above the fold at 375x740. Unlike the trade page, the
+position chart starts with "Fit zones" on: on an open position the zones,
+the stop and the current zone matter more than candle detail. Step markers
+on the candles reuse the timeline's wording. A closed trade opens on its
+savings report tab. Rejected: keeping the cards (inconsistent with the
+terminal), and a separate mobile layout (the grid already stacks).
+
+## D-030 Landing demo before the replay page; first-run tour
+
+The landing page needs "a link to the replay demo", but the replay page is
+M8. Rather than link to a page that does not exist, the landing page plays
+the brief's fixture curve (scenarios A, B and E) through `curve-math` next
+to a normal 10x perp, with a unit test pinning it to the fixture numbers so
+the marketing can't drift from the math. The header's Replay link was
+removed until M8 lands; M8 should add it back and link the landing demo to
+it. Rejected: a static image (can't show the step-by-step), historical
+candles on the landing page (that is M8's job and needs a data source).
+
+The first-run tour is three steps anchored to the ticket (`data-tour`
+attributes): the curve, the floor and the worst case. It dims the page
+around the target but stays non-modal, opens 400 ms after the terminal
+loads, is remembered in `localStorage` (`bp-tour-done`) once finished or
+skipped, and can be reopened from the ticket. Skipping costs one click,
+which the open-trade test counts. Rejected: a tour library (a dependency
+for three popovers), a modal tour (blocks the user from trying things).
+
+## D-031 Order book and funding are display-only, from the same sources as candles
+
+The brief wants depth in the market picker. The terminal shows Phoenix's
+order book (best 8 levels per side, running totals, spread) in a panel tab,
+the dollars within 1% of the mid in the ticker and the market search, and
+the latest hourly funding rate. Sources: on a local Phoenix exchange, the
+control API's `/book` (the mirrored live book, shifted when a test holds
+the price, so it matches what orders fill against); on mainnet, Phoenix's
+public read API, routes and shapes taken from the Rise SDK
+(`/v1/view/orderbook/{symbol}` with `[price, size]` levels,
+`/v1/funding/{symbol}/rates` with `fundingRatePercentage`). The program
+never reads any of it. The simulated venue says it has no book rather than
+showing invented depth; an unreachable book is explained without blocking
+trading. Funding is shown uncoloured because whether it helps depends on
+the trader's side.
+
+## D-032 Usability tests run against the local stack, with axe for AA
+
+The M9 acceptance criteria are Playwright tests against the real local
+stack (validator, program, crank, indexer, app) rather than mocked pages,
+so "the crank steps it down and the floor is resized" is tested end to end
+from the browser. A test wallet (Wallet Standard, Ed25519 via WebCrypto)
+signs in the page; the control API funds it and moves prices. Each test runs
+at 1280x800 and 375x740. Accessibility uses `@axe-core/playwright` with the
+WCAG 2.1 A/AA tags on every screen in both themes; the chart canvas is
+excluded (its text uses the same tokens as the audited DOM). The first run
+found real contrast failures (light theme floor and long colours, white on
+the dark theme's red, Sonner's toast text), fixed by adjusting tokens, so
+the audit stays in the suite to catch regressions. Rejected: Lighthouse
+(slower, page-level score rather than per-violation output), manual
+checks only.
+
+## D-033 Indexer re-reads a policy when its cursor is unknown
+
+An RPC that no longer has the transaction saved as a policy's cursor
+(pruned history, a reset local ledger) rejects `getSignaturesForAddress`
+with `until`, and the indexer then failed every pass, so the frontend fell
+back to slower chain reads for good. The indexer now retries that policy
+once from the start of its history (step inserts are idempotent), and
+records per-policy failures instead of failing the whole pass; a pass fails
+only when every policy does. Rejected: dropping the cursor permanently on
+any error (a transient RPC error would force a full re-read every time).

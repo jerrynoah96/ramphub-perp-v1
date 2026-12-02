@@ -11,9 +11,9 @@
 | 4   | Phoenix CPI integration on the local harness                | done; passes on live binaries | v0.3-phoenix-cpi     |
 | 5   | Flight Code integration and fee config                      | done; passes on live binaries | v0.4-flight          |
 | 6   | Crank bot and indexer                                       | done                          | v0.5-crank-indexer   |
-| 7   | Frontend: new trade, curve editor, what-if, position, close | in progress                   |                      |
+| 7   | Frontend: new trade, curve editor, what-if, position, close | done                          | v0.6-frontend        |
 | 8   | Replay page                                                 | not started                   |                      |
-| 9   | Usability acceptance tests and polish                       | not started                   |                      |
+| 9   | Usability acceptance tests and polish                       | done                          | v0.7-usability       |
 | 10  | Threat model, fuzz and property tests, security checklist   | not started                   |                      |
 | 11  | Devnet or mainnet smoke test                                | not started                   |                      |
 | 12  | README, architecture, trust model, roadmap, demo script     | not started                   |                      |
@@ -86,25 +86,65 @@
   default); `apps/indexer` (SQLite, read-only HTTP API, end-to-end tested);
   SDK direct-chain history reads for the frontend fallback.
 
-- M7 (in progress): `apps/web` trading terminal (live Phoenix candles,
-  stop/take-profit and zones on the chart, one-page ticket with presets and
-  curve editor, positions/curve/what-if panel), position view, close flow
-  and savings report; open-trade Playwright test (4 clicks, desktop and
-  375 px). The local stack now runs on a local Phoenix exchange: Phoenix's
-  mainnet programs on solana-test-validator, mirrored every 2 s from
-  Phoenix's live prices and order book (`crates/phoenix-localnet`, D-027).
-  Verified end to end: open from the browser, step down, step up, native
-  floor on a 3% gap through the stop.
+- M7: `apps/web` trading terminal (live Phoenix candles, stop/take-profit
+  and zones on the chart, one-page ticket with presets and curve editor,
+  positions/curve/what-if/order-book panel, depth within 1% and hourly
+  funding in the ticker and market search), position view in the same
+  terminal layout (key numbers bar, candle chart with zones and step
+  markers, manage panel, steps and savings report tabs), positions page
+  (summary, open/closed tabs, table on desktop and compact rows on phones),
+  landing page (one-liner, leverage-by-price chart, three steps, playable
+  fixture demo), first-run guided tour (curve, floor, worst case; skippable,
+  remembered). The local stack also runs on a local Phoenix exchange:
+  Phoenix's mainnet programs on solana-test-validator, mirrored every 2 s
+  from Phoenix's live prices and order book (`crates/phoenix-localnet`,
+  D-027). Indexer fix: it recovers when the RPC no longer knows a saved
+  cursor, and one policy's failure no longer stops the rest.
+- M9: Playwright usability suite (`apps/web/e2e`, 21 tests x desktop 1280 px
+  and phone 375 px = 42 runs, all passing on the stub-venue local stack):
+  open with a preset, tour, every ticket error and its one-click fix,
+  customise a checkpoint or a zone, unsafe-zone fix, the full life of a
+  trade driven by the crank, and axe WCAG 2.1 AA audits of every screen in
+  both themes. Polish found by the suite: one-click fixes on amount, stop
+  and take-profit errors, AA contrast fixes in both themes, a phone summary
+  bar with the worst case on the trade page, header fitting 375 px.
 - Program fix found on the local exchange (D-028): the native stop now
   executes up to 50% past its trigger, and a rebalance past the stop closes
   the position if the floor missed. Real-Phoenix integration suite: 12 tests.
 
+## Usability self-review (M9)
+
+Run: `LOCALNET_VENUE=stub scripts/dev-local.sh`, then in `apps/web`
+`npx playwright test` (set `PLAYWRIGHT_CHROMIUM_EXECUTABLE` to an installed
+Chromium if Playwright's own browsers can't be downloaded).
+
+| Acceptance criterion                                                                                             | Test                                      | Result                                                                                                                                                                                                                                                                                                                                                                 |
+| ---------------------------------------------------------------------------------------------------------------- | ----------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A first-time user opens a protected trade with a preset in under 2 minutes and at most 6 clicks after connecting | `open-trade.spec.ts`                      | 4 clicks (skip tour, amount, Long, Open protected trade), about 8 s, desktop and 375 px. Defaults (Balanced, suggested stop, 5x) need no clicks.                                                                                                                                                                                                                       |
+| Customise one checkpoint and see the effect in the preview within 3 interactions                                 | `customize.spec.ts`                       | 2 interactions to move a level (Customize, drag); 3 to change a zone's leverage (Customize, tap zone, minus). The level's description, the chart and the what-if update at once.                                                                                                                                                                                       |
+| Every validation error says what is wrong and how to fix it, with a one-click fix where possible                 | `validation.spec.ts`, `customize.spec.ts` | Amount below the minimum or above the balance, stop on the wrong side or missing, take-profit on the wrong side or not a number, leverage too high for the stop, take-profit beyond safe reach, unsafe zone in the editor: each names the problem and offers a one-click fix. "Enter how much USDC to put in" is the only error without a button (nothing to suggest). |
+| Closing takes at most 2 clicks plus wallet approval                                                              | `position.spec.ts`                        | Close, then Close and withdraw; the wallet's USDC rises by the amount the screen reports as returned (checked to within 5 cents).                                                                                                                                                                                                                                      |
+| Worst case, current leverage and current zone visible without scrolling on desktop and mobile                    | `position.spec.ts`, `open-trade.spec.ts`  | Position view: all three in the top bar at 1280x800 and 375x740. Trade page: in the ticket on desktop; on phones a pinned summary bar shows the worst case.                                                                                                                                                                                                            |
+| Responsive to 375 px, light and dark, keyboard accessible, WCAG AA                                               | `a11y.spec.ts`                            | axe WCAG 2.1 A/AA (contrast included) passes on the landing, trade, curve editor, open position and positions pages in both themes at both sizes. The tests drive the leverage slider from the keyboard; tabs, radio groups, checkpoint handles and the tour also take arrow keys.                                                                                     |
+
+The crank-driven life of a trade (step down, step up, boost, pullback cap,
+floor resized each time, close, money back, savings report) is covered by
+`position.spec.ts`, which is the browser half of the Definition of Done.
+
 ## Next
 
-- M7 rest: restyle the positions pages to match the terminal, landing page,
-  first-run tour, order-book panel and live funding in the ticker.
+- M8 replay page (then add "Replay" back to the header and link it from the
+  landing demo).
+- Run the Playwright suite once on the local Phoenix exchange
+  (`scripts/dev-local.sh` without `LOCALNET_VENUE=stub`) where the network
+  allows; it has only run on the stub venue so far.
 
 ## Known issues
+
+- The order-book panel and funding rate have only been tested with unit and
+  render tests: the live Phoenix API and the local Phoenix exchange were not
+  reachable from the workspace where M7 was finished. The routes come from
+  the Rise SDK (`/v1/view/orderbook/{symbol}`, `/v1/funding/{symbol}/rates`).
 
 - Integration tests and the local Phoenix exchange need network access to a
   Solana mainnet RPC (program dumps, cached 24 h in `.phoenix-bpf/`) and to
