@@ -105,6 +105,10 @@ describe("loaders", () => {
     await writeFile(path, JSON.stringify([...secret, ...publicKey]));
     const signer = await loadKeypair(path);
     expect(signer.address).toBe("FVen3X669xLzsi6N2V91DoiyzHzg1uAgqiT8jZ9nS96Z");
+    // The same bytes given inline, as a hosting platform's secret.
+    const inline = await loadKeypair(JSON.stringify([...secret, ...publicKey]));
+    expect(inline.address).toBe("FVen3X669xLzsi6N2V91DoiyzHzg1uAgqiT8jZ9nS96Z");
+    await expect(loadKeypair("[1,2,3]")).rejects.toThrow(/64-byte/);
 
     await writeFile(path, "[1,2,3]");
     await expect(loadKeypair(path)).rejects.toThrow(/64-byte/);

@@ -45,7 +45,7 @@ export const USAGE = `ramphub-crank: rebalance Ramphub Perp policies and collect
 
 Options (environment variable in brackets):
   --rpc <url>              Solana JSON-RPC endpoint [RAMPHUB_RPC_URL]
-  --keypair <path>         the crank operator's own fee-payer keypair file [RAMPHUB_CRANK_KEYPAIR]
+  --keypair <path>         the crank operator's own fee-payer keypair file, or its JSON bytes [RAMPHUB_CRANK_KEYPAIR]
   --venue <phoenix|stub>   exchange the program was built for (default phoenix) [RAMPHUB_VENUE]
   --exchange <file|url>    Phoenix exchange keys (default the Phoenix API) [RAMPHUB_PHOENIX_EXCHANGE]
   --program-id <address>   program to crank (default ${PROGRAM_ID}) [RAMPHUB_PROGRAM_ID]
@@ -154,16 +154,21 @@ export function parseConfig(
   };
 }
 
-/** A Solana CLI keypair file (a JSON array of 64 bytes). */
+/**
+ * A Solana CLI keypair file (a JSON array of 64 bytes), or that array itself
+ * (a hosting platform's secret variable, where there is no file to mount).
+ */
 export async function loadKeypair(path: string): Promise<KeyPairSigner> {
+  const inline = path.trim().startsWith("[");
+  const name = inline ? "the keypair given inline" : path;
   let bytes: unknown;
   try {
-    bytes = JSON.parse(await readFile(path, "utf8"));
+    bytes = JSON.parse(inline ? path : await readFile(path, "utf8"));
   } catch (error) {
-    throw new ConfigError(`cannot read keypair ${path}: ${(error as Error).message}`);
+    throw new ConfigError(`cannot read ${name}: ${(error as Error).message}`);
   }
   if (!Array.isArray(bytes) || bytes.length !== 64 || !bytes.every((b) => Number.isInteger(b))) {
-    throw new ConfigError(`${path} is not a Solana keypair file (64-byte JSON array)`);
+    throw new ConfigError(`${name} is not a Solana keypair (64-byte JSON array)`);
   }
   return createKeyPairSignerFromBytes(Uint8Array.from(bytes as number[]));
 }
