@@ -491,6 +491,48 @@ fn phoenix_instructions() -> Value {
     })
 }
 
+/// Phoenix's addresses for production and the beta deployment, from Rise's
+/// constants and the PDA seeds Rise documents, so the SDK's copies are
+/// checked (D-041).
+fn phoenix_addresses() -> Value {
+    use phoenix_rise::ix::constants as rise;
+    use phoenix_rise::ix::flight::FLIGHT_PROGRAM_ID;
+    use solana_pubkey::Pubkey;
+    let ours = |key: [u8; 32]| Pubkey::new_from_array(key);
+    let pda = |seeds: &[&[u8]], owner: [u8; 32]| {
+        Pubkey::find_program_address(seeds, &ours(owner))
+            .0
+            .to_string()
+    };
+    let ember = rise::EMBER_PROGRAM_ID.to_bytes();
+    let flight = FLIGHT_PROGRAM_ID.to_bytes();
+    let deployment = |addresses: rise::PhoenixInstructionAddresses, usdc: [u8; 32]| {
+        let program = addresses.program_id.to_bytes();
+        json!({
+            "phoenixProgram": addresses.program_id.to_string(),
+            "logAuthority": addresses.log_authority.to_string(),
+            "globalConfig": addresses.global_configuration.to_string(),
+            "emberState": pda(&[&program, b"state"], ember),
+            "emberVault": pda(&[&program, b"vault"], ember),
+            "flightGlobalState": pda(&[&program, b"global_state"], flight),
+            "flightTraderOnboardingAuthority":
+                pda(&[b"trader_onboarding_authority", &program], flight),
+            "usdcMint": ours(usdc).to_string(),
+        })
+    };
+    json!({
+        "shared": {
+            "hawkeyeProgram": phoenix_rise::ix::HAWKEYE_PROGRAM_ID.to_string(),
+            "emberProgram": rise::EMBER_PROGRAM_ID.to_string(),
+            "flightProgram": FLIGHT_PROGRAM_ID.to_string(),
+            "tokenProgram": rise::SPL_TOKEN_PROGRAM_ID.to_string(),
+            "associatedTokenProgram": rise::ASSOCIATED_TOKEN_PROGRAM_ID.to_string(),
+        },
+        "production": deployment(rise::PROD_PHOENIX_INSTRUCTION_ADDRESSES, rise::USDC_MINT.to_bytes()),
+        "beta": deployment(rise::BETA_PHOENIX_INSTRUCTION_ADDRESSES, rise::BETA_USDC_MINT.to_bytes()),
+    })
+}
+
 fn vectors() -> Value {
     let (policy, policy_fields) = sample_policy();
     let (config, config_fields) = sample_config();
@@ -565,6 +607,7 @@ fn vectors() -> Value {
         "params": params(),
         "phoenixTrader": sample_phoenix_trader(),
         "phoenixInstructions": phoenix_instructions(),
+        "phoenixAddresses": phoenix_addresses(),
     })
 }
 

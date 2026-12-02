@@ -19,23 +19,84 @@ import { COMPUTE_BUDGET_PROGRAM_ID } from "./computeBudget";
 import { PROGRAM_ID } from "./constants";
 import { findConfigAddress, findEventAuthorityAddress, findOnboarderAddress } from "./pda";
 
-export const PHOENIX_PROGRAM_ID = address("EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih");
-export const PHOENIX_LOG_AUTHORITY = address("GdxfTLSsdSY37G6fZoYtdGDSfgFnbT2EmRpuePZxWShS");
-export const PHOENIX_GLOBAL_CONFIG = address("2zskx2iyCvb6Stg7RBZkt1f6MrF4dpYtMG3yMvKwqtUZ");
+/** The Phoenix deployment's own addresses (Rise `constants.rs`). */
+export interface PhoenixDeployment {
+  phoenixProgram: Address;
+  logAuthority: Address;
+  globalConfig: Address;
+  /** Ember `[phoenix_program, "state"]` and `[phoenix_program, "vault"]`. */
+  emberState: Address;
+  emberVault: Address;
+  /** Flight `[phoenix_program, "global_state"]`. */
+  flightGlobalState: Address;
+  /** Flight `["trader_onboarding_authority", phoenix_program]`. */
+  flightTraderOnboardingAuthority: Address;
+  /** The collateral users deposit (Ember's input mint). */
+  usdcMint: Address;
+}
+
+/**
+ * Production, and the beta deployment Phoenix runs on mainnet with test
+ * USDC. Checked against Rise in `test-vectors/program-codec.json`.
+ */
+export const PHOENIX_DEPLOYMENTS: Record<PhoenixEnv, PhoenixDeployment> = {
+  production: {
+    phoenixProgram: address("EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih"),
+    logAuthority: address("GdxfTLSsdSY37G6fZoYtdGDSfgFnbT2EmRpuePZxWShS"),
+    globalConfig: address("2zskx2iyCvb6Stg7RBZkt1f6MrF4dpYtMG3yMvKwqtUZ"),
+    emberState: address("6ur7v6AXNpnHeEb6xuk7PyezvZ1i5GrgYyWZkNCpzbRz"),
+    emberVault: address("FKcEb4TdPDTRuMnQDpSEPQBcrm15S73xiUD6Qf8ZLUkq"),
+    flightGlobalState: address("8nccjm9jfLCCLvwEsuWy9N6Afanv32FkCBSvryuZeQc5"),
+    flightTraderOnboardingAuthority: address("7hfhMuRvj3nURyVYQU7s4vhYgYpcUuLzpNbcpZMAfyKM"),
+    usdcMint: address("EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v"),
+  },
+  beta: {
+    phoenixProgram: address("phDEVv4w6BcfkLrLNeXr8HhhgQxnxziVGXpGPcaadMf"),
+    logAuthority: address("8Q1zeC7qAPUhJ2ncHAW8N1TGcpMVDsSxdSBPLaE8G2ab"),
+    globalConfig: address("3CkM38UaZW6nyTJku4ABE5jjS5AComQErrkd55LGTfxa"),
+    emberState: address("HVpfk2HMkR85rvaXezoNjXfB5J4ds4PurSfi6n4DPm2Z"),
+    emberVault: address("GtoESoG71roKfMD4SKADGcCV5s2KHNLq5RER7tMDfD8T"),
+    flightGlobalState: address("BDE6ZJeapXy7rUPrZTJMfz19MKzKkMhymPmftqeZtwn"),
+    flightTraderOnboardingAuthority: address("HAHPRQQd5CmC9vbYB4W2fddayV71V5oHhUBd72CLyKTf"),
+    usdcMint: address("DPTSTVhvfzQhY8pAJL5EeqfZxf9aNKTmHErfG4R3Z1SE"),
+  },
+};
+
+export type PhoenixEnv = "production" | "beta";
+
+/**
+ * `beta` selects Phoenix's beta deployment, as `PHOENIX_ENV` does in Rise
+ * (`NEXT_PUBLIC_PHOENIX_ENV` in the web app's build); anything else is
+ * production. Read once, when the SDK loads. The program must be built for
+ * the same deployment (`--features phoenix-beta`, D-041).
+ */
+export function resolvePhoenixEnv(value: string | undefined): PhoenixEnv {
+  return value?.trim().toLowerCase() === "beta" ? "beta" : "production";
+}
+
+export const PHOENIX_ENV: PhoenixEnv = resolvePhoenixEnv(
+  typeof process === "undefined"
+    ? undefined
+    : (process.env.PHOENIX_ENV ?? process.env.NEXT_PUBLIC_PHOENIX_ENV),
+);
+
+const deployment = PHOENIX_DEPLOYMENTS[PHOENIX_ENV];
+
+export const PHOENIX_PROGRAM_ID = deployment.phoenixProgram;
+export const PHOENIX_LOG_AUTHORITY = deployment.logAuthority;
+export const PHOENIX_GLOBAL_CONFIG = deployment.globalConfig;
 export const HAWKEYE_PROGRAM_ID = address("RiSeVw3ZjNfsaXPRb4mgaqYaEEt41pNNJoDvVh7pgQj");
 export const EMBER_PROGRAM_ID = address("EMBERpYNE6ehWmXymZZS2skiFmCa9V5dp14e1iduM5qy");
-export const EMBER_STATE = address("6ur7v6AXNpnHeEb6xuk7PyezvZ1i5GrgYyWZkNCpzbRz");
-export const EMBER_VAULT = address("FKcEb4TdPDTRuMnQDpSEPQBcrm15S73xiUD6Qf8ZLUkq");
+export const EMBER_STATE = deployment.emberState;
+export const EMBER_VAULT = deployment.emberVault;
 export const FLIGHT_PROGRAM_ID = address("F1ightu9cujFYo34k9CabifLrJT8qzfDVM2Q7BqhJn2W");
-export const FLIGHT_GLOBAL_STATE = address("8nccjm9jfLCCLvwEsuWy9N6Afanv32FkCBSvryuZeQc5");
-export const FLIGHT_TRADER_ONBOARDING_AUTHORITY = address(
-  "7hfhMuRvj3nURyVYQU7s4vhYgYpcUuLzpNbcpZMAfyKM",
-);
+export const FLIGHT_GLOBAL_STATE = deployment.flightGlobalState;
+export const FLIGHT_TRADER_ONBOARDING_AUTHORITY = deployment.flightTraderOnboardingAuthority;
 export const TOKEN_PROGRAM_ID = address("TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA");
 export const ASSOCIATED_TOKEN_PROGRAM_ID = address("ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL");
 export const SYSTEM_PROGRAM_ID = address("11111111111111111111111111111111");
-/** Mainnet USDC (Ember's input mint). */
-export const USDC_MINT = address("EPjFWdd5AufqSSqeM2qFxw9kZsy3oYzVbpHg8ExZ3iFQ");
+/** USDC, Ember's input mint (Phoenix's test USDC on the beta). */
+export const USDC_MINT = deployment.usdcMint;
 
 export const PARENT_SUBACCOUNT_INDEX = 0;
 export const CHILD_SUBACCOUNT_INDEX = 1;

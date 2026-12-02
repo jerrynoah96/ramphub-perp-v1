@@ -361,6 +361,35 @@
       }
     }
   },
+  "phoenixAddresses": {
+    "beta": {
+      "emberState": "HVpfk2HMkR85rvaXezoNjXfB5J4ds4PurSfi6n4DPm2Z",
+      "emberVault": "GtoESoG71roKfMD4SKADGcCV5s2KHNLq5RER7tMDfD8T",
+      "flightGlobalState": "BDE6ZJeapXy7rUPrZTJMfz19MKzKkMhymPmftqeZtwn",
+      "flightTraderOnboardingAuthority": "HAHPRQQd5CmC9vbYB4W2fddayV71V5oHhUBd72CLyKTf",
+      "globalConfig": "3CkM38UaZW6nyTJku4ABE5jjS5AComQErrkd55LGTfxa",
+      "logAuthority": "8Q1zeC7qAPUhJ2ncHAW8N1TGcpMVDsSxdSBPLaE8G2ab",
+      "phoenixProgram": "phDEVv4w6BcfkLrLNeXr8HhhgQxnxziVGXpGPcaadMf",
+      "usdcMint": "DPTSTVhvfzQhY8pAJL5EeqfZxf9aNKTmHErfG4R3Z1SE"
+    },
+    "production": {
+      "emberState": "6ur7v6AXNpnHeEb6xuk7PyezvZ1i5GrgYyWZkNCpzbRz",
+      "emberVault": "FKcEb4TdPDTRuMnQDpSEPQBcrm15S73xiUD6Qf8ZLUkq",
+      "flightGlobalState": "8nccjm9jfLCCLvwEsuWy9N6Afanv32FkCBSvryuZeQc5",
+      "flightTraderOnboardingAuthority": "7hfhMuRvj3nURyVYQU7s4vhYgYpcUuLzpNbcpZMAfyKM",
+      "globalConfig": "2zskx2iyCvb6Stg7RBZkt1f6MrF4dpYtMG3yMvKwqtUZ",
+      "logAuthority": "GdxfTLSsdSY37G6fZoYtdGDSfgFnbT2EmRpuePZxWShS",
+      "phoenixProgram": "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih",
+      "usdcMint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v"
+    },
+    "shared": {
+      "associatedTokenProgram": "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL",
+      "emberProgram": "EMBERpYNE6ehWmXymZZS2skiFmCa9V5dp14e1iduM5qy",
+      "flightProgram": "F1ightu9cujFYo34k9CabifLrJT8qzfDVM2Q7BqhJn2W",
+      "hawkeyeProgram": "RiSeVw3ZjNfsaXPRb4mgaqYaEEt41pNNJoDvVh7pgQj",
+      "tokenProgram": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+    }
+  },
   "phoenixInstructions": {
     "flightSetOnboarderSigner": {
       "accounts": [

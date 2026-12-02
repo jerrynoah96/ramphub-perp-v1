@@ -16,3 +16,7 @@ paths = [
   '''(^|/)pnpm-lock\.yaml$''',
   '''(^|/)Cargo\.lock$''',
 ]
+# Hawkeye's public program id: "hawkeyeProgram" reads as an API key name.
+regexes = [
+  '''RiSeVw3ZjNfsaXPRb4mgaqYaEEt41pNNJoDvVh7pgQj''',
+]
