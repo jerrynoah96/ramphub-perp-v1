@@ -1267,3 +1267,53 @@ curve-math as the reference model.
   positions safe without it.
 - Removing the band field from the accounts and parameters. It would move
   every layout for no gain; requiring 0 is explicit and tested.
+
+## D-052 Limit entries wait in the policy and open by the crank
+
+Traders expect to open at a price, not only at the market. A resting limit
+order on Phoenix would leave a position appearing later with no floor and
+the program unaware, so the policy itself waits.
+
+**Decision:**
+
+- `create_policy` takes `limit_price`. With one, the curve is validated
+  anchored at the limit (the policy's entry price), the collateral is
+  deposited and the policy is `Pending` with no position. A limit the mark
+  has already passed is refused (`InvalidLimitPrice`).
+- Once the mark reaches the limit, a permissionless `rebalance` opens it:
+  the curve evaluated at the mark (a gap through a mark opens at that mark's
+  leverage), the resize cap (D-051), an order no worse than the limit and
+  within the policy's slippage, the floor placed in the same instruction,
+  the step fee paid. With nobody trading at the limit yet the order fills
+  nothing and the call fails, so a limit only fills at its price or better,
+  like a resting order; the crank treats that as waiting.
+- Before the limit, or once the price has gapped past the stop as well,
+  there is nothing to do. `update_curve` and `partial_close` refuse a
+  pending policy; `close_policy` cancels it and returns all the money.
+
+**Rejected:** a resting Phoenix limit order (no floor at the fill, and the
+program would not see it fill); a Phoenix conditional order that opens
+(executed by Phoenix, not by the program, so no floor either).
+
+## D-053 Partial close keeps the leverage
+
+Taking part of a trade out should not change how it is managed.
+
+**Decision:** `partial_close` (owner) sells `share_bps` of the position,
+reduce-only and all or nothing, resizes the floor to what is left, and
+withdraws the same share of the money to the owner's account. The leverage
+and the curve therefore stay as they were. On Phoenix the money leaves the
+isolated child with `transfer_collateral` (the Rise CPI wrapper), capped at
+what Phoenix lets leave the child; withdrawing less only lowers the
+leverage. Within Phoenix's deposit cooldown the call fails before anything
+moves (`WithdrawalPending`). `collateral_deposited` is scaled by the share so
+profit and loss stay measured against what is still in the trade, and the
+`PartialClose` receipt records what reached the wallet.
+
+**Verified on Phoenix's binaries:** half a position taken out with its floor
+kept, the rest closing normally; refused within the cooldown with nothing
+sold.
+
+**Rejected:** selling without withdrawing (the curve would then target a
+smaller trade at a lower leverage than set) and withdrawing without
+selling (leverage would rise above the curve's).

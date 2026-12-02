@@ -324,6 +324,26 @@ initialisation), `flight_accounts_must_match_the_config`,
 `a_broken_flight_builder_never_stops_a_step_down` and
 `the_staleness_limit_cannot_go_below_phoenix_window` (real Phoenix).
 
+### Limit entries waiting
+
+_Risk:_ a limit entry (D-052) holds the owner's money in its Phoenix account
+with no position and no floor until its price comes.
+
+_Mitigations:_ only the program's own authority can move it (a stranger's
+sweep is refused, `IncorrectAuthority`); a permissionless call can only open
+it at its price or better, within the policy's slippage, or do nothing;
+the owner can cancel at any time for all of it. If the price gaps through
+the limit and the stop together, it stays waiting rather than opening into
+a loss.
+
+_Residual:_ Phoenix's mainnet upgrade no longer keeps the isolated child's
+`disable_collateral_sweep` preference (PROGRESS.md, Known issues). If
+Phoenix's newer instructions let the money be swept to the trade's own
+parent account, the limit could not open until the owner cancels; the money
+stays the owner's. To be closed with the Rise 0.9.0 upgrade.
+
+_Tests:_ `stub_limit.rs`, `phoenix_limit_partial.rs`.
+
 ### Theft attempts by other users
 
 _Risk:_ someone closes, edits or withdraws another owner's policy, or sends
@@ -332,6 +352,9 @@ the money elsewhere.
 _Mitigations:_ owner signature checks on every owner instruction; the
 destination must be the owner's USDC account; policy and authority PDAs are
 derived from the owner; the venue accounts must match the policy.
+
+A partial close (D-053) follows the same rules: owner only, and only to the
+owner's account (`only_the_owner_can_take_money_out_and_only_to_their_account`).
 
 _Tests:_ `only_the_owner_can_withdraw_and_only_to_their_account` (stub),
 `only_the_owner_can_close_and_only_to_their_own_account` and
