@@ -99,13 +99,15 @@ pub fn process(accounts: &[AccountInfo], data: &[u8]) -> ProgramResult {
     let mut outcome = step(&mut policy, &ctx, StepMode::Permissionless)?;
 
     if outcome.resized {
-        outcome.event.tip_paid = pay_tip(
-            &policy,
-            policy_info.key(),
-            tip_vault,
-            caller,
-            policy.tip_lamports,
-        )?;
+        // In proportion to the share of the resize that filled.
+        let (filled, requested) = outcome.fill_share;
+        let tip = if requested == 0 {
+            0
+        } else {
+            (u128::from(policy.tip_lamports) * u128::from(filled.min(requested))
+                / u128::from(requested)) as u64
+        };
+        outcome.event.tip_paid = pay_tip(&policy, policy_info.key(), tip_vault, caller, tip)?;
     }
     drop(policy);
     emit(

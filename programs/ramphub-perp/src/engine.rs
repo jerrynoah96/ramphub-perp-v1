@@ -40,6 +40,10 @@ pub struct StepOutcome {
     pub action: StepAction,
     pub resized: bool,
     pub event: StepEvent,
+    /// `(filled, requested)` base lots of the resize; the tip is paid in
+    /// proportion, so splitting a resize into partial fills earns no more
+    /// than one tip (REVIEW.md L-2).
+    pub fill_share: (u64, u64),
 }
 
 /// Read the mark price and reject it when stale.
@@ -132,7 +136,7 @@ pub fn step(
         event.action = action as u8;
         event.multiplier_after = state.effective_multiplier;
         event.equity = equity_i64(position.equity);
-        return finish(policy, event, action, false);
+        return finish(policy, event, action, false, (0, 0));
     }
     if (side == Side::Long) != (lots_before > 0) {
         return Err(RamphubError::InvalidVenueAccounts.into());
@@ -160,6 +164,7 @@ pub fn step(
     let current_lots = lots_before.unsigned_abs();
     let mut lots_after = current_lots;
     let mut resized = false;
+    let mut fill_share = (0, 0);
     if let Some(plan) = plan {
         let target_lots = lots_for_notional(plan.target_notional, price_per_lot)?;
         if target_lots != current_lots {
@@ -201,6 +206,7 @@ pub fn step(
             )?;
             policy.last_resize_slot = ctx.clock.slot;
             resized = true;
+            fill_share = (fill.base_lots, lots);
         }
     }
 
@@ -213,7 +219,14 @@ pub fn step(
     } else {
         position.equity
     };
-    policy.set_curve_state(&evaluation.state);
+    // A partly filled resize keeps the previous multiplier on record, so the
+    // next rebalance sees the change again and finishes it whatever the band
+    // (REVIEW.md L-3).
+    let mut next_state = evaluation.state;
+    if fill_share.0 < fill_share.1 {
+        next_state.effective_multiplier = state.effective_multiplier;
+    }
+    policy.set_curve_state(&next_state);
     policy.position_base_lots = signed_lots(side, lots_after);
     policy.last_equity = equity_i64(equity_after);
     policy.last_price = mark;
@@ -229,7 +242,7 @@ pub fn step(
     event.base_lots_after = signed_lots(side, lots_after);
     event.notional_after = notional_u64(notional(event.base_lots_after, price_per_lot));
     event.equity = equity_i64(equity_after);
-    finish(policy, event, action, resized)
+    finish(policy, event, action, resized, fill_share)
 }
 
 /// Close the whole position with a reduce-only order. Fully closed: the
@@ -293,7 +306,7 @@ fn close_past_stop(
     event.base_lots_after = policy.position_base_lots;
     event.notional_after = notional_u64(notional(event.base_lots_after, price_per_lot));
     event.equity = equity_i64(equity);
-    finish(policy, event, action, true)
+    finish(policy, event, action, true, (fill.base_lots, current_lots))
 }
 
 fn finish(
@@ -301,6 +314,7 @@ fn finish(
     mut event: StepEvent,
     action: StepAction,
     resized: bool,
+    fill_share: (u64, u64),
 ) -> Result<StepOutcome, ProgramError> {
     policy.step_counter = policy
         .step_counter
@@ -311,5 +325,6 @@ fn finish(
         action,
         resized,
         event,
+        fill_share,
     })
 }

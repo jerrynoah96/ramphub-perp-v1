@@ -199,17 +199,42 @@ fn partial_fill_is_recorded_and_floor_matches_position() {
     let trader = h.stub_trader(&keys.trader);
     assert_eq!(trader.base_lots, 900);
     assert_eq!(trader.floor_size_lots, 900);
-    // The multiplier already moved to 7x; the next call resizes the rest.
+    // The tip is in proportion to the share that filled (REVIEW.md L-2).
+    assert_eq!(event.tip_paid, TIP * 100 / 495);
+    // The step down is not recorded as done: the multiplier on record stays
+    // 10x, so the next call finishes it whatever the band (REVIEW.md L-3).
+    assert_eq!(h.policy(&keys.policy).effective_multiplier, 1000);
     h.set_liquidity(0);
     h.advance_slots(1);
     h.set_price(ticks(97.0));
     let meta = expect_ok(h.rebalance(&crank, &keys));
     let event = step_events(&meta)[0];
-    assert_eq!(event.action, StepAction::BandRebalance as u8);
+    assert_eq!(event.action, StepAction::StepDown as u8);
+    assert_eq!(event.multiplier_after, 700);
+    assert_eq!(h.policy(&keys.policy).effective_multiplier, 700);
+    assert_eq!(event.tip_paid, TIP, "the rest filled in full");
     assert_eq!(
         h.stub_trader(&keys.trader).floor_size_lots as i64,
         event.base_lots_after
     );
+}
+
+/// REVIEW.md L-3: the rest of a partly filled step down still happens when
+/// what is left sits inside the band (it used to stay there for good).
+#[test]
+fn a_partly_filled_step_down_finishes_even_inside_the_band() {
+    let mut curve = fixture_curve();
+    curve.band_bps = 1_000;
+    let (mut h, _owner, keys, crank) = setup(curve);
+    // 470 of the 495 lots: 530 left, about 7.3x, inside 6.3x to 7.7x.
+    h.set_liquidity(470);
+    let first = move_and_rebalance(&mut h, &keys, &crank, ticks(97.0));
+    assert_eq!(first.base_lots_after, 530);
+    h.set_liquidity(0);
+    let second = move_and_rebalance(&mut h, &keys, &crank, ticks(97.0));
+    assert_eq!(second.action, StepAction::StepDown as u8);
+    assert!(second.base_lots_after < first.base_lots_after);
+    assert_eq!(h.policy(&keys.policy).effective_multiplier, 700);
 }
 
 #[test]
