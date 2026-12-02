@@ -218,7 +218,11 @@ add the repository secret `PHOENIX_MAINNET_RPC_URL`.
 
 ## B-009 Turn on Google sign-in in Privy's dashboard
 
-**Status:** open (2026-11-07). The app uses your Privy app
+**Status:** resolved (2026-11-07): Google is on, and
+`e2e/login.spec.ts` reaches Google's sign-in on desktop and phone. Before
+launch, add the real site's domain to the allowed domains (step 3).
+
+The app uses your Privy app
 `cmw0qijeb00gg0gjt4gvn8mgs` (D-055). Privy loads it, but answers "Login with
 Google not allowed" when someone clicks "Continue with Google", so the
 button shows "Google sign-in isn't turned on for this app yet".

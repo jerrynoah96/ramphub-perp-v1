@@ -214,7 +214,7 @@ floor resized each time, close, money back, savings report) is covered by
 - Google sign-in (D-055, 2026-11-07): "Continue with Google" through Privy
   creates a Solana wallet for users without one; browser wallets still
   connect the same way. "Add funds" and "Export wallet key" in the account
-  menu. Waits on Google being enabled in Privy's dashboard (B-009).
+  menu. Google is enabled in the owner's Privy app (B-009).
 - Internal security review (`REVIEW.md`): 2 high, 4 medium and 8 low
   findings plus hardening items, each reproduced or checked on Phoenix's
   binaries. All fixed with regression tests (D-043 to D-050), except L-6,
@@ -243,8 +243,8 @@ floor resized each time, close, money back, savings report) is covered by
 
 - The owner's items in BLOCKERS.md: B-005 (deploy keypair, upgrade
   authority) and B-007 (the mainnet smoke test, with approval); optionally
-  B-003 and B-006; B-008 so CI can run on GitHub; B-009 to turn on Google
-  sign-in in Privy's dashboard.
+  B-003 and B-006; B-008 so CI can run on GitHub; the real site's domain
+  in Privy's allowed domains before launch (B-009).
 
 ## Known issues
 
