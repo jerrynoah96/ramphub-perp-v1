@@ -351,7 +351,9 @@ owner's to take ([`BLOCKERS.md`](BLOCKERS.md)):
    trade's Phoenix trader through Phoenix's public API, then opens, steps
    down, steps up and closes a 15 USD trade (hard limit 20 USD). It was
    rehearsed on the local Phoenix exchange and waits for your approval.
-3. **An independent audit** before real users' funds.
+3. **An independent audit** before real users' funds. [`AUDIT.md`](AUDIT.md)
+   is the package for it: scope, invariants with where each is enforced and
+   tested, and where to look hardest.
 
 Mainnet Phoenix is gated, but no grant from Ellipsis Labs is needed: each
 trade's trader is enabled through Phoenix's public builder onboarding API

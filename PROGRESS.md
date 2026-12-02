@@ -179,6 +179,8 @@ floor resized each time, close, money back, savings report) is covered by
 - Operations (D-040): container images for the crank and indexer, a compose
   file and `deploy/OPERATIONS.md` (monitoring signals, incident playbooks).
   Built and run against the local Phoenix exchange.
+- Audit package: `AUDIT.md` (scope, instructions, invariants mapped to code
+  and tests, review priorities, accepted risks, reproducible build).
 
 - M12 (done): README.md with the curve rules and fixture tables, an
   architecture diagram, the trust model, setup, the local Phoenix stack,
