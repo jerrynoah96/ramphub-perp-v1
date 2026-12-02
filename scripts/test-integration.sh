@@ -25,6 +25,6 @@ export RISE_SDK_LOCALNET_REQUIRE_PROGRAMS=1
 cargo-build-sbf --manifest-path programs/ramphub-perp/Cargo.toml \
   --sbf-out-dir target/deploy
 cargo test -p ramphub-perp --lib
-for suite in phoenix_probe phoenix_integration phoenix_flight; do
+for suite in phoenix_probe phoenix_integration phoenix_markets phoenix_flight; do
   cargo test -p ramphub-perp --test "$suite" "$@" -- --test-threads=1
 done

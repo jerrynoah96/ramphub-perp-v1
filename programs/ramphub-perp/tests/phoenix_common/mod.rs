@@ -722,6 +722,38 @@ impl PhoenixHarness {
         }
     }
 
+    /// `long_curve` mirrored for a short: levels at +2% (7x) and +4% (5x)
+    /// as price rises against it, 8.5x at -2%, stop at +7%, starting at 8x.
+    /// The take-profit is at -5% rather than -10%: a short sized at 8.5x at
+    /// -10% would liquidate within the safety margin of the -2% level, which
+    /// the program rejects (highest safe 7.2x there on the fixture's SOL).
+    pub fn short_curve(&self, entry: f64) -> CurveSettings {
+        CurveSettings {
+            side: 1,
+            start_multiplier: 800,
+            stop_price: self.ticks(entry * 1.07),
+            take_profit_price: self.ticks(entry * 0.95),
+            checkpoints: vec![
+                CheckpointParam {
+                    price: self.ticks(entry * 1.02),
+                    multiplier: 700,
+                },
+                CheckpointParam {
+                    price: self.ticks(entry * 1.04),
+                    multiplier: 500,
+                },
+                CheckpointParam {
+                    price: self.ticks(entry * 0.98),
+                    multiplier: 850,
+                },
+            ],
+            recovery_buffer_bps: 0,
+            band_bps: 0,
+            safety_margin_bps: 200,
+            pullback: None,
+        }
+    }
+
     /// A gentler long curve with the default 10% rebalancing band, safe in
     /// every zone with leverage drifted to the band edge: 5x from entry,
     /// 4x below -2%, 3x below -4%, 6x above +2%, stop -7%, take-profit +10%.
