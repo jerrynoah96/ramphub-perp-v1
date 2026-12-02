@@ -268,6 +268,10 @@ pub struct Venue<'a> {
     active_trader_buffer: &'a [AccountInfo],
     /// Byte offset of this market's entry in the perp asset map.
     market_offset: usize,
+    /// The market is an active perp in the perp asset map. Only closing may
+    /// load a market Phoenix has closed, and every method reading the market
+    /// refuses then (REVIEW.md M-3).
+    market_active: bool,
     asset_id: u32,
 }
 
@@ -408,6 +412,7 @@ impl<'a> Venue<'a> {
             global_trader_index,
             active_trader_buffer,
             market_offset: 0,
+            market_active: false,
             asset_id: 0,
         };
         venue.validate()?;
@@ -433,15 +438,25 @@ impl<'a> Venue<'a> {
         )?;
 
         // The market: an active perp whose orderbook is the supplied account.
+        // In funding mode (closing) a market Phoenix has closed is accepted:
+        // Phoenix settles its positions before tombstoning it, and the
+        // collateral must still be able to leave. Its orderbook may be gone,
+        // so only its key is checked then, against the policy's market.
         require(self.perp_asset_map.is_owned_by(&PHOENIX_PROGRAM_ID))?;
-        require(self.orderbook.is_owned_by(&PHOENIX_PROGRAM_ID))?;
         {
             let data = self.perp_asset_map.try_borrow_data()?;
-            self.market_offset =
-                phoenix_layout::find_market(&data, self.orderbook.key()).ok_or_else(invalid)?;
-            self.asset_id = phoenix_layout::read_market(&data, self.market_offset)
-                .ok_or_else(invalid)?
-                .asset_id;
+            match phoenix_layout::find_market(&data, self.orderbook.key()) {
+                Some(offset) => {
+                    require(self.orderbook.is_owned_by(&PHOENIX_PROGRAM_ID))?;
+                    self.market_offset = offset;
+                    self.asset_id = phoenix_layout::read_market(&data, offset)
+                        .ok_or_else(invalid)?
+                        .asset_id;
+                    self.market_active = true;
+                }
+                None if self.funding.is_some() => self.market_active = false,
+                None => return Err(invalid()),
+            }
         }
 
         if let Some(funding) = &self.funding {
@@ -492,7 +507,21 @@ impl<'a> Venue<'a> {
         Ok(*self.funding()?.usdc_mint.key())
     }
 
+    /// Whether the market is an active perp (see `market_active`).
+    pub fn market_active(&self) -> bool {
+        self.market_active
+    }
+
+    fn require_market(&self) -> ProgramResult {
+        if self.market_active {
+            Ok(())
+        } else {
+            Err(RamphubError::InvalidVenueAccounts.into())
+        }
+    }
+
     pub fn market_snapshot(&self) -> Result<MarketSnapshot, ProgramError> {
+        self.require_market()?;
         let data = self.perp_asset_map.try_borrow_data()?;
         let market = phoenix_layout::read_market(&data, self.market_offset).ok_or_else(invalid)?;
         let max_multiplier = market.tier0_max_leverage.saturating_mul(100);
@@ -509,10 +538,28 @@ impl<'a> Venue<'a> {
 
     /// Signed child position in base lots.
     fn child_base_lots(&self) -> Result<i64, ProgramError> {
+        self.require_market()?;
+        self.settled_lots(self.asset_id)
+    }
+
+    /// The child holds no position in any asset.
+    fn child_is_flat(&self) -> Result<bool, ProgramError> {
         require(self.child_trader.is_owned_by(&PHOENIX_PROGRAM_ID))?;
         let data = self.child_trader.try_borrow_data()?;
         let trader = Trader::try_from_account_bytes(&data).map_err(|_| invalid())?;
-        let asset_id = self.asset_id as u64;
+        let flat = trader
+            .positions()
+            .all(|(_, position)| position.base_lot_position().as_inner() == 0);
+        Ok(flat)
+    }
+
+    /// Signed child position in `asset_id`, readable when the market is no
+    /// longer active (closing on a closed market).
+    pub fn settled_lots(&self, asset_id: u32) -> Result<i64, ProgramError> {
+        require(self.child_trader.is_owned_by(&PHOENIX_PROGRAM_ID))?;
+        let data = self.child_trader.try_borrow_data()?;
+        let trader = Trader::try_from_account_bytes(&data).map_err(|_| invalid())?;
+        let asset_id = asset_id as u64;
         Ok(trader
             .positions()
             .find(|(id, _)| *id == asset_id)
@@ -1310,6 +1357,7 @@ impl<'a> Venue<'a> {
         authority: &AccountInfo,
         authority_signer: &[Signer],
     ) -> ProgramResult {
+        self.require_market()?;
         if self.conditional_orders.data_is_empty() {
             return Ok(());
         }
@@ -1382,7 +1430,13 @@ impl<'a> Venue<'a> {
         token_program: &AccountInfo,
     ) -> Result<Withdrawal, ProgramError> {
         let funding = self.funding()?;
-        if self.child_base_lots()? != 0 {
+        let open = if self.market_active {
+            self.child_base_lots()? != 0
+        } else {
+            // A closed market: no position may remain in any asset.
+            !self.child_is_flat()?
+        };
+        if open {
             return Err(RamphubError::PositionStillOpen.into());
         }
         self.sweep_child(authority, authority_signer)?;

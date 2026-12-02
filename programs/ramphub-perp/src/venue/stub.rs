@@ -205,6 +205,16 @@ impl<'a> Venue<'a> {
         })
     }
 
+    /// The simulated market is always active.
+    pub fn market_active(&self) -> bool {
+        true
+    }
+
+    /// Signed position in base lots (the simulated venue has one market).
+    pub fn settled_lots(&self, _asset_id: u32) -> Result<i64, ProgramError> {
+        Ok(load::<StubTrader>(self.trader, &ID, &account::STUB_TRADER)?.base_lots)
+    }
+
     pub fn position(&self, market: &MarketSnapshot) -> Result<PositionSnapshot, ProgramError> {
         let trader = load::<StubTrader>(self.trader, &ID, &account::STUB_TRADER)?;
         Ok(PositionSnapshot {

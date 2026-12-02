@@ -99,33 +99,51 @@ pub fn process(accounts: &[AccountInfo], data: &[u8]) -> ProgramResult {
     ];
     let signer = [Signer::from(&authority_seeds[..])];
 
-    let market = venue.market_snapshot()?;
-    let position = venue.position(&market)?;
-    let lots = position.base_lots.unsigned_abs();
-    let notional_before = notional(position.base_lots, market.price_per_lot());
-    if already_closed && lots > 0 {
-        return Err(RamphubError::PositionStillOpen.into());
-    }
-    if lots > 0 {
-        let buy = side == Side::Short;
-        let fill = venue.place_order(
-            authority,
-            &signer,
-            OrderRequest {
-                buy,
-                base_lots: lots,
-                limit_price: slippage_limit(market.mark_price, buy, params.max_slippage_bps),
-                reduce_only: true,
-            },
-        )?;
-        if fill.base_lots < lots {
-            return Err(RamphubError::InsufficientLiquidity.into());
+    // `(price, lots before, notional before, forwarded)` for the receipt.
+    let (price, base_lots_before, notional_before, withdrawal) = if venue.market_active() {
+        let market = venue.market_snapshot()?;
+        let position = venue.position(&market)?;
+        let lots = position.base_lots.unsigned_abs();
+        let notional_before = notional(position.base_lots, market.price_per_lot());
+        if already_closed && lots > 0 {
+            return Err(RamphubError::PositionStillOpen.into());
         }
-    }
-    if !already_closed {
-        venue.cancel_floor(authority, &signer)?;
-    }
-    let withdrawal = venue.withdraw_all(authority, &signer, owner_collateral, token_program)?;
+        if lots > 0 {
+            let buy = side == Side::Short;
+            let fill = venue.place_order(
+                authority,
+                &signer,
+                OrderRequest {
+                    buy,
+                    base_lots: lots,
+                    limit_price: slippage_limit(market.mark_price, buy, params.max_slippage_bps),
+                    reduce_only: true,
+                },
+            )?;
+            if fill.base_lots < lots {
+                return Err(RamphubError::InsufficientLiquidity.into());
+            }
+        }
+        if !already_closed {
+            venue.cancel_floor(authority, &signer)?;
+        }
+        let withdrawal = venue.withdraw_all(authority, &signer, owner_collateral, token_program)?;
+        (
+            market.mark_price,
+            position.base_lots,
+            notional_before,
+            withdrawal,
+        )
+    } else {
+        // Phoenix closed the market (REVIEW.md M-3). It settles positions
+        // before tombstoning a market, so with nothing left in this policy's
+        // asset the collateral leaves without trading or touching the floor.
+        if venue.settled_lots(policy.asset_id)? != 0 {
+            return Err(RamphubError::PositionStillOpen.into());
+        }
+        let withdrawal = venue.withdraw_all(authority, &signer, owner_collateral, token_program)?;
+        (policy.last_price, 0, 0, withdrawal)
+    };
     let withdrawn = withdrawal.forwarded;
     if already_closed && withdrawn == 0 {
         return Err(if withdrawal.pending {
@@ -139,7 +157,7 @@ pub fn process(accounts: &[AccountInfo], data: &[u8]) -> ProgramResult {
     policy.status = PolicyStatus::Closed as u8;
     policy.position_base_lots = 0;
     policy.last_equity = i64::try_from(withdrawn).unwrap_or(i64::MAX);
-    policy.last_price = market.mark_price;
+    policy.last_price = price;
     policy.last_update_slot = clock.slot;
     policy.step_counter = policy
         .step_counter
@@ -148,10 +166,10 @@ pub fn process(accounts: &[AccountInfo], data: &[u8]) -> ProgramResult {
     let event = StepEvent {
         policy: *policy_info.key(),
         step_index: policy.step_counter,
-        price: market.mark_price,
+        price,
         notional_before: notional_u64(notional_before),
         notional_after: 0,
-        base_lots_before: position.base_lots,
+        base_lots_before,
         base_lots_after: 0,
         equity: policy.last_equity,
         slot: clock.slot,

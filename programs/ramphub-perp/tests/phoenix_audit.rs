@@ -231,26 +231,9 @@ fn the_staleness_limit_cannot_go_below_phoenix_window() {
     expect_ok(h.send(vec![ok], "ramphub-admin"));
 }
 
-/// Review finding: closing requires the market to be an active perp in the
-/// perp asset map, so collateral of a policy on a tombstoned market cannot
-/// leave even when it holds no position.
-#[test]
-#[ignore = "REVIEW.md M-3: fails until fixed"]
-fn a_tombstoned_market_must_not_lock_the_collateral() {
-    let Some(mut h) = PhoenixHarness::setup("SOL") else {
-        return;
-    };
-    let (keys, _) = h.open_policy("owner-tomb", COLLATERAL, h.long_curve(ENTRY));
-    // Close the position natively (the floor) so nothing is left to trade.
-    h.ping_conditionals(&keys);
-    h.move_price(ENTRY * 0.92);
-    let (index, _) = h.active_conditionals(&keys)[0];
-    expect_ok(h.execute_conditional(&keys, index, phoenix_rise::ix::types::Direction::LessThan));
-    expect_ok(h.crank(&keys));
-    h.advance_slots(DEPOSIT_COOLDOWN_SLOTS);
-    h.move_price(ENTRY * 0.92);
-
-    // Phoenix tombstones the market (perp asset map entry byte 1466).
+/// Tombstone the policy's market in the perp asset map, as Phoenix does
+/// after closing a market and settling its positions.
+fn tombstone(h: &mut PhoenixHarness) {
     let map =
         phoenix_rise_litesvm_test::parse_pubkey(&h.ctx.fixture.addresses.perp_asset_map).unwrap();
     let mut account = h.ctx.svm.get_account(&map).unwrap();
@@ -259,10 +242,57 @@ fn a_tombstoned_market_must_not_lock_the_collateral() {
             .expect("market entry");
     account.data[offset + 1_466] = 1;
     h.ctx.svm.set_account(map, account).unwrap();
+}
 
-    let close = h.send(vec![h.close_policy_ix(&keys, 200)], "owner-tomb");
-    eprintln!("close on a tombstoned market: {:?}", custom_error(&close));
-    assert!(close.is_ok(), "the owner must be able to withdraw");
+/// REVIEW.md M-3: when Phoenix has closed and tombstoned the market and the
+/// policy holds no position, the owner still gets the collateral back.
+#[test]
+fn a_tombstoned_market_does_not_lock_the_collateral() {
+    let Some(mut h) = PhoenixHarness::setup("SOL") else {
+        return;
+    };
+    let (keys, _) = h.open_policy("owner-tomb", COLLATERAL, h.long_curve(ENTRY));
+    // The position is closed first (here by its native floor).
+    h.ping_conditionals(&keys);
+    h.move_price(ENTRY * 0.92);
+    let (index, _) = h.active_conditionals(&keys)[0];
+    expect_ok(h.execute_conditional(&keys, index, phoenix_rise::ix::types::Direction::LessThan));
+    expect_ok(h.crank(&keys));
+    h.advance_slots(DEPOSIT_COOLDOWN_SLOTS);
+    h.move_price(ENTRY * 0.92);
+    tombstone(&mut h);
+
+    // Trading on the closed market is refused.
+    expect_error(h.crank(&keys), RamphubError::InvalidVenueAccounts as u32);
+    let meta = expect_ok(h.send(vec![h.close_policy_ix(&keys, 200)], "owner-tomb"));
+    let returned = h.token_balance(&keys.owner_usdc) - 9 * COLLATERAL;
+    assert!(returned > 0, "collateral returned");
+    let event = step_events(&meta)[0];
+    assert_eq!(event.equity as u64, returned);
+    assert_eq!(
+        h.policy(&keys).status(),
+        Some(ramphub_perp::state::policy::PolicyStatus::Closed)
+    );
+    assert_eq!(h.token_balance(&keys.authority_usdc), 0);
+    assert_eq!(h.token_balance(&keys.authority_phoenix), 0);
+}
+
+/// REVIEW.md M-3: with a position still open on the closed market, closing
+/// waits for Phoenix to settle it; nothing leaves.
+#[test]
+fn a_tombstoned_market_with_an_open_position_waits_for_settlement() {
+    let Some(mut h) = PhoenixHarness::setup("SOL") else {
+        return;
+    };
+    let (keys, _) = h.open_policy("owner-tomb-open", COLLATERAL, h.long_curve(ENTRY));
+    h.advance_slots(DEPOSIT_COOLDOWN_SLOTS);
+    h.move_price(ENTRY);
+    tombstone(&mut h);
+    expect_error(
+        h.send(vec![h.close_policy_ix(&keys, 200)], "owner-tomb-open"),
+        RamphubError::PositionStillOpen as u32,
+    );
+    assert_eq!(h.token_balance(&keys.owner_usdc), 9 * COLLATERAL);
 }
 
 /// The child's subaccount must be 1 to 100 (Rise's encoder limit).
