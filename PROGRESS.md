@@ -16,7 +16,7 @@
 | 9   | Usability acceptance tests and polish                       | done                          | v0.7-usability       |
 | 10  | Threat model, fuzz and property tests, security checklist   | done                          | v0.9-security        |
 | 11  | Devnet or mainnet smoke test                                | script ready (B-007)          | v0.10-smoke          |
-| 12  | README, architecture, trust model, roadmap, demo script     | not started                   |                      |
+| 12  | README, architecture, trust model, roadmap, demo script     | done                          | v0.11-readme         |
 
 ## Done
 
@@ -157,10 +157,29 @@ floor resized each time, close, money back, savings report) is covered by
   run waits for the owner's approval in BLOCKERS.md B-007 (with B-003 and
   B-005).
 
+- M12 (done): README.md with the curve rules and fixture tables, an
+  architecture diagram, the trust model, setup, the local Phoenix stack,
+  testing, a 3-minute demo script, what is left before mainnet and the
+  roadmap.
+
+## Definition of Done
+
+| Item                                                                                                                                                                            | Status                                                                                                                        |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| Curve-math fixtures pass in Rust and TypeScript from shared vectors                                                                                                             | Done (`test-vectors/curve-math*.json`)                                                                                        |
+| Program unit, integration, property and fuzz tests pass against the real Phoenix programs on the local harness                                                                  | Done: 18 integration, 5 Flight, 5 probe tests on the live binaries; property tests on curve math and on instruction sequences |
+| In the browser: create with a preset or custom curve, step down, step up and pullback cap by the crank, floor resized each time, close with all collateral back, savings report | Done on the local Phoenix exchange (`e2e/position.spec.ts`, desktop and 375 px)                                               |
+| All usability acceptance tests pass                                                                                                                                             | Done (self-review above; suite passes on the local Phoenix exchange)                                                          |
+| Mainnet smoke-test script ready, run with approval or listed in BLOCKERS.md                                                                                                     | Ready, listed as B-007 (rehearsed locally)                                                                                    |
+| No instruction lets anyone but the owner withdraw; THREAT_MODEL.md documents every trust assumption                                                                             | Done                                                                                                                          |
+| Frequent, well-described commits, all by jerrynoah96, no attribution trailers                                                                                                   | Done (checked before every push)                                                                                              |
+| PROGRESS.md complete; BLOCKERS.md lists what needs the owner; DECISIONS.md explains the tradeoffs                                                                               | Done (D-001 to D-036)                                                                                                         |
+
 ## Next
 
-- M12: README (architecture diagram, setup, how the curve works with the
-  fixture tables, trust model, roadmap, 3-minute demo script).
+- The owner's items in BLOCKERS.md: B-003 (Phoenix onboarding), B-005
+  (deploy keypair, upgrade authority), B-007 (the mainnet smoke test, with
+  approval), optionally B-006.
 
 ## Known issues
 
