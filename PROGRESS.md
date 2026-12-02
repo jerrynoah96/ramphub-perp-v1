@@ -14,7 +14,7 @@
 | 7   | Frontend: new trade, curve editor, what-if, position, close | done                          | v0.6-frontend        |
 | 8   | Replay page                                                 | done                          | v0.8-replay          |
 | 9   | Usability acceptance tests and polish                       | done                          | v0.7-usability       |
-| 10  | Threat model, fuzz and property tests, security checklist   | not started                   |                      |
+| 10  | Threat model, fuzz and property tests, security checklist   | done                          | v0.9-security        |
 | 11  | Devnet or mainnet smoke test                                | not started                   |                      |
 | 12  | README, architecture, trust model, roadmap, demo script     | not started                   |                      |
 
@@ -142,11 +142,21 @@ floor resized each time, close, money back, savings report) is covered by
   time, close and withdraw, savings report); the order book and funding
   panels were checked against live data.
 
+- M10 (done): `THREAT_MODEL.md` (assets, actors, who enforces what, every
+  threat with mitigation, residual risk and tests, security checklist);
+  property tests on random instruction sequences (`tests/stub_properties.rs`,
+  invariants after every operation, 300 cases pass); the remaining rebalance
+  rules on the real binaries (real-Phoenix integration suite: 18 tests);
+  compute measured per instruction (D-035, at most 330,445 units); D-010 and
+  D-011 refreshed with live parameters.
+
 ## Next
 
-- M10: THREAT_MODEL.md, fuzz/property tests on instruction sequences,
-  real-Phoenix tests for band, pullback, peak-only, stale price, unsafe curve
-  and non-owner withdraw, refreshed D-010/D-011.
+- M11: mainnet smoke-test script (open, step down, step up, close with under
+  20 USD), listed in BLOCKERS.md for the owner's approval; never run without
+  it.
+- M12: README (architecture diagram, setup, how the curve works with the
+  fixture tables, trust model, roadmap, 3-minute demo script).
 
 ## Known issues
 
@@ -154,8 +164,7 @@ floor resized each time, close, money back, savings report) is covered by
   Solana mainnet RPC (program dumps, cached 24 h in `.phoenix-bpf/`) and to
   perp-api.phoenix.trade (live data).
 - A price gap of more than 50% through the stop still leaves the native
-  floor unfilled until a rebalance or the owner closes (D-028; THREAT_MODEL
-  entry pending in M10).
-- Live Phoenix parameters differ from the values recorded in D-010/D-011
-  (taker fee 3.5 bps, SOL and ETH 25x, BTC 40x): fee-enabled vectors and the
-  docs are refreshed in M10.
+  floor unfilled until a rebalance or the owner closes (D-028, THREAT_MODEL.md).
+- The program is upgradeable: the upgrade authority should be a multisig
+  with a timelock, or the program made immutable, before real funds
+  (THREAT_MODEL.md).
