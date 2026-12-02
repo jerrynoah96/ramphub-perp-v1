@@ -29,19 +29,22 @@ export interface AppConfig {
   phoenixApiUrl: string;
 }
 
+/** An empty variable (as `.env.example` leaves them) counts as unset. */
+const set = (value: string | undefined) => (value ? value : undefined);
+
 const cluster: ClusterName = process.env.NEXT_PUBLIC_CLUSTER === "mainnet" ? "mainnet" : "localnet";
 
 export const config: AppConfig = {
   cluster,
   rpcUrl:
-    process.env.NEXT_PUBLIC_RPC_URL ??
+    set(process.env.NEXT_PUBLIC_RPC_URL) ??
     (cluster === "mainnet" ? "https://api.mainnet-beta.solana.com" : "http://127.0.0.1:8899"),
   indexerUrl:
-    process.env.NEXT_PUBLIC_INDEXER_URL ??
+    set(process.env.NEXT_PUBLIC_INDEXER_URL) ??
     (cluster === "localnet" ? "http://127.0.0.1:8787" : null),
   controlUrl:
     cluster === "localnet"
-      ? (process.env.NEXT_PUBLIC_LOCALNET_CONTROL_URL ?? "http://127.0.0.1:8788")
+      ? (set(process.env.NEXT_PUBLIC_LOCALNET_CONTROL_URL) ?? "http://127.0.0.1:8788")
       : null,
   programId: process.env.NEXT_PUBLIC_PROGRAM_ID
     ? address(process.env.NEXT_PUBLIC_PROGRAM_ID)
@@ -50,7 +53,7 @@ export const config: AppConfig = {
     ? address(process.env.NEXT_PUBLIC_LOOKUP_TABLE)
     : null,
   chain: cluster === "mainnet" ? "solana:mainnet" : "solana:localnet",
-  phoenixApiUrl: process.env.NEXT_PUBLIC_PHOENIX_API_URL ?? "https://perp-api.phoenix.trade",
+  phoenixApiUrl: set(process.env.NEXT_PUBLIC_PHOENIX_API_URL) ?? "https://perp-api.phoenix.trade",
 };
 
 /** Solana Explorer link for a transaction or account on this cluster. */
