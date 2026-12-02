@@ -163,8 +163,9 @@ export function TradeTerminal() {
       slippageBps: inputs.slippageBps,
       ...(view.limit !== null ? { limitPrice: view.limit } : {}),
     });
-    // Phoenix's onboarding API sets up this trade's own trading account first.
-    if (signer) {
+    // Phoenix's onboarding API sets up this trade's own trading account first
+    // (the simulated venue needs none).
+    if (signer && market.venue === "phoenix") {
       setSettingUp(true);
       const id = toast.loading("Setting up your Phoenix trading account", {
         description: "Confirm in your wallet.",
