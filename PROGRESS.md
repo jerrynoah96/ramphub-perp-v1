@@ -179,6 +179,11 @@ floor resized each time, close, money back, savings report) is covered by
 - Operations (D-040): container images for the crank and indexer, a compose
   file and `deploy/OPERATIONS.md` (monitoring signals, incident playbooks).
   Built and run against the local Phoenix exchange.
+- Phoenix beta build (D-041): the `phoenix-beta` feature, `PHOENIX_ENV` in
+  the SDK and tools, exchange keys read from the chain, and every beta
+  address checked against Rise and on mainnet (read-only; Hawkeye's view
+  simulated). This found and fixed a wrong mainnet USDC mint in the SDK. A
+  beta smoke test still needs Ellipsis Labs (test USDC, onboarding).
 - Audit package: `AUDIT.md` (scope, instructions, invariants mapped to code
   and tests, review priorities, accepted risks, reproducible build).
 

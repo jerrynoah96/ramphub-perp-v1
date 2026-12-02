@@ -184,9 +184,13 @@ API (D-037), so this also confirms that route on mainnet. Use
 
 **Option without real USDC:** Phoenix is not on devnet, but its beta
 deployment runs on mainnet with test USDC (`DPTSTVhvfzQhY8pAJL5EeqfZxf9aNKTmHErfG4R3Z1SE`,
-minted by Phoenix). If Ellipsis Labs gives access and test USDC, a build of
-the program pointed at the beta addresses could run the same smoke test for
-SOL fees only (D-036). Ask them alongside B-003.
+minted by Phoenix). The beta build is ready (D-041): `PHOENIX_ENV=beta` with
+the deploy script builds and deploys the program for the beta under its own
+program id, and the same variable points the admin tool at it. The exchange
+keys come from `ramphub-admin exchange-keys`. What it still needs from
+Ellipsis Labs: test USDC, and onboarding of the policy traders on the beta
+(it is gated, and the public onboarding API serves production). Then the
+smoke test costs SOL fees only (D-036). Ask them alongside B-003.
 The script prints each step's signature, leverage and equity, and at the end
 the USDC and SOL spent.
 

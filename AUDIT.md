@@ -18,7 +18,7 @@ excluding unit-test modules)
 
 | Path                                       | Lines | What it is                                                                                         |
 | ------------------------------------------ | ----: | -------------------------------------------------------------------------------------------------- |
-| `programs/ramphub-perp/src` (minus `stub`) | 3,510 | The Solana program, Pinocchio 0.9.3                                                                |
+| `programs/ramphub-perp/src` (minus `stub`) | 3,540 | The Solana program, Pinocchio 0.9.3                                                                |
 | `crates/curve-math/src`                    | 1,304 | The curve engine (no_std): evaluation, recovery buffer, pullback, band, per-zone safety validation |
 
 Most of the program's surface is in `venue/phoenix.rs` (Phoenix CPI) and the
@@ -40,6 +40,10 @@ wallet signs):
   (D-039).
 - `apps/web/lib/actions.ts`: the instructions the web app asks a wallet to
   sign.
+
+**The `phoenix-beta` feature** (D-041) swaps only the Phoenix-specific
+address constants in `venue/phoenix.rs` and `venue/phoenix_flight.rs` for
+Phoenix's beta deployment. Please confirm that nothing else depends on it.
 
 **External dependencies, trusted rather than reviewed:** Phoenix Eternal,
 Ember, Hawkeye and Flight (Ellipsis Labs), and the Rise SDK crates 0.6.12

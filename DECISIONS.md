@@ -846,3 +846,56 @@ repository is tested with). `deploy/compose.yml` runs both. The runbook is
 - **Rejected:** bundling to one JavaScript file (CommonJS/ESM interop risk
   for no gain at this size); baking the RPC URL or the keypair into the
   image.
+
+## D-041 A build for Phoenix's beta deployment, chosen at compile time
+
+Phoenix runs a beta deployment on mainnet with test USDC. What the program
+relies on was checked read-only on 2026-10-06:
+
+- **The beta exists and is complete.** Program `phDEVv4…`, global config
+  `3CkM38…`, gated like production (same status byte). Ember's state and
+  vault for it convert test USDC `DPTST…` into the beta's canonical mint
+  `pHUSD…`. Flight's global state for it exists, and both arena headers
+  hold one arena.
+- **Markets differ from production:** SOL (15x), BTC (20x), XAU, NVDA and
+  others, but no ETH.
+- **Hawkeye serves the beta.** Its views take the Phoenix program and global
+  config as accounts; a simulated `view_bbo` on beta SOL returned data.
+- **There is no beta API.** `ramphub-admin exchange-keys` rebuilds the
+  API's exchange-keys view from the chain. For production its output is
+  identical to the API's.
+
+**Program:** `--features phoenix-beta` swaps the seven Phoenix-specific
+constants: program, log authority, global config, Ember state and vault,
+Flight global state and onboarding authority. Rise's CPI helpers invoke
+whichever Phoenix program account they are given, and the program pins that
+account to these constants, so nothing else changes. The binary holds only
+the beta's Phoenix id (and the default build only production's). The feature
+cannot be combined with `stub-venue` (compile error).
+
+**Tests:** `PHOENIX_ENV=beta cargo test -p ramphub-perp --lib --features
+phoenix-beta` checks every beta constant against Rise's own beta
+derivations. A guard test fails if the build and `PHOENIX_ENV` disagree;
+seven tests fail if a beta build is tested as production.
+
+**Off-chain:** the SDK's `PHOENIX_DEPLOYMENTS` holds both sets of addresses.
+`PHOENIX_ENV=beta` (`NEXT_PUBLIC_PHOENIX_ENV` in the web build, inlined by
+Next.js) selects the beta when the SDK loads, as Rise does. The codec
+vectors now carry both sets from Rise (`phoenixAddresses`), and the SDK is
+tested against them. That test found the SDK's mainnet USDC mint was wrong
+(`EPjFWdd5…ZsFxw9…`, not `EPjFWdd5…N1xzy…`). The web app on mainnet and
+the smoke test would have built transactions the program rejects; no funds
+were at risk. Fixed. `PHOENIX_ENV=beta scripts/deploy/deploy.sh …` builds
+the beta program (verifiably too) and runs the admin steps against the
+beta.
+
+- **Not verified:** the real-Phoenix suites and the local exchange run the
+  production program ids (the Rise fixture), so the beta build is covered
+  by its unit tests, the binary check and the on-chain reads above.
+- **Onboarding on the beta:** it is gated, and Phoenix's public onboarding
+  API builds for production. A beta smoke test still needs Ellipsis Labs to
+  onboard (or a beta API); see BLOCKERS.md B-007.
+- **Rejected:** a Phoenix program id in the runtime config, which would let
+  an admin point the program at a fake "Phoenix" holding users' collateral
+  (D-015 forbids any admin path to funds); a fork of the program for the
+  beta.
