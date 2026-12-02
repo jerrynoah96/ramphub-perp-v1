@@ -16,6 +16,7 @@ import {
 } from "@solana-program/address-lookup-table";
 import {
   createKeyPairSignerFromBytes,
+  address,
   createSolanaRpc,
   fetchAddressesForLookupTables,
   type Address,
@@ -49,6 +50,7 @@ import {
 
 import { configDiff, initializeParams, loadCluster, type Cluster } from "./cluster.js";
 import { runSmoke } from "./smoke.js";
+import { exportForSquads } from "./squads.js";
 
 const USAGE = `ramphub-admin <command> --config config/<cluster>.json [--keypair <path>] [--send]
 
@@ -57,6 +59,10 @@ const USAGE = `ramphub-admin <command> --config config/<cluster>.json [--keypair
   update-config         write the file's config section (keypair: the config admin)
   set-onboarder         let the program's onboarder PDA co-sign Flight onboarding
                         (keypair: the Flight builder authority)
+
+  For these three, --authority <Squads vault> replaces --keypair: the command
+  simulates the transaction with the vault signing and prints it for Squads
+  (Transaction Builder, "Import base58 encoded tx"). It never signs or sends.
   create-lookup-table   create the cluster's address lookup table (keypair pays and owns it)
   smoke                 one small protected trade through open, step down, step up and close
                         (keypair: the trader; --usd <=20, default 10; --market SOL;
@@ -130,6 +136,41 @@ async function submit(
   print({ sent: await sendInstructions(rpc, signer, instructions) });
 }
 
+/**
+ * The authority of an authority-signed command: a local keypair, or a Squads
+ * vault (`--authority`) whose transaction is printed for the multisig.
+ */
+async function authority(values: {
+  keypair?: string;
+  authority?: string;
+  send?: boolean;
+}): Promise<{ address: Address; signer: KeyPairSigner | null }> {
+  if (values.authority === undefined) {
+    const signer = await loadKeypair(values.keypair);
+    return { address: signer.address, signer };
+  }
+  if (values.keypair !== undefined || values.send) {
+    throw new Error("--authority prints a transaction for the multisig; drop --keypair and --send");
+  }
+  return { address: address(values.authority), signer: null };
+}
+
+/** Sign locally (simulate or send), or print the transaction for Squads. */
+async function run(
+  rpc: Rpc<SolanaRpcApi>,
+  by: { address: Address; signer: KeyPairSigner | null },
+  instructions: Instruction[],
+  send: boolean,
+): Promise<void> {
+  if (by.signer) return submit(rpc, by.signer, instructions, send);
+  const exported = await exportForSquads(rpc, by.address, instructions);
+  print({
+    squads: "Transaction Builder → Add instruction → Import base58 encoded tx",
+    ...exported,
+  });
+  if (!exported.simulation.ok) process.exitCode = 1;
+}
+
 async function main(argv: string[]) {
   const { values, positionals } = parseArgs({
     args: argv,
@@ -137,6 +178,7 @@ async function main(argv: string[]) {
     options: {
       config: { type: "string" },
       keypair: { type: "string" },
+      authority: { type: "string" },
       send: { type: "boolean", default: false },
       usd: { type: "string", default: "10" },
       market: { type: "string", default: "SOL" },
@@ -164,39 +206,39 @@ async function main(argv: string[]) {
       return;
     }
     case "init-config": {
-      const signer = await loadKeypair(values.keypair);
+      const by = await authority(values);
       const ix = await initializeConfigInstruction({
-        admin: signer.address,
+        admin: by.address,
         programData: (await findProgramDataAddress(cluster.programId)).address,
         params: initializeParams(cluster),
         programId: cluster.programId,
       });
-      return submit(rpc, signer, [ix], values.send);
+      return run(rpc, by, [ix], values.send);
     }
     case "update-config": {
-      const signer = await loadKeypair(values.keypair);
+      const by = await authority(values);
       const onChain = await readConfig(cluster, rpc);
       if (!onChain) throw new Error("config not initialized; run init-config first");
-      if (onChain.admin !== signer.address) {
-        throw new Error(`the config admin is ${onChain.admin}, not ${signer.address}`);
+      if (onChain.admin !== by.address) {
+        throw new Error(`the config admin is ${onChain.admin}, not ${by.address}`);
       }
       print({ changes: configDiff(onChain, cluster.update) });
       const ix = await updateConfigInstruction({
-        admin: signer.address,
+        admin: by.address,
         params: cluster.update,
         programId: cluster.programId,
       });
-      return submit(rpc, signer, [ix], values.send);
+      return run(rpc, by, [ix], values.send);
     }
     case "set-onboarder": {
-      const signer = await loadKeypair(values.keypair);
+      const by = await authority(values);
       const onboarder = (await findOnboarderAddress(cluster.programId)).address;
-      print({ builderAuthority: signer.address, onboarderSigner: onboarder });
+      print({ builderAuthority: by.address, onboarderSigner: onboarder });
       const ix = await setOnboarderSignerInstruction({
-        builderAuthority: signer.address,
+        builderAuthority: by.address,
         signer: onboarder,
       });
-      return submit(rpc, signer, [ix], values.send);
+      return run(rpc, by, [ix], values.send);
     }
     case "smoke": {
       const owner = await loadKeypair(values.keypair);
