@@ -70,6 +70,14 @@ describe("planTick", () => {
     expect(due[0]!.expectedTip).toBe(5_000n);
   });
 
+  it("closes past the stop first, whatever the tip", () => {
+    const { due } = plan([entry(1), entry(2)], 89, {
+      tipVaultBalances: new Map([[fakeAddress(1), TIP_VAULT_RENT_MINIMUM + 10n]]),
+    });
+    expect(due.map((c) => c.preview.kind)).toEqual(["pastTrigger", "pastTrigger"]);
+    expect(due.find((c) => c.address === fakeAddress(1))!.expectedTip).toBe(10n);
+  });
+
   it("skips resizes whose tip is below the minimum", () => {
     const { due, skipped } = plan([entry(1)], 97, {
       tipVaultBalances: new Map([[fakeAddress(1), TIP_VAULT_RENT_MINIMUM + 4_999n]]),

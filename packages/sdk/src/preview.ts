@@ -8,7 +8,9 @@
  */
 
 import {
+  adverseReached,
   evaluate,
+  favourableReached,
   newCurve,
   planResize,
   statesEqual,
@@ -83,6 +85,13 @@ export type StepPreview =
   | { kind: "stale" }
   | { kind: "invalidCurve" }
   | { kind: "floorHit" }
+  /**
+   * At or past the stop or the take-profit with the position still open: the
+   * program closes it (D-028, REVIEW.md L-5).
+   */
+  | { kind: "pastTrigger"; trigger: "stop" | "takeProfit"; currentLots: bigint }
+  /** Past a trigger, but this policy already resized in this slot. */
+  | { kind: "sameSlotClose" }
   | { kind: "nothing"; evaluation: Evaluation }
   | { kind: "stateUpdate"; evaluation: Evaluation }
   | { kind: "sameSlot"; evaluation: Evaluation; targetLots: bigint }
@@ -104,6 +113,18 @@ export function previewStep(policy: Policy, input: PreviewInput): StepPreview {
   }
   const lots = input.positionBaseLots ?? policy.positionBaseLots;
   if (lots === 0n) return { kind: "floorHit" };
+  const side = policy.side === 0 ? "long" : "short";
+  if (adverseReached(side, market.markPrice, policy.stopPrice)) {
+    if (policy.lastResizeSlot === input.slot) return { kind: "sameSlotClose" };
+    return { kind: "pastTrigger", trigger: "stop", currentLots: abs(lots) };
+  }
+  if (
+    policy.takeProfitPrice !== 0n &&
+    favourableReached(side, market.markPrice, policy.takeProfitPrice)
+  ) {
+    if (policy.lastResizeSlot === input.slot) return { kind: "sameSlotClose" };
+    return { kind: "pastTrigger", trigger: "takeProfit", currentLots: abs(lots) };
+  }
   const curve = policyCurve(policy);
   if (!curve.ok) return { kind: "invalidCurve" };
 
@@ -137,5 +158,10 @@ export function previewStep(policy: Policy, input: PreviewInput): StepPreview {
 
 /** Whether a permissionless `rebalance` is expected to succeed. */
 export function rebalanceDue(preview: StepPreview): boolean {
-  return preview.kind === "resize" || preview.kind === "stateUpdate" || preview.kind === "floorHit";
+  return (
+    preview.kind === "resize" ||
+    preview.kind === "stateUpdate" ||
+    preview.kind === "floorHit" ||
+    preview.kind === "pastTrigger"
+  );
 }

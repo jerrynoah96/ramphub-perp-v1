@@ -91,6 +91,18 @@ describe("previewStep", () => {
     expect(rebalanceDue(preview)).toBe(true);
   });
 
+  it("closes past the stop or the take-profit while the position is open", () => {
+    // The fixture policy: stop 90, take-profit 110, 1000 lots.
+    const pastStop = previewStep(fixturePolicy(), input(89));
+    expect(pastStop).toEqual({ kind: "pastTrigger", trigger: "stop", currentLots: 1_000n });
+    expect(rebalanceDue(pastStop)).toBe(true);
+    const pastTp = previewStep(fixturePolicy(), input(111));
+    expect(pastTp).toEqual({ kind: "pastTrigger", trigger: "takeProfit", currentLots: 1_000n });
+    const sameSlot = previewStep({ ...fixturePolicy(), lastResizeSlot: input(89).slot }, input(89));
+    expect(sameSlot.kind).toBe("sameSlotClose");
+    expect(rebalanceDue(sameSlot)).toBe(false);
+  });
+
   it("steps up to 12x at 103", () => {
     const preview = previewStep(fixturePolicy(), input(103));
     expect(preview.kind).toBe("resize");
