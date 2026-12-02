@@ -4,3 +4,5 @@ v0.2-program-stubbed	83f00a88370123e8acf811afd238e9be07e5a577	Milestone 3: progr
 v0.3-phoenix-cpi	2cc5cd7f76eaa8d14d7b2c308a302b5cff92dfd5	Milestone 4: Phoenix CPI venue and integration tests
 v0.4-flight	4e2dc2bd0d8fcb6f14b32cc328c53dbd60742abd	Milestone 5: Flight routing, protocol fee and PDA onboarding
 v0.5-crank-indexer	827c61d6da7e20a2754cff5c9c1ff8eb466b6524	Milestone 6: permissionless crank, local cluster, admin tooling and read-only indexer
+v0.6-frontend	ea5b520c4c1c516137baa31ec4b33c2052712f5a	Milestone 7: frontend (terminal, positions, landing, tour, order book)
+v0.7-usability	3b84ae8c87afb61bcef2d73143f0fd7a601fc0bf	Milestone 9: usability acceptance tests, accessibility and polish
