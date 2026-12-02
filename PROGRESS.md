@@ -191,6 +191,11 @@ floor resized each time, close, money back, savings report) is covered by
   the local cluster's Phoenix WebSocket client (recursion on error).
 - Audit package: `AUDIT.md` (scope, instructions, invariants mapped to code
   and tests, review priorities, accepted risks, reproducible build).
+- Internal security review (`REVIEW.md`): 2 high, 4 medium and 8 low
+  findings plus hardening items, each reproduced or checked on Phoenix's
+  binaries. All fixed with regression tests (D-043 to D-050), except L-6,
+  mitigated with a 3% slippage cap, and L-8, documented (an optional
+  onboarding path). Hardening items 1, 3 and 9 fixed; the rest documented.
 
 - M12 (done): README.md with the curve rules and fixture tables, an
   architecture diagram, the trust model, setup, the local Phoenix stack,

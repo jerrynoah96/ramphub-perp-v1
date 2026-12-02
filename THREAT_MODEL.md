@@ -40,7 +40,8 @@ tests that cover it. Decision numbers (D-0xx) refer to `DECISIONS.md`.
 - Curves are validated for safety at creation and on every edit, zone by zone
   (D-014): an unsafe curve is rejected before any money moves.
 - Prices older than the config's limit are rejected (`StalePrice`, D-008).
-- Every order is bounded: trades by the policy's slippage (at most 10%), the
+- Every order is bounded: trades by the policy's slippage (at most 3%; the
+  owner's own close up to 10%, D-049), the
   native stop down to where the position would be liquidated anyway, and
   never more than 50% past its trigger (D-028, D-047).
 - A rebalance that changes nothing fails (`NothingToDo`); at most one resize
@@ -95,12 +96,20 @@ If no crank records a new peak, the trigger is measured from a lower peak.
 
 _Mitigations:_ peak-only updates are accepted without a tip (anyone may pay
 the fee to record a peak), and the open-source crank submits them
-(`--state-updates all`).
+(`--state-updates all`). When Phoenix refuses a resize (margin, a market
+mode, no liquidity, a Flight outage for an increase), the whole call
+reverts, so `rebalance` takes a `record_only` flag: it saves the peak,
+arming, latch, pullback and up-level state without trading or a tip, and
+keeps the multiplier on record so the resize stays due. The crank sends it
+when a resize fails (D-048, REVIEW.md L-4).
 
 _Residual:_ fail-safe. A missed peak delays the cap (less protection after a
 run-up), never increases leverage. The cap is removed only by a new peak.
 
 _Tests:_ `peak_only_update_succeeds_without_tip` (stub and real Phoenix),
+`record_only_keeps_the_peak_and_leaves_the_resize_due` (stub),
+`a_broken_flight_builder_never_stops_a_step_down` (real Phoenix: a refused
+step up, then record-only), the record-only operation in `stub_properties`,
 `pullback_caps_and_releases_on_new_peak`,
 `pullback_caps_after_a_dip_from_the_peak_and_releases_on_a_new_peak` (real
 Phoenix).
@@ -122,7 +131,9 @@ most one resize each way.
 _Residual:_ a position here is exposed to manipulation of Phoenix's mark
 exactly as any Phoenix position is: a manipulated mark can trigger the stop
 or liquidation for everyone. A resize filled within its slippage bound can
-be sandwiched up to that bound.
+be sandwiched up to that bound, including by the caller of `rebalance`
+around its own call (REVIEW.md L-6). That is why a policy's slippage is
+capped at 3% (D-049); the app uses 1%.
 
 ### Stale prices
 
@@ -192,6 +203,26 @@ _Market closed by Phoenix (REVIEW.md M-3, D-046):_ once Phoenix has settled
 the policy's position and tombstoned the market, `close_policy` still
 returns the collateral to the owner. Trading on the closed market stays
 refused, and while a position remains, closing waits for the settlement.
+
+### Leverage tiers
+
+_Risk:_ Phoenix applies the market's maximum leverage only up to its first
+tier's size limit; a larger position falls in a tier with lower leverage
+(1x on mainnet), so its liquidation would be much closer than the curve was
+validated for (REVIEW.md L-7).
+
+_Mitigations:_ opening and every resize cap the position at the first tier's
+limit, read from the perp asset map (D-050). Phoenix counts unrealised
+profit in full for margin and liquidation on mainnet (checked 2026-10-07),
+which is what the curve math assumes.
+
+_Residual:_ a capped position runs below its target leverage, the safe
+direction. If Phoenix lowers a market's limit below an open position, the
+next resize shrinks it; until then it sits in the higher tier. If Phoenix
+starts discounting unrealised profit, liquidation in profit comes closer
+than validated; that needs a curve-math change, not a config change.
+
+_Tests:_ `a_step_up_stops_at_the_first_leverage_tier` (real Phoenix).
 
 ### Partial fills
 
@@ -292,6 +323,12 @@ copies). `create_policy` fails cleanly when the trader is not onboarded
 _Residual:_ if the API refuses or is down, new trades cannot open; open
 trades, rebalances and closes are unaffected. The wallet pays the trader
 account's rent (a few cents).
+
+_Delegated onboarding (REVIEW.md L-8):_ the optional delegated path spends
+one use of the onboarder's Phoenix permission per trade, and the client
+picks the path, so throwaway trades could use up a limited grant (each costs
+its creator fees and unreturned rent). Only new trades through that path are
+affected; operators watch the count (deploy/OPERATIONS.md).
 
 _Squatting (REVIEW.md H-2, D-043):_ anyone can register a trader for any
 authority. The trade's isolated child therefore sits at a random subaccount

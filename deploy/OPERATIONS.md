@@ -103,6 +103,7 @@ Alert on these log events and checks:
 | crank `low_balance`                                            | The crank key is under 0.01 SOL                                                                      | Top it up                                                                                           |
 | crank `skipped` with `stale` for every policy                  | Phoenix's mark is older than the config's limit: Phoenix oracle or market trouble                    | Nothing to do on our side; floors rest on Phoenix. Watch Phoenix's status                           |
 | crank `flight_bypassed`                                        | The Flight route failed and the order went straight to Phoenix (allowed for orders that reduce risk) | Check the Flight builder in the config and Flight's status; fees on those orders were not collected |
+| crank `record_only` after a `failed` resize                    | Phoenix refused the resize; the peak and arming were saved without trading (D-048)                   | One-off is normal. Repeated for one policy: read the `failed` logs (margin, market mode, liquidity) |
 | crank `skipped` with `tip 0 below minimum`                     | That policy's tip vault is empty, so third-party cranks won't serve it                               | The owner tops up tips (position page, "top up tips"); its floor holds regardless                   |
 | crank `tick` with `due` > 0 and `sent` = 0 for many passes     | Due policies are not being sent                                                                      | Check `failed` events and the key's balance                                                         |
 | indexer `/health` failing, or `lastSyncAt` older than 1 minute | The indexer is stuck                                                                                 | Restart; check the RPC; the web app falls back to the chain meanwhile                               |
@@ -116,6 +117,15 @@ Floors and take-profits rest on Phoenix and execute when Phoenix does. When
 prices return, cranks resume; a mark already past a stop is closed by the
 next rebalance (D-028). Tell users plainly that funds are safe and waiting
 on Phoenix.
+
+**Delegated onboarding running out.** Only if the web app is built with
+`NEXT_PUBLIC_ONBOARDING=delegated`. Each new trade then spends one use of the
+onboarder's Phoenix permission, the account at seeds
+`["permission", <Phoenix risk authority>, <onboarder PDA>]` under Phoenix's
+program. Its `num_signer_actions_remaining` (Rise `PermissionAccount`) says
+how many are left; anyone can spend them by opening trades (REVIEW.md L-8).
+When it runs low, rebuild the app with `NEXT_PUBLIC_ONBOARDING=api` (the
+default, D-037). Open trades are unaffected.
 
 **A bug in the program.** Pause new policies: the multisig runs
 `update-config` with `"newPoliciesPaused": true` in `config/mainnet.json`,

@@ -51,18 +51,18 @@ that define their formats.
 
 ## The instructions
 
-| Instruction         | Signer                          | Does                                                                                                                                                                                                                                                                                                         |
-| ------------------- | ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `initialize_config` | The program's upgrade authority | Creates the global config; the signer becomes the admin                                                                                                                                                                                                                                                      |
-| `update_config`     | Config admin                    | Staleness limit (1 to 1,500 slots), Flight fee (at most 10 bps) and builder, pause new policies                                                                                                                                                                                                              |
-| `set_admin`         | Admin and new admin             | Hands over the admin role                                                                                                                                                                                                                                                                                    |
-| `create_policy`     | Owner                           | Validates the curve, creates the policy, tip vault and the authority PDA's Phoenix traders (parent and isolated child), moves USDC → Ember → Phoenix, opens the position, places the floor and take-profit                                                                                                   |
-| `rebalance`         | Anyone                          | Reads Phoenix's mark (rejects stale), updates peak and pullback state, resizes if the curve or band requires it, replaces the floor, pays the policy's fixed tip; a call that changes nothing fails; at most one resize per policy per slot; past the stop it closes reduce-only if the floor missed (D-028) |
-| `update_curve`      | Owner                           | Edits the curve with the same validation, then rebalances                                                                                                                                                                                                                                                    |
-| `close_policy`      | Owner                           | Closes reduce-only, cancels the floor, withdraws everything to the owner's USDC account; re-runnable while Phoenix's deposit cooldown holds funds (`WithdrawalPending`)                                                                                                                                      |
-| `top_up_tips`       | Anyone                          | Adds SOL to a policy's tip vault (not after close)                                                                                                                                                                                                                                                           |
-| `withdraw_tips`     | Owner                           | Returns the tip vault to the owner, after close                                                                                                                                                                                                                                                              |
-| `emit_event`        | Event authority PDA             | Self-CPI carrying step events (D-012); refuses any other caller                                                                                                                                                                                                                                              |
+| Instruction         | Signer                          | Does                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| ------------------- | ------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `initialize_config` | The program's upgrade authority | Creates the global config; the signer becomes the admin                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| `update_config`     | Config admin                    | Staleness limit (1 to 1,500 slots), Flight fee (at most 10 bps) and builder, pause new policies                                                                                                                                                                                                                                                                                                                                                                                         |
+| `set_admin`         | Admin and new admin             | Hands over the admin role                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `create_policy`     | Owner                           | Validates the curve, creates the policy, tip vault and the authority PDA's Phoenix traders (parent and isolated child), moves USDC → Ember → Phoenix, opens the position, places the floor and take-profit                                                                                                                                                                                                                                                                              |
+| `rebalance`         | Anyone                          | Reads Phoenix's mark (rejects stale), updates peak and pullback state, resizes if the curve or band requires it (never past Phoenix's first leverage tier, D-050), replaces the floor, pays the policy's tip by filled share; a call that changes nothing fails; at most one resize per policy per slot; past the stop or the take-profit it closes reduce-only if the native order missed (D-028); `record_only` saves the state without trading when Phoenix refuses a resize (D-048) |
+| `update_curve`      | Owner                           | Edits the curve with the same validation, then rebalances                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `close_policy`      | Owner                           | Closes reduce-only, cancels the floor, withdraws everything to the owner's USDC account; re-runnable while Phoenix's deposit cooldown holds funds (`WithdrawalPending`)                                                                                                                                                                                                                                                                                                                 |
+| `top_up_tips`       | Anyone                          | Adds SOL to a policy's tip vault (not after close)                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| `withdraw_tips`     | Owner                           | Returns the tip vault to the owner, after close                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| `emit_event`        | Event authority PDA             | Self-CPI carrying step events (D-012); refuses any other caller                                                                                                                                                                                                                                                                                                                                                                                                                         |
 
 ## Invariants
 
@@ -97,7 +97,7 @@ and/or against Phoenix's real binaries (real).
    `engine.rs`. _Tests:_ `rebalance_rejects_a_stale_mark_price` (real), stale
    tests (stub).
 6. **Every order is bounded.** Trades are bounded by the policy's slippage
-   (at most 10%), the native stop down to the position's liquidation price
+   (at most 3%, D-049; the owner's own close up to 10%), the native stop down to the position's liquidation price
    and never more than 50% past its trigger (D-028, D-047), and the
    take-profit by the policy's slippage. _Where:_ `slippage_limit`,
    `FLOOR_SLIPPAGE_BPS`. _Tests:_
@@ -110,9 +110,11 @@ and/or against Phoenix's real binaries (real).
    the property test's invariant (stub).
 8. **The crank can't grief or be paid for nothing.** A rebalance that
    changes nothing fails (`NothingToDo`), and at most one resize per policy
-   per slot is allowed (`AlreadyResizedThisSlot`). The tip is fixed by the
-   owner, paid only when an order was placed, from that policy's vault,
-   never below the vault's rent minimum. _Where:_ `rebalance.rs`, `pay_tip`.
+   per slot is allowed (`AlreadyResizedThisSlot`). The tip is set by the
+   owner, paid only when an order filled and in proportion to the filled
+   share, from that policy's vault, never below the vault's rent minimum.
+   A record-only call pays nothing and never changes the multiplier on
+   record, so it can't skip a resize (D-048). _Where:_ `rebalance.rs`, `pay_tip`.
    _Tests:_ `rebalance_rejects_a_no_op_without_paying_a_tip`,
    `peak_only_update_succeeds_without_a_tip` (real).
 9. **The crank can't choose a trade.** Size and direction come only from the
@@ -135,6 +137,12 @@ and/or against Phoenix's real binaries (real).
     position is settled (D-046). _Tests:_ close tests on both venues,
     including within Phoenix's deposit cooldown;
     `a_tombstoned_market_does_not_lock_the_collateral` (real).
+13. **The position stays where the curve was validated.** It never grows
+    past Phoenix's first leverage tier, whose leverage the curve assumes
+    (D-050), and past the take-profit it is closed like past the stop.
+    _Where:_ `cap_position_lots` in `math.rs`, `close_past_trigger` in
+    `engine.rs`. _Tests:_ `a_step_up_stops_at_the_first_leverage_tier`,
+    `rebalance_takes_profit_past_the_take_profit_when_it_did_not_fire` (real).
 
 ## Where to look hardest
 
@@ -154,8 +162,8 @@ and/or against Phoenix's real binaries (real).
 4. **`close_policy` across its states** (Active → Closing → Closed, and
    `WithdrawalPending` while Phoenix's cooldown holds funds), including
    partial fills of the closing order.
-5. **The past-stop close in `rebalance`** (D-028): it closes reduce-only
-   and hands over to the owner. Check it can't be triggered early or
+5. **The past-trigger close in `rebalance`** (D-028): past the stop or the
+   take-profit it closes reduce-only and hands over to the owner. Check it can't be triggered early or
    repeated for profit.
 6. **Tip accounting** (`pay_tip`): the vault's rent floor, and top-ups
    racing with closes.
@@ -177,7 +185,11 @@ and/or against Phoenix's real binaries (real).
 - **SBPF v0 build.** SIMD-0500, pending on mainnet, will stop v0 deploys;
   later upgrades then need a tested v3 build (D-039).
 - **Onboarding depends on Phoenix's public API**, off-chain. If it is down,
-  new trades can't open; existing ones are unaffected (D-037).
+  new trades can't open; existing ones are unaffected (D-037). The optional
+  delegated path spends a limited Phoenix permission anyone can use up by
+  opening trades (REVIEW.md L-8).
+- **A crank can sandwich its own resize** up to the policy's slippage, at
+  most 3% of the resize (REVIEW.md L-6, D-049).
 
 ## Build, test, reproduce
 

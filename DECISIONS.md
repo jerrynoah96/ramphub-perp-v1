@@ -1115,3 +1115,100 @@ nothing changes.
 
 **Rejected:** a fixed tighter percentage. It would leave positions open on
 genuine gaps that could still have returned money.
+
+## D-048 Record-only rebalance when Phoenix refuses the resize
+
+A failed CPI aborts the whole transaction. If Phoenix refuses a resize
+(initial margin, a market in reduce-only mode, no liquidity within the
+slippage bound, or no Flight for an increase, D-044), the new peak and
+arming computed in the same call are lost, and pullback protection then
+measures from a stale peak (REVIEW.md L-4).
+
+**Decision:**
+
+- `rebalance` takes a `record_only` flag (a trailing byte in its params).
+  With it, the program evaluates the curve at the mark and saves the peak,
+  arming, latch, pullback and up-level state without trading.
+- It keeps the multiplier on record, the one the position is sized for.
+  The next normal rebalance therefore still sees the change and makes the
+  resize, so record-only cannot be used to skip a step.
+- No tip. A call that records nothing fails with `NothingToDo`, as a no-op
+  rebalance does. It never sets the one-resize-per-slot marker, so a resize
+  or close in the same slot still goes through.
+- Like a normal rebalance, if the venue shows the position already closed
+  by the native floor or take-profit, it records that and hands over to the
+  owner.
+- The crank tries it after a resize fails in simulation for any reason
+  other than a race, on policies whose state updates it records
+  (`--state-updates`). It goes straight to Phoenix: nothing trades, so
+  Flight is not needed.
+
+**Rejected:**
+
+- Treating a zero fill as a state-only update inside the normal call. It
+  covers only the empty-book case, not Phoenix's own refusals, and it
+  blurs the rule that a resize either fills or fails.
+- Pre-checking Phoenix's initial margin in the program. That would mean
+  re-implementing Phoenix's margin rules, which we do not do.
+
+## D-049 A policy's slippage is capped at 3%
+
+Every order a permissionless caller can trigger (resizes, the close past a
+trigger) and the take-profit leg are bounded by the policy's stored
+slippage. The caller builds the transaction, so it can move the book
+around its own `rebalance` and fill the policy at that bound (REVIEW.md
+L-6). The bound could be set up to 10%.
+
+**Decision:**
+
+- A policy's slippage (create and update) is capped at 3%
+  (`MAX_POLICY_SLIPPAGE_BPS`). The app uses 1% and every client and test
+  stays within 2%.
+- The owner's own close keeps a per-call bound of up to 10%
+  (`MAX_SLIPPAGE_BPS`): the owner signs it and may need it to get out of a
+  thin book in one call.
+- The SDK's copies of both limits are checked against the program through
+  the shared codec vectors.
+
+**Effect:** what a caller can take from a resize drops from 10% to at most
+3% of it. A step down on a book thinner than 3% fills partly or not at all;
+the native floor still protects the position, and the next rebalance
+continues.
+
+**Rejected:**
+
+- A minimum band. The brief's fixture scenarios run on the program with
+  band 0, and with tips paid by fill share (REVIEW.md L-2), a band-0 resize
+  is one the owner asked for.
+- Referencing the order's limit to the oracle instead of the mark. The
+  mark already blends the oracles with a clamped book mid (D-028), so the
+  caller cannot move the reference much; the bound is the exposure.
+
+## D-050 The position stays within Phoenix's first leverage tier
+
+Validation and sizing use the market's maximum leverage and count
+unrealised profit in full (REVIEW.md L-7). Mainnet, read from Phoenix's
+public API on 2026-10-07:
+
+- The unrealised-profit factor for margin and liquidation is 100% on every
+  market. Only withdrawals use a lower factor (70% on SOL, BTC and ETH, 1%
+  or 0% elsewhere), and the program withdraws only after the position is
+  flat. Nothing to model.
+- Every tier after the first has 1x leverage. The first tier's limit equals
+  the open-interest cap: about 321,600 SOL ($38M), 735 BTC ($62M) and
+  24,100 ETH ($62M).
+
+**Decision:** opening and every resize cap the position at the first
+tier's limit (`tier0_upper_bound_lots`, already read from the perp asset
+map and tested byte for byte against Rise). A capped position runs below
+its target leverage, which is the safe direction. While the cap holds, a
+rebalance finds nothing to do and fails with `NothingToDo`, so no tip can
+be farmed from it.
+
+**Verified:** with the fixture market's limit lowered to just above the
+opening size, a step up stops at the limit and Phoenix accepts it. Without
+the cap Phoenix accepted a position past the limit, so the cap has to be
+in the program.
+
+**Rejected:** validating curves against higher tiers. Today they are 1x,
+so a curve would have to stay under the first limit anyway.

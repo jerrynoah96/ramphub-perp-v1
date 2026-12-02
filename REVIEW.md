@@ -27,23 +27,23 @@ account that can receive value is pinned. The problems found are a safety
 check that can be skipped, ways to block trades or protective resizes,
 and economic leaks.
 
-| ID   | Severity | Finding                                                                      | Status            |
-| ---- | -------- | ---------------------------------------------------------------------------- | ----------------- |
-| H-1  | High     | Curves with no take-profit and no up level skip the stop-based safety check  | **Fixed**         |
-| H-2  | High     | Anyone can register a trade's isolated Phoenix account first                 | **Fixed**         |
-| M-1  | Medium   | Admin config (or a Flight outage) stops every protective resize              | **Fixed**         |
-| M-2  | Medium   | Up levels have no recovery buffer: price jitter resizes on every crossing    | **Fixed**         |
-| M-3  | Medium   | A delisted (tombstoned) market locks the trade's collateral                  | **Fixed**         |
-| M-4  | Medium   | The native stop can fill up to 50% past its trigger if sandwiched            | **Fixed**         |
-| L-1  | Low      | Sending SOL to the config (or a policy) address first blocks creating it     | Confirmed in code |
-| L-2  | Low      | A full tip is paid for any partial fill; band 0 is allowed                   | Confirmed in code |
-| L-3  | Low      | After a partial fill the new multiplier is saved and the rest may never fill | Confirmed in code |
-| L-4  | Low      | A refused increase reverts the whole call, losing peak and arming updates    | Plausible         |
-| L-5  | Low      | Nothing closes the position if the take-profit misses on a gap               | Plausible         |
-| L-6  | Low      | The crank builds the transaction and can sandwich its own resize             | Plausible         |
-| L-7  | Low      | Phoenix's leverage tiers and unrealised-profit haircut aren't modelled       | Plausible, latent |
-| L-8  | Low      | The delegated onboarding permission can be used up by throwaway policies     | Plausible         |
-| I-\* | Info     | Hardening items, listed at the end                                           |                   |
+| ID   | Severity | Finding                                                                      | Status        |
+| ---- | -------- | ---------------------------------------------------------------------------- | ------------- |
+| H-1  | High     | Curves with no take-profit and no up level skip the stop-based safety check  | **Fixed**     |
+| H-2  | High     | Anyone can register a trade's isolated Phoenix account first                 | **Fixed**     |
+| M-1  | Medium   | Admin config (or a Flight outage) stops every protective resize              | **Fixed**     |
+| M-2  | Medium   | Up levels have no recovery buffer: price jitter resizes on every crossing    | **Fixed**     |
+| M-3  | Medium   | A delisted (tombstoned) market locks the trade's collateral                  | **Fixed**     |
+| M-4  | Medium   | The native stop can fill up to 50% past its trigger if sandwiched            | **Fixed**     |
+| L-1  | Low      | Sending SOL to the config (or a policy) address first blocks creating it     | **Fixed**     |
+| L-2  | Low      | A full tip is paid for any partial fill; band 0 is allowed                   | **Fixed**     |
+| L-3  | Low      | After a partial fill the new multiplier is saved and the rest may never fill | **Fixed**     |
+| L-4  | Low      | A refused increase reverts the whole call, losing peak and arming updates    | **Fixed**     |
+| L-5  | Low      | Nothing closes the position if the take-profit misses on a gap               | **Fixed**     |
+| L-6  | Low      | The crank builds the transaction and can sandwich its own resize             | **Mitigated** |
+| L-7  | Low      | Phoenix's leverage tiers and unrealised-profit haircut aren't modelled       | **Fixed**     |
+| L-8  | Low      | The delegated onboarding permission can be used up by throwaway policies     | Documented    |
+| I-\* | Info     | Hardening items, listed at the end                                           | 1, 3, 9 fixed |
 
 ## High
 
@@ -251,29 +251,63 @@ adversarial case in THREAT_MODEL.md.
   `(owner, policy_id)`, but the client just picks a new id.
   _Fix:_ top up, `allocate` and `assign` instead of `create_account`.
   _Confirmed in code._
+  **Fixed:** an address that already holds lamports (system-owned, no data)
+  is topped up to rent, then allocated and assigned, signed by the PDA.
+  Tests: `a_prefunded_config_address_still_initialises`,
+  `a_prefunded_policy_address_still_opens`.
 - **L-2. A full tip is paid for any partial fill.** Any fill above 0 lots
   pays the whole tip (`engine.rs:182-204`). On a thin book, one lot per slot
   drains the tip vault. Band 0 is accepted, which makes every one-lot drift
   a tipped resize. _Fix:_ pay the tip in proportion to the filled share, and
   set a minimum band. _Confirmed in code._
+  **Fixed:** the tip is paid in proportion to the share of the resize that
+  filled, so splitting a resize into partial fills earns at most one tip.
+  Band 0 stays allowed: the brief's fixture scenarios run on the program
+  with band 0, and every resize it causes is one the owner asked for. The
+  app's presets use 10%. Tests: `partial_fill_is_recorded_and_floor_matches_position`
+  and the tip invariant in `stub_properties`.
 - **L-3. After a partial fill the new multiplier is saved anyway.** With a
   wide band, the remainder then sits inside the band and never fills
   (`engine.rs:182-189`). It stays within the validated drift, so this is not
   a liquidation risk. _Fix:_ save the multiplier only after a full fill.
   _Confirmed in code._
+  **Fixed:** a partly filled resize keeps the previous multiplier on record,
+  so the next rebalance finishes it whatever the band. Test:
+  `a_partly_filled_step_down_finishes_even_inside_the_band`.
 - **L-4. A refused increase reverts the whole call.** If Phoenix refuses an
   increase (initial margin, a higher tier), the whole call reverts, and with
   it the new peak and arming. Pullback protection then measures from a stale
   peak. _Fix:_ persist state-only changes separately from the order.
   _Plausible._
+  **Fixed (D-048):** a failed CPI cannot be caught, so `rebalance` takes a
+  `record_only` flag. It saves the peak, arming, latch, pullback and up-level
+  state without trading or a tip, and keeps the multiplier on record, so the
+  resize stays due and cannot be skipped this way. A call that records
+  nothing is refused. The crank sends it when a resize fails in simulation.
+  Tests: `record_only_keeps_the_peak_and_leaves_the_resize_due` (stub),
+  `a_broken_flight_builder_never_stops_a_step_down` (Phoenix refuses the
+  step up, record-only saves the peak), a record-only operation in
+  `stub_properties`, and two crank end-to-end tests.
 - **L-5. Nothing closes the position past the take-profit.** If the
   take-profit misses on a gap, the crank keeps resizing above the range the
   top zone was validated for (`engine.rs:144-146` handles only the stop).
   _Fix:_ treat "past the take-profit" like "past the stop". _Plausible._
+  **Fixed:** `rebalance` closes the position at the mark once it is at or
+  past the take-profit with the position still open, records
+  `TakeProfitHit` and hands over to the owner. The crank submits it whatever
+  the tip. Tests: `rebalance_closes_past_the_take_profit_when_it_did_not_fire`
+  (stub), `rebalance_takes_profit_past_the_take_profit_when_it_did_not_fire`
+  (Phoenix).
 - **L-6. The crank can sandwich its own resize.** `rebalance` is
   permissionless and the caller builds the transaction. It can move the book
   within the policy's slippage bound (up to 10%) around its own call.
   _Fix:_ a tighter protocol cap for permissionless resizes. _Plausible._
+  **Mitigated (D-049):** a policy's slippage, which bounds every order a
+  permissionless caller can trigger, is now capped at 3% (was 10%; the app
+  uses 1%). The owner's own close keeps up to 10%. What remains is inherent
+  to permissionless execution with a bound: a caller can take up to that
+  bound of each resize. Test:
+  `policy_slippage_is_capped_at_three_percent_and_the_owner_close_at_ten`.
 - **L-7. Phoenix's leverage tiers and unrealised-profit haircut aren't
   modelled.** Validation and sizing use tier 0 and full unrealised profit.
   Phoenix applies higher tiers to large positions and may discount positive
@@ -281,20 +315,40 @@ adversarial case in THREAT_MODEL.md.
   Whether this applies on mainnet today depends on Phoenix's parameters,
   which haven't been checked. _Fix:_ read the tier bound and the haircut;
   cap or validate with them. _Plausible, latent._
+  **Fixed (D-050):** mainnet checked read-only on 2026-10-07. The
+  unrealised-profit factor is 100% for margin and liquidation on every
+  market (the lower factor applies only to withdrawals, which happen after
+  the position is flat), so there is no haircut to model. Every tier past
+  the first is 1x, and the first tier's limit equals the open-interest cap
+  (about $38M on SOL, $62M on BTC and ETH). Opening and resizing now cap
+  the position at that limit, read from the perp asset map. Phoenix itself
+  accepted a position past a lowered limit in the test, so the cap has to
+  be ours. Test: `a_step_up_stops_at_the_first_leverage_tier` (Phoenix).
 - **L-8. The delegated onboarding permission can be used up.** Each
   `ONBOARD_DELEGATED` create spends the onboarder's Phoenix permission;
   throwaway policies could use it up. The default API path is unaffected.
   _Plausible._
+  **Documented:** Phoenix permissions carry `num_signer_actions_remaining`,
+  and the creating client chooses the onboarding path, so this is real if
+  Phoenix grants a limited delegated permission. It is optional and off by
+  default (the app and the smoke test use Phoenix's onboarding API, D-037).
+  Each throwaway policy costs fees and the rent of accounts close does not
+  return. `deploy/OPERATIONS.md` says to watch the count and switch to the
+  API path when it runs low; no code change.
 
 ## Informational
 
 1. `conditional_orders` is only checked against its address at creation. In
    later calls an empty substitute makes `cancel_floor` a no-op. Check it
-   in `validate()`.
+   in `validate()`. **Fixed:** an empty account is accepted only at
+   the child's own address; a non-empty one was already checked against the
+   child. Test: `an_empty_conditional_orders_substitute_is_refused`
+   (Phoenix; without the fix the close left the floor in place).
 2. The spline collection is not checked, and Flight `builder_state` is only
    owner-checked. Derive and check both.
 3. `Fill.quote_lots` reads the latest return data, which under Flight can be
-   the fee transfer's. It's unused today; remove it.
+   the fee transfer's. It's unused today; remove it. **Fixed:**
+   removed.
 4. Staleness uses the slot the mark was written, not Phoenix's own validity
    rules.
 5. `close_policy` doesn't check staleness and needs a full fill in one IOC
@@ -306,7 +360,8 @@ adversarial case in THREAT_MODEL.md.
 8. The close direction comes from `policy.side` rather than the position's
    sign. That's not reachable today.
 9. `update_curve` doesn't check that the owner is writable, though it pays
-   for the floor order. A read-only owner just fails.
+   for the floor order. A read-only owner just fails. **Fixed:**
+   checked up front. Test: `update_curve_needs_a_writable_owner`.
 10. `MAX_CPI_ACCOUNTS = 32` would block trading if Phoenix grew past about
     18 arena pages.
 11. If a third-party deposit resets Phoenix's deposit cooldown, it could hold
