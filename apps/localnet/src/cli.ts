@@ -43,6 +43,7 @@ import {
 import { PhoenixLive } from "./phoenixLive.js";
 import { PriceFeed } from "./prices.js";
 import { DEFAULT_PUBLIC_LIMITS, publicGuard } from "./public.js";
+import { createRetryingRpc } from "./rpc.js";
 import { startControlServer } from "./server.js";
 import { DEFAULT_MARKETS, bootstrap, livePrices, type Deployment } from "./setup.js";
 import { LocalValidator, REPO_ROOT } from "./validator.js";
@@ -373,7 +374,7 @@ async function bootstrapCommand(argv: string[]) {
     throw new Error("--cluster must be devnet or localnet");
   }
   if (/mainnet/i.test(rpcUrl)) throw new Error("the simulated venue never goes on mainnet");
-  const rpc = createSolanaRpc(rpcUrl);
+  const rpc = createRetryingRpc(rpcUrl);
   const live = await livePrices(DEFAULT_MARKETS.map((m) => m.symbol));
   const deployment = await bootstrap({
     rpc,
@@ -420,7 +421,7 @@ async function serveCommand(argv: string[]) {
       `the operator key is ${operator.address}, the deployment's is ${deployment.admin}`,
     );
   }
-  const rpc = createSolanaRpc(rpcUrl);
+  const rpc = createRetryingRpc(rpcUrl);
   const holdMinutes = Number(values["hold-minutes"]);
   const feed = new PriceFeed(rpc, deployment, operator, (event) => log({ ...event }), {
     live: (symbols: string[]) => livePrices(symbols, 1_500),
