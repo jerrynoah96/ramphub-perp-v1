@@ -1,7 +1,7 @@
 "use client";
 
 import { address as toAddress, type Address } from "@solana/kit";
-import { PolicyStatus, StepAction } from "@ramphub-perp/sdk";
+import { PolicyStatus, StepAction, policyState } from "@ramphub-perp/sdk";
 import { ArrowLeft, Coins, Pencil, X } from "lucide-react";
 import Link from "next/link";
 import { useMemo, useState } from "react";
@@ -17,6 +17,14 @@ import {
 } from "@/lib/actions";
 import { TIMEFRAMES } from "@/lib/candles";
 import { formatAssetAmount, formatLeverage, formatPrice, formatUsd } from "@/lib/format";
+import {
+  fundingPerDayUsd,
+  liquidationUsd,
+  markUsd,
+  nextMarks,
+  normalPerpNow,
+  tipStepsLeft,
+} from "@/lib/insights";
 import { usePriceHistory } from "@/lib/history";
 import {
   formatTicks,
@@ -38,6 +46,7 @@ import { useAction } from "../use-action";
 import { Button } from "../ui/button";
 import { CandleChart, type ChartMarker } from "../terminal/candle-chart";
 import { useCandles } from "../terminal/use-candles";
+import { useFundingRate } from "../terminal/use-market-data";
 import { MarketIcon } from "../trade/market-picker";
 import { cn, focusRing } from "../ui/cn";
 import { Dialog, DialogContent } from "../ui/dialog";
@@ -214,6 +223,7 @@ function PositionBody({
   const { policy, steps } = detail;
   const live = livePosition(policy, market, account);
   const tipVault = useTipVault(address);
+  const fundingRate = useFundingRate(market);
   const [closeOpen, setCloseOpen] = useState(false);
   const [editorKey, setEditorKey] = useState(0);
   const [topUpOpen, setTopUpOpen] = useState(false);
@@ -292,6 +302,43 @@ function PositionBody({
     }));
   const worstCase = open && live.worstCaseUsd !== null ? `≈ ${formatUsd(live.worstCaseUsd)}` : "--";
 
+  // What traders expect next to a position, and what the curve does next.
+  const priceUsd = markPriceUsd(market);
+  const liquidation = open
+    ? liquidationUsd(live.side, live.notionalUsd, live.equityUsd, priceUsd, market)
+    : null;
+  const next =
+    open && live.curve
+      ? nextMarks(
+          live.curve,
+          policyState(policy),
+          market.markPriceTicks,
+          Math.min(market.maxLeverage * 100, policy.maxMultiplier),
+        )
+      : { adverse: null, favourable: null };
+  const openedAt = Number(policy.createdAt);
+  const observedUsd = [
+    ...history.filter((h) => h.t >= openedAt * 1000).map((h) => h.usd),
+    ...candles.filter((c) => c.time >= openedAt).flatMap((c) => [c.low, c.high]),
+  ];
+  const normal = open
+    ? normalPerpNow({
+        side: live.side,
+        depositedUsd: quoteToUsd(policy.collateralDeposited),
+        entryUsd: ticksToUsd(policy.entryPrice, market),
+        startLeverage: policy.startMultiplier,
+        priceUsd,
+        observedUsd,
+        market,
+      })
+    : null;
+  const edgeUsd = normal ? live.equityUsd - normal.equityUsd : null;
+  const funding =
+    fundingRate === null ? null : fundingPerDayUsd(live.side, live.notionalUsd, fundingRate);
+  const stepsLeft = tipVault === null ? null : tipStepsLeft(BigInt(tipVault), policy.tipLamports);
+  const falls = live.side === "long" ? "falls" : "rises";
+  const rises = live.side === "long" ? "rises" : "falls";
+
   return (
     <div className={GRID}>
       {/* Above the fold on every screen: money, leverage, zone, worst case. */}
@@ -333,6 +380,19 @@ function PositionBody({
           >
             {open ? formatUsd(live.equityUsd) : formatUsd(quoteToUsd(returned))}
           </BarStat>
+          {open && normal && edgeUsd !== null && (
+            <BarStat
+              testId="vs-normal"
+              label="vs a normal perp"
+              info="Your money minus what a normal perp opened at the same time, price, money and leverage would hold now, after the same opening fee."
+              sub={
+                normal.liquidated ? "normal: liquidated" : `normal: ${formatUsd(normal.equityUsd)}`
+              }
+              valueClassName={edgeUsd >= 0 ? "text-gain" : "text-loss"}
+            >
+              {formatUsd(edgeUsd, { sign: "always" })}
+            </BarStat>
+          )}
           <BarStat
             label="Leverage now"
             info={`Position size divided by your money. It is set to ${formatLeverage(policy.effectiveMultiplier)} at your last price mark and changes only at your marks; in between it moves with the price.`}
@@ -424,7 +484,7 @@ function PositionBody({
               </Button>
               <Button variant="outline" onClick={() => setTopUpOpen(true)}>
                 <Coins className="h-4 w-4" aria-hidden />
-                Top up tips
+                Add step fees
               </Button>
             </div>
           </div>
@@ -439,6 +499,53 @@ function PositionBody({
               {floorText}
             </span>
           </PanelRow>
+          {open && (next.adverse || next.favourable) && (
+            <PanelRow
+              label="Next steps"
+              info="Where your curve changes leverage next, from the price now. Between these prices your position is left as it is."
+            >
+              <span className="flex flex-col gap-0.5" data-testid="next-steps">
+                {next.adverse && (
+                  <span className="text-protect">
+                    If {market.symbol} {falls} to {formatPrice(markUsd(next.adverse, market))}:{" "}
+                    {formatLeverage(next.adverse.multiplier)}
+                    <span className="text-muted-foreground">
+                      {" "}
+                      (
+                      {Math.abs(
+                        ((markUsd(next.adverse, market) - priceUsd) / priceUsd) * 100,
+                      ).toFixed(1)}
+                      % away)
+                    </span>
+                  </span>
+                )}
+                {next.favourable && (
+                  <span className="text-boost">
+                    If it {rises} to {formatPrice(markUsd(next.favourable, market))}:{" "}
+                    {formatLeverage(next.favourable.multiplier)}
+                    <span className="text-muted-foreground">
+                      {" "}
+                      (
+                      {Math.abs(
+                        ((markUsd(next.favourable, market) - priceUsd) / priceUsd) * 100,
+                      ).toFixed(1)}
+                      % away)
+                    </span>
+                  </span>
+                )}
+              </span>
+            </PanelRow>
+          )}
+          {open && (
+            <PanelRow
+              label="Liquidation"
+              info="Where the exchange would close the position as it stands now. Your stop sits before it, and every step down moves it further away."
+            >
+              <span className="font-mono tabular-nums" data-testid="liquidation">
+                {liquidation === null ? "None" : `≈ ${formatPrice(liquidation)}`}
+              </span>
+            </PanelRow>
+          )}
           {policy.takeProfitPrice > 0n && (
             <PanelRow label="Take-profit">
               <span className="font-mono tabular-nums">
@@ -464,12 +571,33 @@ function PositionBody({
           <PanelRow label="Entry">
             <span className="font-mono tabular-nums">{formatTicks(policy.entryPrice, market)}</span>
           </PanelRow>
+          {open && (
+            <PanelRow
+              label="Funding"
+              info="At the latest hourly rate, if it stayed the same for a day. It changes every hour and is settled into your money."
+            >
+              <span className="font-mono tabular-nums">
+                {funding === null
+                  ? "--"
+                  : funding === 0
+                    ? "None"
+                    : `${funding > 0 ? "pay" : "earn"} ≈ ${formatUsd(Math.abs(funding))}/day`}
+              </span>
+            </PanelRow>
+          )}
           <PanelRow
-            label="Crank tips"
-            info={`Paid to whoever rebalances your position, ${(Number(policy.tipLamports) / 1e9).toFixed(6)} SOL per resize. Top it up if it runs low; what's left comes back when you close.`}
+            label="Step fees left"
+            info={`Your leverage changes when someone sends the transaction that makes the step; they earn ${(Number(policy.tipLamports) / 1e9).toFixed(6)} SOL per step from this balance. Your stop works without it. What's left comes back when you close.`}
           >
-            <span className="font-mono tabular-nums">
-              {tipVault === null ? "--" : `${(tipVault / 1e9).toFixed(4)} SOL`}
+            <span
+              className={cn(
+                "font-mono tabular-nums",
+                open && stepsLeft !== null && stepsLeft < 5 && "text-floor",
+              )}
+            >
+              {tipVault === null
+                ? "--"
+                : `${(tipVault / 1e9).toFixed(4)} SOL${open && stepsLeft !== null ? ` · about ${stepsLeft} steps` : ""}`}
             </span>
           </PanelRow>
         </dl>
@@ -624,8 +752,8 @@ function TopUpDialog({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
-        title="Top up crank tips"
-        description="Tips pay whoever rebalances your position. Whatever is left comes back when you close."
+        title="Add step fees"
+        description="Each step your curve makes pays a small fee to whoever sends it. Whatever is left comes back when you close."
       >
         <div className="flex flex-col gap-4">
           <div role="radiogroup" aria-label="Amount" className="grid grid-cols-3 gap-2">

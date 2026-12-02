@@ -58,11 +58,22 @@ test("the crank steps the trade down, up and under the pullback cap; closing ret
     // Simulated venue: an order sized in SOL; Phoenix: one order on 100% of
     // the position, shown with the size it covers now.
     expect(floor).toMatch(/^Stop order (for [\d.]+ SOL at |at \$[\d,.]+ for all [\d.]+ SOL)/);
+    // What happens next, the liquidation price and the normal-perp comparison.
+    await expect(page.getByTestId("next-steps")).toContainText(/falls to \$[\d,.]+: 3\.5x/);
+    await expect(page.getByTestId("next-steps")).toContainText(/rises to \$[\d,.]+: 6x/);
+    await expect(page.getByTestId("liquidation")).toContainText("$");
+    await expect(page.getByTestId("vs-normal")).toContainText("normal:");
 
     // Down through the first protection level (Balanced: 3.5x at -2.4%).
     await setPrice("SOL", start * 0.975);
     floor = await expectStep(page, /^Stepped down to 3\.5x$/, floor);
     await expect(page.getByTestId("current-zone")).toContainText("Protection zone, 3.5x");
+    // Right at the step it trails a normal perp by the resize's fee and
+    // spread; as price keeps falling (no mark until -4.8%) it pulls ahead.
+    await setPrice("SOL", start * 0.96);
+    await expect(page.getByTestId("vs-normal").locator("dd").first()).toContainText("+$", {
+      timeout: STEP_TIMEOUT,
+    });
 
     // Back past the recovery buffer: leverage returns to 5x.
     await setPrice("SOL", start * 1.005);
