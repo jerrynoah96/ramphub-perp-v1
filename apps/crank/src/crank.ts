@@ -129,7 +129,10 @@ export class Crank {
       address: a.address,
       policy: decodePolicy(a.data),
     }));
-    const active = all.filter((p) => p.policy.status === PolicyStatus.Active);
+    // Waiting limit entries too: the crank opens them at their price (D-052).
+    const active = all.filter(
+      (p) => p.policy.status === PolicyStatus.Active || p.policy.status === PolicyStatus.Pending,
+    );
     const slot = await this.chain.slot();
     const views = await this.options.markets.views([
       ...new Set(active.map((p) => p.policy.market)),
@@ -223,6 +226,16 @@ export class Crank {
         withBudget = direct;
         simulation = retry;
       }
+    }
+    if (
+      !simulation.ok &&
+      candidate.preview.kind === "limitReached" &&
+      simulation.code === PROGRAM_ERRORS.OrderNotFilled.code
+    ) {
+      // At the limit but nobody sells (or buys) at that price yet: a limit
+      // waits, like a resting order. Not a failure.
+      report.skipped.push({ address: candidate.address, reason: "limit not fillable yet" });
+      return;
     }
     if (!simulation.ok) {
       this.recordFailure(candidate, simulation, report);

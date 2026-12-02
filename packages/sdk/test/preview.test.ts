@@ -137,6 +137,24 @@ describe("previewStep", () => {
     }
   });
 
+  it("opens a waiting limit once the mark reaches its price (D-052)", () => {
+    const waiting = fixturePolicy({
+      status: PolicyStatus.Pending,
+      entryPrice: ticks(98),
+      positionBaseLots: 0n,
+    });
+    expect(previewStep(waiting, input(99))).toEqual({
+      kind: "limitWaiting",
+      limitPrice: ticks(98),
+    });
+    const reached = previewStep(waiting, input(98));
+    expect(reached).toEqual({ kind: "limitReached", limitPrice: ticks(98) });
+    expect(rebalanceDue(reached)).toBe(true);
+    expect(rebalanceDue(previewStep(waiting, input(99)))).toBe(false);
+    // Gapped through the limit and the stop: it stays waiting.
+    expect(previewStep(waiting, input(89)).kind).toBe("limitWaiting");
+  });
+
   it("records a new peak without resizing", () => {
     const preview = previewStep(fixturePolicy(), input(100.5));
     expect(preview.kind).toBe("stateUpdate");

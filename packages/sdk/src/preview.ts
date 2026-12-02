@@ -97,6 +97,10 @@ export type StepPreview =
   | { kind: "nothing"; evaluation: Evaluation }
   | { kind: "stateUpdate"; evaluation: Evaluation }
   | { kind: "sameSlot"; evaluation: Evaluation; targetLots: bigint }
+  /** A limit entry whose price the mark has reached: `rebalance` opens it (D-052). */
+  | { kind: "limitReached"; limitPrice: bigint }
+  /** A limit entry still waiting for its price (or gapped past its stop). */
+  | { kind: "limitWaiting"; limitPrice: bigint }
   | { kind: "resize"; evaluation: Evaluation; targetLots: bigint; currentLots: bigint };
 
 const abs = (v: bigint) => (v < 0n ? -v : v);
@@ -108,10 +112,21 @@ export function estimateEquity(policy: Policy, markPrice: bigint): bigint {
 }
 
 export function previewStep(policy: Policy, input: PreviewInput): StepPreview {
-  if (policy.status !== PolicyStatus.Active) return { kind: "inactive" };
+  const pending = policy.status === PolicyStatus.Pending;
+  if (policy.status !== PolicyStatus.Active && !pending) return { kind: "inactive" };
   const { market } = input;
   if (market.markPrice === 0n || input.slot - market.priceSlot > input.maxPriceAgeSlots) {
     return { kind: "stale" };
+  }
+  if (pending) {
+    // The program opens it once the mark is at or through the limit, unless
+    // it has gapped past the stop too.
+    const side = policy.side === 0 ? "long" : "short";
+    const limitPrice = policy.entryPrice;
+    const reached =
+      side === "long" ? market.markPrice <= limitPrice : market.markPrice >= limitPrice;
+    const pastStop = adverseReached(side, market.markPrice, policy.stopPrice);
+    return { kind: reached && !pastStop ? "limitReached" : "limitWaiting", limitPrice };
   }
   const lots = input.positionBaseLots ?? policy.positionBaseLots;
   if (lots === 0n) return { kind: "floorHit" };
@@ -173,6 +188,7 @@ export function rebalanceDue(preview: StepPreview): boolean {
     preview.kind === "resize" ||
     preview.kind === "stateUpdate" ||
     preview.kind === "floorHit" ||
-    preview.kind === "pastTrigger"
+    preview.kind === "pastTrigger" ||
+    preview.kind === "limitReached"
   );
 }

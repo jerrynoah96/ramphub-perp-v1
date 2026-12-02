@@ -1,4 +1,4 @@
-import { previewStep, type MarketView, type Policy } from "@ramphub-perp/sdk";
+import { PolicyStatus, previewStep, type MarketView, type Policy } from "@ramphub-perp/sdk";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -90,6 +90,21 @@ describe("planTick", () => {
       options: { ...DEFAULT_PLANNER_OPTIONS, minTipLamports: 0n },
     });
     expect(generous.due.map((c) => c.expectedTip)).toEqual([4_999n]);
+  });
+
+  it("opens a waiting limit at its price, paid like a resize", () => {
+    const waiting = entry(7, {
+      status: PolicyStatus.Pending,
+      entryPrice: ticks(101),
+      positionBaseLots: 0n,
+    });
+    const { due, skipped } = plan([waiting], 101);
+    expect(due.map((c) => [c.address, c.preview.kind])).toEqual([
+      [waiting.address, "limitReached"],
+    ]);
+    expect(due[0]!.expectedTip).toBe(5_000n);
+    expect(skipped).toEqual([]);
+    expect(plan([waiting], 102).due).toEqual([]);
   });
 
   it("runs floor hits first, then step downs, step ups and state updates", () => {

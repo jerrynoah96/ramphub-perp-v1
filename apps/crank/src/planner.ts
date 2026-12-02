@@ -101,6 +101,16 @@ export function planTick(input: PlanInput): { due: Candidate[]; skipped: Skip[] 
         if (options.recordFloorHits) candidate(0, 0n);
         else skipped.push({ address, reason: "floor hit recording disabled" });
         break;
+      case "limitReached": {
+        // Opening a limit entry is a resize like any other.
+        const tip = expectedTip(policy, input.tipVaultBalances?.get(address));
+        if (tip < options.minTipLamports) {
+          skipped.push({ address, reason: `tip ${tip} below minimum` });
+          break;
+        }
+        candidate(2, tip);
+        break;
+      }
       case "pastTrigger":
         // Past the stop or the take-profit with the position open: closing
         // it protects the owner, so the minimum tip does not apply.
