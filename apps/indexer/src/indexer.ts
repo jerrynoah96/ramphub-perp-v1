@@ -41,6 +41,7 @@ export class Indexer {
     let before: Awaited<ReturnType<typeof fetchPolicyHistory>>["oldest"] = null;
     let newest = null;
     let added = 0;
+    let complete = true;
     for (;;) {
       const page = await fetchPolicyHistory(this.rpc, policy, {
         programId: this.programId,
@@ -48,11 +49,14 @@ export class Indexer {
         ...(before ? { before } : {}),
       });
       newest ??= page.newest;
+      complete &&= page.complete;
       added += this.store.insertSteps(page.steps);
       if (!page.more || !page.oldest) break;
       before = page.oldest;
     }
-    if (newest) this.store.setCursor(policy, newest);
+    // A transaction the node listed but did not serve yet is read on the next
+    // sync: the cursor stays put until every one has been read.
+    if (newest && complete) this.store.setCursor(policy, newest);
     return added;
   }
 

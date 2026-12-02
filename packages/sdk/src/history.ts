@@ -87,17 +87,31 @@ export interface HistoryPage {
   oldest: Signature | null;
   /** More transactions exist before `oldest`. */
   more: boolean;
+  /**
+   * Every listed transaction was read. A node can list a signature before it
+   * serves the transaction; when this is false, read again from the same
+   * point rather than moving a cursor to `newest`.
+   */
+  complete: boolean;
 }
 
 /**
  * Step events of `policy`, newest transactions first, from its signature
  * history. Failed transactions are skipped; events of other policies in the
- * same transaction are ignored.
+ * same transaction are ignored. With `cache`, a transaction already read is
+ * not fetched again (a confirmed transaction never changes), so polling costs
+ * two calls plus one per new transaction.
  */
 export async function fetchPolicyHistory(
   rpc: Rpc<SolanaRpcApi>,
   policy: Address,
-  options: { until?: Signature; before?: Signature; limit?: number; programId?: Address } = {},
+  options: {
+    until?: Signature;
+    before?: Signature;
+    limit?: number;
+    programId?: Address;
+    cache?: Map<Signature, RecordedStep[]>;
+  } = {},
 ): Promise<HistoryPage> {
   const limit = options.limit ?? 100;
   const signatures = await rpc
@@ -109,8 +123,14 @@ export async function fetchPolicyHistory(
     })
     .send();
   const steps: RecordedStep[] = [];
+  let complete = true;
   for (const entry of signatures) {
     if (entry.err) continue;
+    const cached = options.cache?.get(entry.signature);
+    if (cached) {
+      steps.push(...cached);
+      continue;
+    }
     const tx = await rpc
       .getTransaction(entry.signature, {
         commitment: "confirmed",
@@ -118,7 +138,13 @@ export async function fetchPolicyHistory(
         maxSupportedTransactionVersion: 0,
       })
       .send();
-    if (!tx?.meta || tx.meta.err) continue;
+    if (!tx) {
+      complete = false;
+      continue;
+    }
+    const found: RecordedStep[] = [];
+    options.cache?.set(entry.signature, found);
+    if (!tx.meta || tx.meta.err) continue;
     const events = stepEventsFromRpcTransaction(
       {
         accountKeys: tx.transaction.message.accountKeys,
@@ -129,15 +155,17 @@ export async function fetchPolicyHistory(
     );
     for (const event of events) {
       if (event.policy !== policy) continue;
-      steps.push({
+      found.push({
         ...event,
         signature: entry.signature,
         blockTime: tx.blockTime === null ? null : BigInt(tx.blockTime),
       });
     }
+    steps.push(...found);
   }
   return {
     steps,
+    complete,
     newest: signatures[0]?.signature ?? null,
     oldest: signatures.at(-1)?.signature ?? null,
     more: signatures.length === limit,
