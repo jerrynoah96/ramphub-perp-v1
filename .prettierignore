@@ -13,3 +13,4 @@ Cargo.lock
 test-vectors/curve-math.exact.json
 test-vectors/curve-math.random.json
 test-vectors/program-codec.json
+apps/web/public/replay/
