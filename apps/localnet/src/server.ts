@@ -1,7 +1,8 @@
 /**
  * Local control API for development, demos and browser tests: the
- * deployment, a faucet, and the stub markets' prices (following Phoenix's
- * live price unless set by hand). Listens on 127.0.0.1
+ * deployment, a faucet, the markets' prices (following Phoenix's live price
+ * unless set by hand) and, for the local Phoenix exchange, Phoenix's builder
+ * onboarding API (`/v1/exchange/build-register-ixs`, `send-register-ixs`). Listens on 127.0.0.1
  * only and exists only for the local cluster; nothing on a real cluster has
  * an equivalent.
  */
@@ -9,6 +10,12 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 
 import { address, type Address } from "@solana/kit";
+import type {
+  BuildRegisterIxsRequest,
+  BuildRegisterIxsResponse,
+  SendRegisterIxsRequest,
+  SendRegisterIxsResponse,
+} from "@ramphub-perp/sdk";
 
 import { marketBySymbol, type MarketFeed } from "./prices.js";
 
@@ -20,6 +27,11 @@ export interface ControlContext {
   fund(wallet: Address, amounts: { sol?: number; usdc?: number }): Promise<unknown>;
   /** The market's resting orders as the local exchange holds them, if any. */
   book?(symbol: string): unknown;
+  /** Phoenix's builder onboarding API, played by the local exchange. */
+  onboarding?: {
+    build(request: BuildRegisterIxsRequest): Promise<BuildRegisterIxsResponse>;
+    send(request: SendRegisterIxsRequest): Promise<SendRegisterIxsResponse>;
+  };
 }
 
 class HttpError extends Error {
@@ -76,6 +88,34 @@ export async function handle(
     const market = marketBySymbol(deployment, String(query.get("symbol") ?? ""));
     if (!context.book) throw new HttpError(404, "this venue has no order book");
     return context.book(market.symbol) ?? { bids: [], asks: [] };
+  }
+  if (method === "POST" && path.startsWith("/v1/exchange/")) {
+    if (!context.onboarding) throw new HttpError(404, "this venue has no onboarding API");
+    const string = (value: unknown, name: string) => {
+      if (typeof value !== "string" || value === "")
+        throw new HttpError(400, `${name} is required`);
+      return value;
+    };
+    const maxPositions =
+      payload.maxPositions === undefined ? undefined : Number(payload.maxPositions);
+    if (
+      maxPositions !== undefined &&
+      !(Number.isInteger(maxPositions) && maxPositions >= 32 && maxPositions <= 128)
+    ) {
+      throw new HttpError(400, "maxPositions must be 32 to 128");
+    }
+    const base = {
+      traderAuthority: string(payload.traderAuthority, "traderAuthority"),
+      txFeePayer: string(payload.txFeePayer, "txFeePayer"),
+      ...(maxPositions === undefined ? {} : { maxPositions }),
+    };
+    if (path === "/v1/exchange/build-register-ixs") return context.onboarding.build(base);
+    if (path === "/v1/exchange/send-register-ixs") {
+      return context.onboarding.send({
+        ...base,
+        transaction: string(payload.transaction, "transaction"),
+      });
+    }
   }
   if (method === "POST" && path === "/live") {
     const symbol =

@@ -26,6 +26,7 @@ import {
 
 import { airdrop, fund } from "./faucet.js";
 import {
+  LocalOnboardingApi,
   PhoenixFeed,
   PhoenixMirror,
   createVenueLookupTable,
@@ -206,6 +207,15 @@ async function upPhoenix(values: {
   const mintAuthority = await loadKey(PHOENIX_DIR, "payer");
   const deployment = await phoenixDeployment(rpc, validator.rpcUrl, PHOENIX_DIR);
   deployment.lookupTable = await createVenueLookupTable(rpc, admin, deployment);
+  const onboarding = new LocalOnboardingApi(
+    rpc,
+    validator.rpcUrl,
+    PHOENIX_DIR,
+    await loadKey(PHOENIX_DIR, "phoenix-onboarder"),
+  );
+  // Phoenix's builder onboarding API, played by the control API.
+  const controlPort = Number(values["control-port"] ?? 8788);
+  deployment.onboardingApiUrl = `http://127.0.0.1:${controlPort}`;
   await writeFile(DEPLOYMENT_PATH, `${JSON.stringify(deployment, null, 2)}\n`);
   await writeFile(EXCHANGE_PATH, `${JSON.stringify(deployment.exchange, null, 2)}\n`);
   // The admin tooling's cluster file, so `ramphub-admin smoke` can rehearse here.
@@ -228,6 +238,7 @@ async function upPhoenix(values: {
         },
         lookupTable: deployment.lookupTable,
         collateral: deployment.collateral,
+        onboardingApiUrl: deployment.onboardingApiUrl,
       },
       null,
       2,
@@ -251,13 +262,13 @@ async function upPhoenix(values: {
   feed = new PhoenixFeed(deployment, live, mirror);
   feed.start(Number(values.interval ?? 2000));
 
-  const controlPort = Number(values["control-port"] ?? 8788);
   const server = await startControlServer(
     {
       deployment,
       feed,
       fund: (wallet, amounts) => fund(rpc, deployment, admin, wallet, amounts, mintAuthority),
       book: (symbol) => feed?.book(symbol),
+      onboarding,
     },
     controlPort,
   );

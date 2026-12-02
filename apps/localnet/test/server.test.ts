@@ -73,6 +73,44 @@ describe("control API", () => {
     });
   });
 
+  it("plays Phoenix's builder onboarding API, checking its inputs", async () => {
+    const calls: unknown[] = [];
+    const onboarding = {
+      build: async (request: unknown) => {
+        calls.push(["build", request]);
+        return { built: true } as never;
+      },
+      send: async (request: unknown) => {
+        calls.push(["send", request]);
+        return { signature: "sig" } as never;
+      },
+    };
+    const c = context({}, { onboarding });
+    const body = { traderAuthority: "A", txFeePayer: "P", maxPositions: 32 };
+    expect(await handle(c, "POST", "/v1/exchange/build-register-ixs", body)).toEqual({
+      built: true,
+    });
+    expect(
+      await handle(c, "POST", "/v1/exchange/send-register-ixs", { ...body, transaction: "dHg=" }),
+    ).toEqual({ signature: "sig" });
+    expect(calls).toEqual([
+      ["build", body],
+      ["send", { ...body, transaction: "dHg=" }],
+    ]);
+    await expect(
+      handle(c, "POST", "/v1/exchange/build-register-ixs", { txFeePayer: "P" }),
+    ).rejects.toThrow(/traderAuthority is required/);
+    await expect(
+      handle(c, "POST", "/v1/exchange/build-register-ixs", { ...body, maxPositions: 200 }),
+    ).rejects.toThrow(/32 to 128/);
+    await expect(handle(c, "POST", "/v1/exchange/send-register-ixs", body)).rejects.toThrow(
+      /transaction is required/,
+    );
+    await expect(
+      handle(context(), "POST", "/v1/exchange/build-register-ixs", body),
+    ).rejects.toMatchObject({ status: 404 });
+  });
+
   it("rejects bad requests with a reason", async () => {
     const c = context();
     await expect(handle(c, "POST", "/price", { symbol: "DOGE", usd: 1 })).rejects.toThrow(

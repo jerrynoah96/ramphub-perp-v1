@@ -9,16 +9,24 @@
  * its whole live book is shifted with it, until it is handed back.
  */
 
-import { spawn, spawnSync, type ChildProcess } from "node:child_process";
+import { execFile, spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
+import { promisify } from "node:util";
 
 import {
   address,
   createKeyPairSignerFromBytes,
+  decompileTransactionMessage,
+  getBase64EncodedWireTransaction,
+  getCompiledTransactionMessageDecoder,
+  getTransactionDecoder,
+  partiallySignTransaction,
+  type AccountMeta,
   type Address,
+  type Instruction,
   type KeyPairSigner,
   type Rpc,
   type SolanaRpcApi,
@@ -34,7 +42,12 @@ import {
   decodePerpMarkets,
   exchangeKeysFromView,
   venueLookupTableAddresses,
+  type BuildRegisterIxsRequest,
+  type BuildRegisterIxsResponse,
   type ExchangeKeysView,
+  type RegisterIxInstruction,
+  type SendRegisterIxsRequest,
+  type SendRegisterIxsResponse,
 } from "@ramphub-perp/sdk";
 
 import type { Level, PhoenixLive } from "./phoenixLive.js";
@@ -170,8 +183,15 @@ export interface PhoenixDeployment {
   usdcMint: Address;
   usdcDecimals: number;
   maxPriceAgeSlots: string;
-  /** How a new policy's trader is onboarded on this gated exchange. */
-  onboarding: "delegated";
+  /**
+   * How a new policy's trader is onboarded on this gated exchange: `api`, as
+   * on mainnet through Phoenix's builder onboarding API (played by the
+   * control API at `onboardingApiUrl`), or `delegated` (the program's own
+   * permission).
+   */
+  onboarding: "api" | "delegated";
+  /** Base URL of the onboarding API (the control API here). */
+  onboardingApiUrl: string | null;
   collateral: { usdcMint: Address; emberState: Address; emberVault: Address };
   /** Same shape as Phoenix's `/v1/view/exchange/keys`. */
   exchange: ExchangeKeysView;
@@ -233,7 +253,8 @@ export async function phoenixDeployment(
     usdcMint: address(usdc.pubkey),
     usdcDecimals: usdc.decimals,
     maxPriceAgeSlots: "150",
-    onboarding: "delegated",
+    onboarding: "api",
+    onboardingApiUrl: null,
     collateral: {
       usdcMint: address(usdc.pubkey),
       emberState: address(fixture.addresses.emberState),
@@ -297,6 +318,108 @@ export async function createVenueLookupTable(
     await send(rpc, admin, [extend(addresses.slice(i, i + 25))]);
   }
   return table;
+}
+
+const run = promisify(execFile);
+
+/** Field by field (programs, data, every account and its role), in order. */
+export function sameInstructions(
+  sent: RegisterIxInstruction[],
+  built: RegisterIxInstruction[],
+): boolean {
+  return (
+    sent.length === built.length &&
+    sent.every((ix, i) => {
+      const want = built[i]!;
+      return (
+        ix.programId === want.programId &&
+        ix.data.length === want.data.length &&
+        ix.data.every((b, j) => b === want.data[j]) &&
+        ix.keys.length === want.keys.length &&
+        ix.keys.every(
+          (k, j) =>
+            k.pubkey === want.keys[j]!.pubkey &&
+            k.isSigner === want.keys[j]!.isSigner &&
+            k.isWritable === want.keys[j]!.isWritable,
+        )
+      );
+    })
+  );
+}
+
+/**
+ * Phoenix's builder onboarding API, played locally: the same request and
+ * response shapes, the same two instructions (from `phoenix-localnet
+ * onboard-ixs`), and, like Phoenix's service, the onboarding key signs only a
+ * transaction that carries exactly those instructions and the fee payer's
+ * signature.
+ */
+export class LocalOnboardingApi {
+  constructor(
+    private readonly rpc: Rpc<SolanaRpcApi>,
+    private readonly rpcUrl: string,
+    private readonly dir: string,
+    private readonly onboarder: KeyPairSigner,
+  ) {}
+
+  async build(request: BuildRegisterIxsRequest): Promise<BuildRegisterIxsResponse> {
+    const { stdout } = await run(phoenixTool(), [
+      "onboard-ixs",
+      this.dir,
+      this.rpcUrl,
+      request.traderAuthority,
+      request.txFeePayer,
+      String(request.maxPositions ?? 32),
+    ]);
+    return JSON.parse(stdout) as BuildRegisterIxsResponse;
+  }
+
+  async send(request: SendRegisterIxsRequest): Promise<SendRegisterIxsResponse> {
+    const built = await this.build(request);
+    const transaction = getTransactionDecoder().decode(
+      new Uint8Array(Buffer.from(request.transaction, "base64")),
+    );
+    const message = decompileTransactionMessage(
+      getCompiledTransactionMessageDecoder().decode(transaction.messageBytes),
+    );
+    if (message.feePayer.address !== request.txFeePayer) {
+      throw new Error("the transaction's fee payer is not txFeePayer");
+    }
+    if (!transaction.signatures[address(request.txFeePayer)]) {
+      throw new Error("the fee payer has not signed");
+    }
+    const sent = (message.instructions as readonly Instruction[]).map((ix) => ({
+      programId: ix.programAddress,
+      data: [...(ix.data ?? [])],
+      // AccountRole: 0 read-only, 1 writable, 2 read-only signer, 3 writable signer.
+      keys: (ix.accounts ?? []).map((a: AccountMeta) => ({
+        pubkey: a.address,
+        isSigner: a.role >= 2,
+        isWritable: a.role % 2 === 1,
+      })),
+    }));
+    const same = sameInstructions(sent, built.instructions);
+    if (!same) throw new Error("the transaction's instructions are not the ones this API built");
+    const signed = await partiallySignTransaction([this.onboarder.keyPair], transaction);
+    const wire = getBase64EncodedWireTransaction(signed);
+    const signature = await this.rpc
+      .sendTransaction(wire, { encoding: "base64", preflightCommitment: "confirmed" })
+      .send();
+    for (let i = 0; i < 150; i++) {
+      const { value } = await this.rpc.getSignatureStatuses([signature]).send();
+      const status = value[0];
+      if (status?.err) throw new Error(`onboarding failed: ${JSON.stringify(status.err)}`);
+      if (
+        status?.confirmationStatus === "confirmed" ||
+        status?.confirmationStatus === "finalized"
+      ) {
+        const { instructions: _instructions, ...rest } = built;
+        return { signature, ...rest };
+      }
+      await new Promise((resolve) => setTimeout(resolve, 400));
+    }
+    throw new Error(`onboarding ${signature} was not confirmed`);
+  }
 }
 
 /** A market message for `phoenix-localnet mirror`. */

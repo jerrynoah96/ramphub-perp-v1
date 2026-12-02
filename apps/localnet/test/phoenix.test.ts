@@ -1,7 +1,12 @@
 import { address } from "@solana/kit";
 import { describe, expect, it } from "vitest";
 
-import { PhoenixFeed, type MirrorMessage, type PhoenixDeployment } from "../src/phoenix.js";
+import {
+  PhoenixFeed,
+  sameInstructions,
+  type MirrorMessage,
+  type PhoenixDeployment,
+} from "../src/phoenix.js";
 import { PhoenixLive } from "../src/phoenixLive.js";
 
 const deployment = {
@@ -130,5 +135,30 @@ describe("PhoenixFeed", () => {
     const feed = new PhoenixFeed(deployment, live, { send: (m) => sent.push(m), stop: () => {} });
     feed.tick();
     expect(sent).toEqual([]);
+  });
+});
+
+describe("the local onboarding API's transaction check", () => {
+  const ix = (data: number[], writable = true) => ({
+    programId: "P",
+    data,
+    keys: [
+      { pubkey: "A", isSigner: true, isWritable: writable },
+      { pubkey: "B", isSigner: false, isWritable: false },
+    ],
+  });
+
+  it("accepts the same instructions whatever the field order", () => {
+    const reordered = [{ keys: ix([1, 2]).keys, programId: "P", data: [1, 2] }];
+    expect(sameInstructions(reordered, [ix([1, 2])])).toBe(true);
+  });
+
+  it("refuses any difference in data, accounts, roles or count", () => {
+    expect(sameInstructions([ix([1, 3])], [ix([1, 2])])).toBe(false);
+    expect(sameInstructions([ix([1, 2], false)], [ix([1, 2])])).toBe(false);
+    expect(sameInstructions([ix([1, 2]), ix([9])], [ix([1, 2])])).toBe(false);
+    const moved = ix([1, 2]);
+    moved.keys.reverse();
+    expect(sameInstructions([moved], [ix([1, 2])])).toBe(false);
   });
 });
