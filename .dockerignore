@@ -13,3 +13,14 @@
 !apps/crank/src/
 !apps/indexer/package.json
 !apps/indexer/src/
+!tsconfig.base.json
+!apps/localnet/src/
+!config/devnet-demo.json
+!apps/web/package.json
+!apps/web/next.config.ts
+!apps/web/postcss.config.mjs
+!apps/web/tsconfig.json
+!apps/web/app/
+!apps/web/components/
+!apps/web/lib/
+!apps/web/public/

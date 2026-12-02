@@ -1481,3 +1481,52 @@ until it reports an end. `apps/web/lib/aurora.ts`,
 app's, and a frame to allow); a server proxy (not needed for a public key
 and an API that allows browsers); persistent per-user deposit addresses
 (their creation endpoint is not documented; a later step).
+
+## D-058 The public demo on devnet runs the simulated venue
+
+Phoenix is not on devnet (D-036), so a devnet deployment cannot trade on
+Phoenix. For a public, clickable demo the program is built with
+`--features devnet-demo`: the simulated venue (`stub-venue`, the same code
+the stub tests and `LOCALNET_VENUE=stub` use) under its own program id,
+`DEVNET_DEMO_ID` = `4P8KChwCuzxBiS39RGLYQNtZd3eAGZ4d3Bhp46EqdsrV`. The
+production `declare_id!` line, the deploy script and `set-program-id.sh`
+are untouched, and a build with the feature cannot be the production
+program (another id).
+
+- Setup: `deploy/devnet/setup.sh` builds, deploys and bootstraps (program
+  config, test USDC, the SOL/BTC/ETH stub markets at Phoenix's live prices)
+  and writes `config/devnet-demo.json` (addresses only). Throwaway keys in
+  the git-ignored `keys/devnet/`. Rehearsed end to end on a local validator
+  with devnet's feature set (`--clone-feature-set --url devnet`): the desktop
+  browser suite passes against the devnet build, apart from the social
+  sign-in test, whose test-only hook exists only on localnet builds.
+- Two keys, not one: the deployer (upgrade authority, config admin) stays
+  on the owner's machine; the operator (stub market admin, test USDC mint
+  authority, faucet) runs in the hosted control service. Whoever holds the
+  operator key can move the demo's prices and mint its test USDC, nothing
+  else; it cannot upgrade the program.
+- `ramphub-localnet serve --public` runs the control API without a
+  validator, behind limits (`apps/localnet/src/public.ts`): the faucet gives
+  at most 0.05 SOL and 1,000 test USDC, once per wallet per 10 minutes and 5
+  times per caller per hour; a price set by hand must be within 1.5x of
+  Phoenix's live price, 20 moves per caller per minute; a market held by hand
+  returns to the live price after 10 minutes, so the shared demo never stays
+  stuck. Onboarding routes are refused.
+- Devnet SOL is scarce, so the feed publishes every market's price in one
+  transaction every 5 s and scans for crossed floors with one request
+  (about 0.09 SOL a day), down from one transaction and one scan per market.
+- The web app gains `NEXT_PUBLIC_CLUSTER=devnet`: it reads its markets,
+  prices and faucet from the control API like localnet, with devnet's RPC,
+  `solana:devnet` wallets and explorer links. Deposits from other chains stay
+  off there (Aurora settles on mainnet).
+- Hosting: a new, separate Railway project (`deploy/devnet/README.md`) with
+  three services, `control`, `crank` and `web`, each with its own Dockerfile
+  in `deploy/devnet/` (Railway cannot pick a stage of a multi-stage
+  Dockerfile). The indexer is left out; the app reads the chain directly
+  without it.
+
+**Rejected:** deploying the Phoenix build to devnet (every trade would fail:
+Phoenix, Ember, Hawkeye and Flight are not there); the beta on mainnet
+(needs Ellipsis Labs' test USDC and onboarding, B-007); one key for
+everything (the hosted service would hold the upgrade authority); GitHub
+Pages (static only; the crank and the feed must run all the time).
