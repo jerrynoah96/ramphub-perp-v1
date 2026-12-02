@@ -163,6 +163,12 @@ floor resized each time, close, money back, savings report) is covered by
   the browser one on each push, the real-Phoenix suite included, with the
   e2e suites required. Every step passes locally; GitHub does not start
   runs on the owner's personal private repositories yet (B-008).
+- Real Phoenix for shorts and the other markets: `phoenix_markets.rs` runs a
+  short's floor (stop above as a buy, take-profit below), step down, step up,
+  native stop, past-stop close and pullback cap/release on SOL, and a full
+  long and short life on BTC and ETH. The program's zone check rejected the
+  first short curve (8.5x at a -10% take-profit would liquidate within the
+  margin of the -2% level); the test curves use -5%.
 
 - M12 (done): README.md with the curve rules and fixture tables, an
   architecture diagram, the trust model, setup, the local Phoenix stack,
@@ -171,16 +177,16 @@ floor resized each time, close, money back, savings report) is covered by
 
 ## Definition of Done
 
-| Item                                                                                                                                                                            | Status                                                                                                                        |
-| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| Curve-math fixtures pass in Rust and TypeScript from shared vectors                                                                                                             | Done (`test-vectors/curve-math*.json`)                                                                                        |
-| Program unit, integration, property and fuzz tests pass against the real Phoenix programs on the local harness                                                                  | Done: 18 integration, 5 Flight, 5 probe tests on the live binaries; property tests on curve math and on instruction sequences |
-| In the browser: create with a preset or custom curve, step down, step up and pullback cap by the crank, floor resized each time, close with all collateral back, savings report | Done on the local Phoenix exchange (`e2e/position.spec.ts`, desktop and 375 px)                                               |
-| All usability acceptance tests pass                                                                                                                                             | Done (self-review above; suite passes on the local Phoenix exchange)                                                          |
-| Mainnet smoke-test script ready, run with approval or listed in BLOCKERS.md                                                                                                     | Ready, listed as B-007 (rehearsed locally)                                                                                    |
-| No instruction lets anyone but the owner withdraw; THREAT_MODEL.md documents every trust assumption                                                                             | Done                                                                                                                          |
-| Frequent, well-described commits, all by jerrynoah96, no attribution trailers                                                                                                   | Done (checked before every push)                                                                                              |
-| PROGRESS.md complete; BLOCKERS.md lists what needs the owner; DECISIONS.md explains the tradeoffs                                                                               | Done (D-001 to D-038)                                                                                                         |
+| Item                                                                                                                                                                            | Status                                                                                                                                                                 |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Curve-math fixtures pass in Rust and TypeScript from shared vectors                                                                                                             | Done (`test-vectors/curve-math*.json`)                                                                                                                                 |
+| Program unit, integration, property and fuzz tests pass against the real Phoenix programs on the local harness                                                                  | Done: 18 integration (longs on SOL), 9 for shorts and BTC/ETH, 5 Flight, 5 probe tests on the live binaries; property tests on curve math and on instruction sequences |
+| In the browser: create with a preset or custom curve, step down, step up and pullback cap by the crank, floor resized each time, close with all collateral back, savings report | Done on the local Phoenix exchange (`e2e/position.spec.ts`, desktop and 375 px)                                                                                        |
+| All usability acceptance tests pass                                                                                                                                             | Done (self-review above; suite passes on the local Phoenix exchange)                                                                                                   |
+| Mainnet smoke-test script ready, run with approval or listed in BLOCKERS.md                                                                                                     | Ready, listed as B-007 (rehearsed locally)                                                                                                                             |
+| No instruction lets anyone but the owner withdraw; THREAT_MODEL.md documents every trust assumption                                                                             | Done                                                                                                                                                                   |
+| Frequent, well-described commits, all by jerrynoah96, no attribution trailers                                                                                                   | Done (checked before every push)                                                                                                                                       |
+| PROGRESS.md complete; BLOCKERS.md lists what needs the owner; DECISIONS.md explains the tradeoffs                                                                               | Done (D-001 to D-038)                                                                                                                                                  |
 
 ## Next
 

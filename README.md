@@ -279,7 +279,7 @@ Logs go to `.localnet/logs/`. Ctrl-C stops everything.
 ```sh
 cargo test -p ramphub-curve-math        # curve math, fixtures A–G, band, safety, property tests
 scripts/test-program.sh                   # program on the simulated venue: 32 tests + instruction-sequence property tests
-scripts/test-integration.sh               # program on the real Phoenix, Ember, Hawkeye and Flight binaries (28 tests)
+scripts/test-integration.sh               # program on the real Phoenix, Ember, Hawkeye and Flight binaries (37 tests: both sides, SOL, BTC and ETH)
 pnpm -r test                              # TypeScript: curve math (278), SDK, crank, indexer, local cluster, admin, web
 cd apps/web && npx playwright test        # browser tests against the running local stack, desktop and 375 px
 ```
