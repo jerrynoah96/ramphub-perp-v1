@@ -12,7 +12,7 @@
 | 5   | Flight Code integration and fee config                      | done; passes on live binaries | v0.4-flight          |
 | 6   | Crank bot and indexer                                       | done                          | v0.5-crank-indexer   |
 | 7   | Frontend: new trade, curve editor, what-if, position, close | done                          | v0.6-frontend        |
-| 8   | Replay page                                                 | not started                   |                      |
+| 8   | Replay page                                                 | done                          | v0.8-replay          |
 | 9   | Usability acceptance tests and polish                       | done                          | v0.7-usability       |
 | 10  | Threat model, fuzz and property tests, security checklist   | not started                   |                      |
 | 11  | Devnet or mainnet smoke test                                | not started                   |                      |
@@ -131,20 +131,24 @@ The crank-driven life of a trade (step down, step up, boost, pullback cap,
 floor resized each time, close, money back, savings report) is covered by
 `position.spec.ts`, which is the browser half of the Definition of Done.
 
+- M8 (done): `/replay` plays real Phoenix candles (1h/4h, live or the saved
+  copy in `public/replay/`) for a normal perp and Ramphub with pullback
+  off and on, with playback, an opening-candle picker, the curve drawn on
+  the price chart, an equity chart and end-of-run summaries (D-034). Linked
+  from the header and the landing demo. Unit tests for the engine and the
+  saved data; Playwright replay test and axe audit in both themes.
+- The whole Playwright suite now passes on the local Phoenix exchange too
+  (the position lifecycle: step down, up, pullback cap, floor resized each
+  time, close and withdraw, savings report); the order book and funding
+  panels were checked against live data.
+
 ## Next
 
-- M8 replay page (then add "Replay" back to the header and link it from the
-  landing demo).
-- Run the Playwright suite once on the local Phoenix exchange
-  (`scripts/dev-local.sh` without `LOCALNET_VENUE=stub`) where the network
-  allows; it has only run on the stub venue so far.
+- M10: THREAT_MODEL.md, fuzz/property tests on instruction sequences,
+  real-Phoenix tests for band, pullback, peak-only, stale price, unsafe curve
+  and non-owner withdraw, refreshed D-010/D-011.
 
 ## Known issues
-
-- The order-book panel and funding rate have only been tested with unit and
-  render tests: the live Phoenix API and the local Phoenix exchange were not
-  reachable from the workspace where M7 was finished. The routes come from
-  the Rise SDK (`/v1/view/orderbook/{symbol}`, `/v1/funding/{symbol}/rates`).
 
 - Integration tests and the local Phoenix exchange need network access to a
   Solana mainnet RPC (program dumps, cached 24 h in `.phoenix-bpf/`) and to

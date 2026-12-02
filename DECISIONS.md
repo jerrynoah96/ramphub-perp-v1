@@ -572,3 +572,31 @@ once from the start of its history (step inserts are idempotent), and
 records per-policy failures instead of failing the whole pass; a pass fails
 only when every policy does. Rejected: dropping the cursor permanently on
 any error (a transient RPC error would force a full re-read every time).
+
+## D-034 Replay: real Phoenix history, three accounts, pessimistic candles
+
+The replay page (`/replay`, M8) plays real price history through the
+TypeScript curve math (`lib/replay.ts`) for three accounts opened together
+with $100 at the same leverage: a normal perp (never resized, liquidated at
+Phoenix's maintenance margin), Ramphub with pullback protection off, and
+with it on (the preset's pullback, or 1% below the peak capping at 60% of
+the starting leverage when the preset has none; none at all without an up
+level, which is what arms it).
+
+- **Data:** Phoenix's public candles (`/v1/candles/{symbol}`, 1h and 4h, the
+  last 1,000), live; when the API does not answer, a copy saved in
+  `apps/web/public/replay/` by `apps/web/scripts/replay-snapshot.mjs` (dated
+  in the file and on the page). Display only, as for every API read.
+- **Path:** each candle is walked open, adverse extreme, favourable extreme,
+  close (a long sees the low before the high), landing exactly on every
+  checkpoint, release price, stop and take-profit crossed on the way, where
+  the crank and the native floor would act. This is the pessimistic order:
+  the stop is never missed inside a candle, and gains are counted only after
+  the losses in the same candle.
+- **Market settings:** Phoenix mainnet's (SOL/ETH 25x, BTC 40x, 50%
+  maintenance, 3.5 bp taker fee on the opening and every resize), so a
+  leverage the curve cannot hold safely with the chosen stop is lowered, and
+  the page says so. Funding is not modelled.
+- Rejected: replaying the local exchange's own history (hours, not weeks);
+  close-only paths (miss stops and checkpoints inside candles); a charting
+  library for the equity lines (an SVG at the container's width suffices).
