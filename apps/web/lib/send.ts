@@ -78,7 +78,7 @@ export function explainFailure(err: unknown, logs: readonly string[]): string {
 export function isRejection(error: unknown): boolean {
   const text = String((error as { message?: string })?.message ?? error);
   const code = (error as { code?: number })?.code;
-  return code === 4001 || /reject|denied|cancel/i.test(text);
+  return code === 4001 || /reject|denied|cancel|exited/i.test(text);
 }
 
 let tables: Promise<AddressesByLookupTableAddress> | null = null;

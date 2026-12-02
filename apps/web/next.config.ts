@@ -37,6 +37,26 @@ const connectSources = [
 ];
 
 /**
+ * Google sign-in through Privy (D-055), only when an app is configured: its
+ * API and the embedded wallet's frame live on auth.privy.io, its Solana RPCs
+ * on rpc.privy.systems, and its bot check (if enabled in Privy's dashboard)
+ * on Cloudflare Turnstile.
+ */
+const privy = Boolean(process.env.NEXT_PUBLIC_PRIVY_APP_ID);
+// Privy also reads WalletConnect's public wallet directory when it starts,
+// even with its own wallet connections off.
+const privyConnect = privy
+  ? [
+      "https://auth.privy.io",
+      "https://*.rpc.privy.systems",
+      "wss://*.rpc.privy.systems",
+      "https://explorer-api.walletconnect.com",
+    ]
+  : [];
+const privyFrames = privy ? ["https://auth.privy.io", "https://challenges.cloudflare.com"] : [];
+const privyScripts = privy ? ["https://challenges.cloudflare.com"] : [];
+
+/**
  * A page that asks wallets to sign must not be framed (clickjacking) and
  * should only load code from itself and talk to the hosts above. Next.js
  * needs inline scripts without nonces, and eval in development. Market logos
@@ -44,11 +64,14 @@ const connectSources = [
  */
 const contentSecurityPolicy = [
   "default-src 'self'",
-  `script-src 'self' 'unsafe-inline'${dev ? " 'unsafe-eval'" : ""}`,
+  ["script-src 'self' 'unsafe-inline'", ...(dev ? ["'unsafe-eval'"] : []), ...privyScripts].join(
+    " ",
+  ),
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob: https:",
   "font-src 'self' data:",
-  `connect-src ${[...new Set(connectSources)].join(" ")}`,
+  `connect-src ${[...new Set([...connectSources, ...privyConnect])].join(" ")}`,
+  ["frame-src 'self'", ...privyFrames].join(" "),
   "worker-src 'self' blob:",
   "object-src 'none'",
   "base-uri 'self'",

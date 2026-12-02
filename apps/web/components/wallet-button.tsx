@@ -3,15 +3,18 @@
 import * as Menu from "@radix-ui/react-dropdown-menu";
 import { useSelectedWalletAccount } from "@solana/react";
 import { useConnect, useDisconnect, useWallets, type UiWallet } from "@wallet-standard/react";
-import { Check, Copy, ExternalLink, LogOut, Wallet } from "lucide-react";
+import { Check, Copy, ExternalLink, KeyRound, LogOut, PlusCircle, Wallet } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 
 import { config, explorerUrl } from "@/lib/config";
 import { truncateAddress } from "@/lib/format";
 
+import { useSession } from "./providers";
+import { useSocialLogin } from "./social-login";
 import { Button } from "./ui/button";
 import { cn, focusRing } from "./ui/cn";
+import { Dialog, DialogContent } from "./ui/dialog";
 
 const itemClass = cn(
   "flex h-10 cursor-pointer select-none items-center gap-2 rounded-md px-2 text-sm outline-none",
@@ -66,43 +69,60 @@ function DisconnectItem({ wallet }: { wallet: UiWallet }) {
   );
 }
 
-const INSTALL = [
-  { name: "Phantom", url: "https://phantom.com/download" },
-  { name: "Backpack", url: "https://backpack.app/download" },
-  { name: "Solflare", url: "https://solflare.com/download" },
-];
+/** Google's mark, as its sign-in guidelines ask for on a "Continue with Google" button. */
+function GoogleMark() {
+  return (
+    <svg viewBox="0 0 48 48" className="h-5 w-5" aria-hidden>
+      <path
+        fill="#FFC107"
+        d="M43.6 20.1H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.6-.4-3.9z"
+      />
+      <path
+        fill="#FF3D00"
+        d="m6.3 14.7 6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"
+      />
+      <path
+        fill="#4CAF50"
+        d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-8l-6.5 5C9.5 39.6 16.2 44 24 44z"
+      />
+      <path
+        fill="#1976D2"
+        d="M43.6 20.1H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.6-.4-3.9z"
+      />
+    </svg>
+  );
+}
 
-export function WalletButton({ className }: { className?: string }) {
-  const wallets = useWallets().filter((w) => w.chains.includes(config.chain));
-  const [selected] = useSelectedWalletAccount();
+/** Where to send money from an exchange or another wallet. */
+function AddFundsDialog({
+  address,
+  open,
+  onOpenChange,
+}: {
+  address: string;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}) {
   const [copied, setCopied] = useState(false);
-  const connectedWallet = selected
-    ? wallets.find((w) => w.accounts.some((a) => a.address === selected.address))
-    : undefined;
-
-  const content =
-    "z-50 min-w-60 rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-md";
-
-  if (selected) {
-    return (
-      <Menu.Root>
-        <Menu.Trigger asChild>
-          <Button variant="outline" className={cn("font-mono tabular-nums", className)}>
-            <span aria-hidden className="hidden h-2 w-2 rounded-full bg-gain sm:inline" />
-            {truncateAddress(selected.address)}
-          </Button>
-        </Menu.Trigger>
-        <Menu.Portal>
-          <Menu.Content align="end" sideOffset={6} className={content}>
-            <Menu.Item
-              className={itemClass}
-              onSelect={(event) => {
-                event.preventDefault();
-                void navigator.clipboard.writeText(selected.address).then(() => {
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent
+        title="Add funds"
+        description="Send USDC on Solana to this address from an exchange or another wallet."
+      >
+        <div className="flex flex-col gap-4">
+          <div className="flex flex-col gap-2 rounded-lg border border-border p-3">
+            <span className="text-xs text-muted-foreground">Your Solana address</span>
+            <code className="break-all font-mono text-sm">{address}</code>
+            <Button
+              variant="outline"
+              className="self-start"
+              onClick={() =>
+                void navigator.clipboard.writeText(address).then(() => {
                   setCopied(true);
                   setTimeout(() => setCopied(false), 1_500);
-                });
-              }}
+                })
+              }
             >
               {copied ? (
                 <Check className="h-4 w-4" aria-hidden />
@@ -110,15 +130,172 @@ export function WalletButton({ className }: { className?: string }) {
                 <Copy className="h-4 w-4" aria-hidden />
               )}
               {copied ? "Copied" : "Copy address"}
-            </Menu.Item>
-            <Menu.Item asChild className={itemClass}>
-              <a href={explorerUrl("address", selected.address)} target="_blank" rel="noreferrer">
-                <ExternalLink className="h-4 w-4" aria-hidden />
-                View on Explorer
-              </a>
+            </Button>
+          </div>
+          <ul className="flex list-disc flex-col gap-1 pl-5 text-sm text-muted-foreground">
+            <li>
+              <span className="text-foreground">USDC</span> is what you trade with. Choose the
+              Solana network when you withdraw from an exchange.
+            </li>
+            <li>
+              <span className="text-foreground">A little SOL</span> pays network fees and the small
+              deposits a new trade sets aside. 0.05 SOL is enough to start.
+            </li>
+          </ul>
+          {config.cluster === "localnet" && (
+            <p className="text-xs text-muted-foreground">
+              Local cluster: use the test controls&apos; Fund button instead.
+            </p>
+          )}
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+const INSTALL = [
+  { name: "Phantom", url: "https://phantom.com/download" },
+  { name: "Backpack", url: "https://backpack.app/download" },
+  { name: "Solflare", url: "https://solflare.com/download" },
+];
+
+function WalletList({ wallets }: { wallets: UiWallet[] }) {
+  if (wallets.length > 0) {
+    return (
+      <>
+        {wallets.map((wallet) => (
+          <WalletOption key={wallet.name} wallet={wallet} />
+        ))}
+      </>
+    );
+  }
+  return (
+    <div className="flex flex-col gap-1 p-2 text-sm">
+      <p className="font-medium">No Solana wallet found</p>
+      <p className="text-xs text-muted-foreground">
+        Install one, then reload this page
+        {config.cluster === "localnet" ? " and point it at http://127.0.0.1:8899." : "."}
+      </p>
+      <div className="mt-1 flex flex-col">
+        {INSTALL.map((w) => (
+          <Menu.Item key={w.name} asChild className={itemClass}>
+            <a href={w.url} target="_blank" rel="noreferrer">
+              <ExternalLink className="h-4 w-4" aria-hidden />
+              Get {w.name}
+            </a>
+          </Menu.Item>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+const content =
+  "z-50 min-w-60 rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-md";
+
+export function WalletButton({ className }: { className?: string }) {
+  const wallets = useWallets().filter((w) => w.chains.includes(config.chain));
+  const [selected] = useSelectedWalletAccount();
+  const { address } = useSession();
+  const social = useSocialLogin();
+  const [copied, setCopied] = useState(false);
+  const [funding, setFunding] = useState(false);
+  const connectedWallet = selected
+    ? wallets.find((w) => w.accounts.some((a) => a.address === selected.address))
+    : undefined;
+  // Signed in with Google and no browser wallet chosen over it.
+  const viaGoogle = !selected && social.address !== null && address === social.address;
+
+  if (address) {
+    return (
+      <>
+        <Menu.Root>
+          <Menu.Trigger asChild>
+            <Button variant="outline" className={cn("font-mono tabular-nums", className)}>
+              <span aria-hidden className="hidden h-2 w-2 rounded-full bg-gain sm:inline" />
+              {truncateAddress(address)}
+            </Button>
+          </Menu.Trigger>
+          <Menu.Portal>
+            <Menu.Content align="end" sideOffset={6} className={content}>
+              {viaGoogle && social.email && (
+                <Menu.Label className="truncate px-2 py-1.5 text-xs text-muted-foreground">
+                  Signed in as {social.email}
+                </Menu.Label>
+              )}
+              <Menu.Item className={itemClass} onSelect={() => setFunding(true)}>
+                <PlusCircle className="h-4 w-4" aria-hidden />
+                Add funds
+              </Menu.Item>
+              <Menu.Item
+                className={itemClass}
+                onSelect={(event) => {
+                  event.preventDefault();
+                  void navigator.clipboard.writeText(address).then(() => {
+                    setCopied(true);
+                    setTimeout(() => setCopied(false), 1_500);
+                  });
+                }}
+              >
+                {copied ? (
+                  <Check className="h-4 w-4" aria-hidden />
+                ) : (
+                  <Copy className="h-4 w-4" aria-hidden />
+                )}
+                {copied ? "Copied" : "Copy address"}
+              </Menu.Item>
+              <Menu.Item asChild className={itemClass}>
+                <a href={explorerUrl("address", address)} target="_blank" rel="noreferrer">
+                  <ExternalLink className="h-4 w-4" aria-hidden />
+                  View on Explorer
+                </a>
+              </Menu.Item>
+              {viaGoogle && (
+                <Menu.Item className={itemClass} onSelect={() => void social.exportKey()}>
+                  <KeyRound className="h-4 w-4" aria-hidden />
+                  Export wallet key
+                </Menu.Item>
+              )}
+              <Menu.Separator className="my-1 h-px bg-border" />
+              {connectedWallet && <DisconnectItem wallet={connectedWallet} />}
+              {viaGoogle && (
+                <Menu.Item className={itemClass} onSelect={() => void social.logout()}>
+                  <LogOut className="h-4 w-4" aria-hidden />
+                  Log out
+                </Menu.Item>
+              )}
+            </Menu.Content>
+          </Menu.Portal>
+        </Menu.Root>
+        <AddFundsDialog address={address} open={funding} onOpenChange={setFunding} />
+      </>
+    );
+  }
+
+  if (social.enabled) {
+    return (
+      <Menu.Root>
+        <Menu.Trigger asChild>
+          <Button
+            className={cn("whitespace-nowrap", className)}
+            aria-label="Log in or connect wallet"
+            disabled={!social.ready || social.pending}
+          >
+            <Wallet className="h-4 w-4" aria-hidden />
+            {social.pending ? "Signing in..." : "Log in"}
+          </Button>
+        </Menu.Trigger>
+        <Menu.Portal>
+          <Menu.Content align="end" sideOffset={6} className={content}>
+            <Menu.Item className={itemClass} onSelect={() => social.login()}>
+              <GoogleMark />
+              <span className="flex-1">Continue with Google</span>
             </Menu.Item>
             <Menu.Separator className="my-1 h-px bg-border" />
-            {connectedWallet && <DisconnectItem wallet={connectedWallet} />}
+            <Menu.Label className="px-2 py-1.5 text-xs text-muted-foreground">
+              Or connect a wallet
+            </Menu.Label>
+            <WalletList wallets={wallets} />
           </Menu.Content>
         </Menu.Portal>
       </Menu.Root>
@@ -135,34 +312,12 @@ export function WalletButton({ className }: { className?: string }) {
       </Menu.Trigger>
       <Menu.Portal>
         <Menu.Content align="end" sideOffset={6} className={content}>
-          {wallets.length > 0 ? (
-            <>
-              <Menu.Label className="px-2 py-1.5 text-xs text-muted-foreground">
-                Choose a wallet
-              </Menu.Label>
-              {wallets.map((wallet) => (
-                <WalletOption key={wallet.name} wallet={wallet} />
-              ))}
-            </>
-          ) : (
-            <div className="flex flex-col gap-1 p-2 text-sm">
-              <p className="font-medium">No Solana wallet found</p>
-              <p className="text-xs text-muted-foreground">
-                Install one, then reload this page
-                {config.cluster === "localnet" ? " and point it at http://127.0.0.1:8899." : "."}
-              </p>
-              <div className="mt-1 flex flex-col">
-                {INSTALL.map((w) => (
-                  <Menu.Item key={w.name} asChild className={itemClass}>
-                    <a href={w.url} target="_blank" rel="noreferrer">
-                      <ExternalLink className="h-4 w-4" aria-hidden />
-                      Get {w.name}
-                    </a>
-                  </Menu.Item>
-                ))}
-              </div>
-            </div>
+          {wallets.length > 0 && (
+            <Menu.Label className="px-2 py-1.5 text-xs text-muted-foreground">
+              Choose a wallet
+            </Menu.Label>
           )}
+          <WalletList wallets={wallets} />
         </Menu.Content>
       </Menu.Portal>
     </Menu.Root>

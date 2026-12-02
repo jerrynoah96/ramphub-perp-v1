@@ -25,6 +25,8 @@ import { markPriceUsd } from "@/lib/market";
 import { loadVenue, type Venue } from "@/lib/markets";
 import { sendWithWallet, type Sent, type Stage } from "@/lib/send";
 
+import { SocialLoginProvider, useSocialLogin, type SocialLogin } from "./social-login";
+
 // ---------------------------------------------------------------------------
 // Theme
 // ---------------------------------------------------------------------------
@@ -108,10 +110,42 @@ function ConnectedSession({
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;
 }
 
+/** Signed in with Google: the Privy wallet signs, the app sends (D-055). */
+function SocialSession({
+  social,
+  children,
+}: {
+  social: SocialLogin & {
+    address: Address;
+    sendingSigner: NonNullable<SocialLogin["sendingSigner"]>;
+  };
+  children: React.ReactNode;
+}) {
+  const { address, sendingSigner, signer } = social;
+  const send = useCallback(
+    (instructions: Instruction[], onStage?: (stage: Stage) => void) =>
+      sendWithWallet(sendingSigner, instructions, onStage),
+    [sendingSigner],
+  );
+  const value = useMemo(() => ({ account: null, address, send, signer }), [address, send, signer]);
+  return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;
+}
+
+/** A connected browser wallet comes first; otherwise the Google sign-in's wallet. */
 function SessionProvider({ children }: { children: React.ReactNode }) {
   const [account] = useSelectedWalletAccount();
+  const social = useSocialLogin();
   if (account && account.chains.includes(config.chain)) {
     return <ConnectedSession account={account}>{children}</ConnectedSession>;
+  }
+  if (social.address && social.sendingSigner) {
+    return (
+      <SocialSession
+        social={{ ...social, address: social.address, sendingSigner: social.sendingSigner }}
+      >
+        {children}
+      </SocialSession>
+    );
   }
   return (
     <SessionContext.Provider value={{ account: null, address: null, send: null, signer: null }}>
@@ -201,20 +235,27 @@ function VenueProvider({ children }: { children: React.ReactNode }) {
   return <VenueContext.Provider value={value}>{children}</VenueContext.Provider>;
 }
 
+function ThemedSocialLogin({ children }: { children: React.ReactNode }) {
+  const { theme } = useTheme();
+  return <SocialLoginProvider theme={theme}>{children}</SocialLoginProvider>;
+}
+
 export function Providers({ children }: { children: React.ReactNode }) {
   return (
     <ThemeProvider>
-      <SelectedWalletAccountContextProvider
-        filterWallets={(wallet) => wallet.chains.includes(config.chain)}
-        stateSync={walletState}
-      >
-        <SessionProvider>
-          <VenueProvider>
-            {children}
-            <ThemedToaster />
-          </VenueProvider>
-        </SessionProvider>
-      </SelectedWalletAccountContextProvider>
+      <ThemedSocialLogin>
+        <SelectedWalletAccountContextProvider
+          filterWallets={(wallet) => wallet.chains.includes(config.chain)}
+          stateSync={walletState}
+        >
+          <SessionProvider>
+            <VenueProvider>
+              {children}
+              <ThemedToaster />
+            </VenueProvider>
+          </SessionProvider>
+        </SelectedWalletAccountContextProvider>
+      </ThemedSocialLogin>
     </ThemeProvider>
   );
 }
