@@ -312,3 +312,56 @@ fn the_child_subaccount_must_be_one_to_one_hundred() {
     }
     expect_ok(create(&mut h, &with_child(keys, 100), 100));
 }
+
+/// REVIEW.md M-4: the native stop executes no further than where the
+/// position would be liquidated anyway, not 50% past its trigger, so it
+/// cannot be sandwiched down to the wide gap bound.
+#[test]
+fn the_native_stop_executes_no_further_than_liquidation() {
+    use curve_math::MarketRisk;
+    use curve_math::safety::stop_execution_bound;
+    let Some(mut h) = PhoenixHarness::setup("SOL") else {
+        return;
+    };
+    let curve = h.long_curve(ENTRY);
+    let (keys, _) = h.open_policy("owner-stop-bound", COLLATERAL, curve.clone());
+    let policy = h.policy(&keys);
+    let bound = stop_execution_bound(
+        &policy.curve().unwrap(),
+        &MarketRisk {
+            max_multiplier: policy.max_multiplier,
+            maintenance_factor_bps: policy.maintenance_factor_bps,
+        },
+        ramphub_perp::venue::FLOOR_SLIPPAGE_BPS,
+    )
+    .unwrap();
+    let (_, order) = h.active_conditionals(&keys)[0];
+    let stop = order.less_trigger_order();
+    assert_eq!(stop.trigger_price().as_inner(), curve.stop_price);
+    assert_eq!(stop.execution_price().as_inner(), bound);
+    assert!(
+        bound > curve.stop_price / 2,
+        "tighter than the 50% gap bound"
+    );
+    eprintln!(
+        "stop {} executes down to {} ({:.1}% below)",
+        curve.stop_price,
+        bound,
+        100.0 * (1.0 - bound as f64 / curve.stop_price as f64)
+    );
+
+    // Past the stop with bids only below the bound: the stop does not dump
+    // the position there.
+    h.ping_conditionals(&keys);
+    h.move_price(ENTRY * 0.92);
+    let usd_per_tick = ENTRY / h.ticks(ENTRY) as f64;
+    let below = bound as f64 * usd_per_tick * 0.99;
+    h.place_maker_bids(&[(below, 50.0)]);
+    let (index, _) = h.active_conditionals(&keys)[0];
+    let result = h.execute_conditional(&keys, index, phoenix_rise::ix::types::Direction::LessThan);
+    let lots = h.child_lots(&keys, policy.asset_id);
+    assert!(
+        result.is_err() || lots == policy.position_base_lots,
+        "no fill beyond the bound"
+    );
+}

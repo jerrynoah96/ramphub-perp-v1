@@ -125,8 +125,36 @@ pub struct FloorRequest {
     pub take_profit_price: u64,
     /// Current absolute position size in base lots.
     pub position_base_lots: u64,
-    /// Execution price bound for the triggered orders, in bps from trigger.
+    /// Execution price bound for the take-profit, in bps from its trigger.
     pub max_slippage_bps: u16,
+    /// Worst execution price for the stop: the tighter of
+    /// [`FLOOR_SLIPPAGE_BPS`] past it and where the position would be
+    /// liquidated anyway (curve-math `stop_execution_bound`, REVIEW.md M-4).
+    pub stop_execution_price: u64,
+}
+
+impl FloorRequest {
+    /// The floor for `curve` on a position of `position_base_lots`.
+    pub fn new(
+        curve: &curve_math::Curve,
+        risk: &curve_math::MarketRisk,
+        position_base_lots: u64,
+        max_slippage_bps: u16,
+    ) -> Result<Self, pinocchio::program_error::ProgramError> {
+        Ok(Self {
+            side: curve.side,
+            stop_price: curve.stop_price,
+            take_profit_price: curve.take_profit_price,
+            position_base_lots,
+            max_slippage_bps,
+            stop_execution_price: curve_math::safety::stop_execution_bound(
+                curve,
+                risk,
+                FLOOR_SLIPPAGE_BPS,
+            )
+            .map_err(crate::error::curve_error)?,
+        })
+    }
 }
 
 /// Result of moving the free collateral to the owner.

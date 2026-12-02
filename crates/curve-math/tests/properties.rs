@@ -3,7 +3,10 @@
 use curve_math::curve::{Checkpoint, Curve, CurveParams, PullbackConfig, PullbackTrigger};
 use curve_math::eval::{CurveState, curve_multiplier, evaluate, favourable_level, initial_state};
 use curve_math::rebalance::{ResizeInputs, plan_resize, within_band};
-use curve_math::safety::{MarketRisk, suggest_multiplier, validate_safety, zone_safe, zones};
+use curve_math::safety::{
+    MarketRisk, liquidation_price, stop_execution_bound, suggest_multiplier, validate_safety,
+    zone_safe, zones,
+};
 use curve_math::sim::{SimParams, notional_for_size, simulate};
 use curve_math::types::{BPS_SCALE, MULTIPLIER_SCALE, SUGGESTION_STEP, Side, release_threshold};
 use proptest::prelude::*;
@@ -217,6 +220,52 @@ proptest! {
             }
             prop_assert!(after.up_max >= after.up_level);
             state = after;
+        }
+    }
+
+    /// REVIEW.md M-4: the stop's execution bound is never looser than the
+    /// gap bound, and never tighter than the liquidation price of any
+    /// position the curve can hold at the stop (so it never refuses a fill
+    /// that could return something to the owner).
+    #[test]
+    fn stop_bound_never_cuts_above_liquidation(
+        curve in curve_strategy(false),
+        max in 200u32..=5_000,
+        maintenance in 1_000u16..=9_000,
+        beyond_bps in 0u64..=3_000,
+        leverage_scale in 0u64..=20_000,
+    ) {
+        let risk = MarketRisk { max_multiplier: max, maintenance_factor_bps: maintenance };
+        let bound = stop_execution_bound(&curve, &risk, 5_000).unwrap();
+        let stop = curve.stop_price;
+        let gap = match curve.side {
+            Side::Long => stop.div_ceil(2),
+            Side::Short => stop + stop / 2,
+        };
+        match curve.side {
+            Side::Long => prop_assert!(bound >= gap && bound <= stop),
+            Side::Short => prop_assert!(bound <= gap && bound >= stop),
+        }
+        // A position sized at or beyond the stop, at any leverage from the
+        // lowest multiplier less the band and 1% upward.
+        let mut lowest = curve.adverse().iter().chain(curve.favourable())
+            .map(|c| c.multiplier).fold(curve.start_multiplier, u32::min);
+        if let Some(p) = curve.pullback { lowest = lowest.min(p.multiplier); }
+        lowest = lowest.min(max);
+        let floor = lowest as u64 * (10_000 - curve.band_bps as u64 - 100) / 10_000;
+        let leverage = (floor + floor * leverage_scale / 10_000).max(1) as u32;
+        let sizing = match curve.side {
+            Side::Long => stop + stop * beyond_bps / 10_000,
+            Side::Short => stop - stop * beyond_bps / 10_000,
+        };
+        let liquidation = liquidation_price(curve.side, sizing, leverage, 0, &risk).unwrap();
+        // The new bound only tightens the gap bound up to where the position
+        // would be liquidated anyway.
+        match curve.side {
+            Side::Long => prop_assert!(bound <= liquidation.max(gap),
+                "bound {bound} above liquidation {liquidation} and gap {gap}"),
+            Side::Short => prop_assert!(bound >= liquidation.min(gap),
+                "bound {bound} below liquidation {liquidation} and gap {gap}"),
         }
     }
 

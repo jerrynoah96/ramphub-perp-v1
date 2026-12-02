@@ -325,6 +325,55 @@ pub fn liquidation_price(
     u64::try_from(value).map_err(|_| overflow)
 }
 
+/// Worst execution price for the native stop (REVIEW.md M-4): the tighter of
+/// `floor_slippage_bps` past the stop and the liquidation price of the least
+/// leveraged position the curve can hold there, sized at the stop itself.
+///
+/// A position reaching the stop was last sized at the stop or on its
+/// favourable side, at one of the curve's multipliers (any of them: with no
+/// crank running, the last sizing may be the start or an up zone's). Between
+/// resizes its leverage may sit up to the band below that multiplier, and lot
+/// rounding a little lower; a fall to the stop only raises it. So its true
+/// liquidation price is at or beyond the one computed here, with the lowest
+/// multiplier reduced by the band and 1% more. Past that price the position
+/// is past liquidation and a fill returns nothing to the owner, so refusing
+/// such fills costs nothing and removes the room to sandwich the stop down
+/// to the wide gap bound.
+pub fn stop_execution_bound(
+    curve: &Curve,
+    risk: &MarketRisk,
+    floor_slippage_bps: u16,
+) -> Result<u64, CurveError> {
+    let side = curve.side;
+    let stop = curve.stop_price;
+    let bps = BPS_SCALE as u128;
+    let slippage = floor_slippage_bps as u128;
+    let gap_bound = match side {
+        Side::Long => (stop as u128 * bps.saturating_sub(slippage)).div_ceil(bps),
+        Side::Short => stop as u128 * (bps + slippage) / bps,
+    };
+    let gap_bound = u64::try_from(gap_bound).map_err(|_| CurveError::ArithmeticOverflow)?;
+    // The lowest leverage a position at the stop can have.
+    let mut lowest = curve
+        .adverse()
+        .iter()
+        .chain(curve.favourable())
+        .map(|c| c.multiplier)
+        .fold(curve.start_multiplier, u32::min);
+    if let Some(pullback) = curve.pullback {
+        lowest = lowest.min(pullback.multiplier);
+    }
+    lowest = lowest.min(risk.max_multiplier);
+    let slack = u32::from(curve.band_bps) + 100;
+    let lowest =
+        (lowest as u64 * u64::from(BPS_SCALE.saturating_sub(slack)) / u64::from(BPS_SCALE)) as u32;
+    let liquidation = liquidation_price(side, stop, lowest, 0, risk)?;
+    Ok(match side {
+        Side::Long => gap_bound.max(liquidation),
+        Side::Short => gap_bound.min(liquidation),
+    })
+}
+
 /// Worst allowed liquidation price for a zone's adverse boundary.
 pub fn required_bound(side: Side, adverse_boundary: u64, margin_bps: u16) -> u64 {
     let a = adverse_boundary as u128;

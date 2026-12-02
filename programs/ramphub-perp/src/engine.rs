@@ -192,13 +192,12 @@ pub fn step(
                 ctx.payer,
                 ctx.authority,
                 ctx.signer,
-                FloorRequest {
-                    side,
-                    stop_price: policy.stop_price,
-                    take_profit_price: policy.take_profit_price,
-                    position_base_lots: lots_after,
-                    max_slippage_bps: policy.max_slippage_bps,
-                },
+                FloorRequest::new(
+                    &curve,
+                    &policy.market_risk(),
+                    lots_after,
+                    policy.max_slippage_bps,
+                )?,
             )?;
             policy.last_resize_slot = ctx.clock.slot;
             resized = true;
@@ -273,13 +272,12 @@ fn close_past_stop(
             ctx.payer,
             ctx.authority,
             ctx.signer,
-            FloorRequest {
-                side,
-                stop_price: policy.stop_price,
-                take_profit_price: policy.take_profit_price,
-                position_base_lots: lots_after,
-                max_slippage_bps: policy.max_slippage_bps,
-            },
+            FloorRequest::new(
+                &policy.curve().map_err(curve_error)?,
+                &policy.market_risk(),
+                lots_after,
+                policy.max_slippage_bps,
+            )?,
         )?;
         StepAction::StepDown
     };

@@ -216,13 +216,7 @@ pub fn process(accounts: &[AccountInfo], data: &[u8]) -> ProgramResult {
         owner,
         authority,
         &signer,
-        FloorRequest {
-            side,
-            stop_price: curve.stop_price,
-            take_profit_price: curve.take_profit_price,
-            position_base_lots: fill.base_lots,
-            max_slippage_bps: params.max_slippage_bps,
-        },
+        FloorRequest::new(&curve, &risk, fill.base_lots, params.max_slippage_bps)?,
     )?;
     let equity = venue.position(&market)?.equity;
 

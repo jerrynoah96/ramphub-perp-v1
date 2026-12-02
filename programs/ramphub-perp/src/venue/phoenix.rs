@@ -52,8 +52,8 @@ use super::phoenix_flight::{
 };
 use super::phoenix_layout::{self, GlobalKeys};
 use super::{
-    FLOOR_SLIPPAGE_BPS, Fill, FlightRoute, FloorRequest, MarketSnapshot, OrderRequest,
-    PositionSnapshot, TraderKeys, VenueMode, Withdrawal,
+    Fill, FlightRoute, FloorRequest, MarketSnapshot, OrderRequest, PositionSnapshot, TraderKeys,
+    VenueMode, Withdrawal,
 };
 use crate::checks::token_account;
 use crate::error::RamphubError;
@@ -1252,36 +1252,37 @@ impl<'a> Venue<'a> {
             Side::Long => (PhoenixSide::Ask, false),
             Side::Short => (PhoenixSide::Bid, true),
         };
-        let leg = |direction: Direction, trigger: u64, slippage_bps: u16| {
+        let leg = |direction: Direction, trigger: u64, execution: u64| {
             TriggerOrderParams::new(
                 direction,
                 trade_side,
                 StopLossOrderKind::IOC,
                 trigger,
-                slippage_limit(trigger, buy, slippage_bps).max(1),
+                execution.max(1),
             )
         };
-        // The stop must fill on a gap; the take-profit may wait for a better
-        // price (see `FLOOR_SLIPPAGE_BPS`).
+        // The stop must fill on a gap, down to where the position would be
+        // liquidated anyway (`stop_execution_price`, REVIEW.md M-4); the
+        // take-profit may wait for a better price.
         let stop = Some(match request.side {
-            Side::Long => leg(Direction::LessThan, request.stop_price, FLOOR_SLIPPAGE_BPS),
+            Side::Long => leg(
+                Direction::LessThan,
+                request.stop_price,
+                request.stop_execution_price,
+            ),
             Side::Short => leg(
                 Direction::GreaterThan,
                 request.stop_price,
-                FLOOR_SLIPPAGE_BPS,
+                request.stop_execution_price,
             ),
         });
-        let take_profit = (request.take_profit_price != 0).then(|| match request.side {
-            Side::Long => leg(
-                Direction::GreaterThan,
-                request.take_profit_price,
-                request.max_slippage_bps,
-            ),
-            Side::Short => leg(
-                Direction::LessThan,
-                request.take_profit_price,
-                request.max_slippage_bps,
-            ),
+        let take_profit = (request.take_profit_price != 0).then(|| {
+            let execution =
+                slippage_limit(request.take_profit_price, buy, request.max_slippage_bps);
+            match request.side {
+                Side::Long => leg(Direction::GreaterThan, request.take_profit_price, execution),
+                Side::Short => leg(Direction::LessThan, request.take_profit_price, execution),
+            }
         });
         let (greater, less) = match request.side {
             Side::Long => (take_profit, stop),

@@ -160,13 +160,7 @@ pub fn process(accounts: &[AccountInfo], data: &[u8]) -> ProgramResult {
                 owner,
                 authority,
                 &signer,
-                FloorRequest {
-                    side: curve.side,
-                    stop_price: curve.stop_price,
-                    take_profit_price: curve.take_profit_price,
-                    position_base_lots: lots,
-                    max_slippage_bps: params.max_slippage_bps,
-                },
+                FloorRequest::new(&curve, &risk, lots, params.max_slippage_bps)?,
             )?;
         }
     }
