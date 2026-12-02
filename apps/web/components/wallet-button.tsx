@@ -21,6 +21,7 @@ import { toast } from "sonner";
 import { config, explorerUrl } from "@/lib/config";
 import { truncateAddress } from "@/lib/format";
 
+import { CrossChainDeposit } from "./cross-chain-deposit";
 import { useSession } from "./providers";
 import { useSocialLogin } from "./social-login";
 import { Button } from "./ui/button";
@@ -115,48 +116,91 @@ function AddFundsDialog({
   onOpenChange: (open: boolean) => void;
 }) {
   const [copied, setCopied] = useState(false);
+  const [source, setSource] = useState<"solana" | "other">("solana");
+  const aurora = config.auroraAppKey;
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         title="Add funds"
-        description="Send USDC on Solana to this address from an exchange or another wallet."
+        description={
+          source === "solana"
+            ? "Send USDC on Solana to this address from an exchange or another wallet."
+            : "Send a token from another chain; it arrives as USDC on Solana in this wallet."
+        }
       >
         <div className="flex flex-col gap-4">
-          <div className="flex flex-col gap-2 rounded-lg border border-border p-3">
-            <span className="text-xs text-muted-foreground">Your Solana address</span>
-            <code className="break-all font-mono text-sm">{address}</code>
-            <Button
-              variant="outline"
-              className="self-start"
-              onClick={() =>
-                void navigator.clipboard.writeText(address).then(() => {
-                  setCopied(true);
-                  setTimeout(() => setCopied(false), 1_500);
-                })
-              }
+          {aurora && (
+            <div
+              role="radiogroup"
+              aria-label="Where the money comes from"
+              className="grid grid-cols-2 gap-1 rounded-md bg-background p-1"
             >
-              {copied ? (
-                <Check className="h-4 w-4" aria-hidden />
-              ) : (
-                <Copy className="h-4 w-4" aria-hidden />
+              {(
+                [
+                  ["solana", "On Solana"],
+                  ["other", "From another chain"],
+                ] as const
+              ).map(([value, label]) => (
+                <button
+                  key={value}
+                  type="button"
+                  role="radio"
+                  aria-checked={source === value}
+                  onClick={() => setSource(value)}
+                  className={cn(
+                    "h-9 rounded text-sm font-medium",
+                    focusRing,
+                    source === value
+                      ? "bg-accent text-foreground shadow-[inset_0_0_0_1px_var(--border)]"
+                      : "text-muted-foreground hover:text-foreground",
+                  )}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          )}
+          {aurora && source === "other" ? (
+            <CrossChainDeposit recipient={address} appKey={aurora} />
+          ) : (
+            <>
+              <div className="flex flex-col gap-2 rounded-lg border border-border p-3">
+                <span className="text-xs text-muted-foreground">Your Solana address</span>
+                <code className="break-all font-mono text-sm">{address}</code>
+                <Button
+                  variant="outline"
+                  className="self-start"
+                  onClick={() =>
+                    void navigator.clipboard.writeText(address).then(() => {
+                      setCopied(true);
+                      setTimeout(() => setCopied(false), 1_500);
+                    })
+                  }
+                >
+                  {copied ? (
+                    <Check className="h-4 w-4" aria-hidden />
+                  ) : (
+                    <Copy className="h-4 w-4" aria-hidden />
+                  )}
+                  {copied ? "Copied" : "Copy address"}
+                </Button>
+              </div>
+              <ul className="flex list-disc flex-col gap-1 pl-5 text-sm text-muted-foreground">
+                <li>
+                  <span className="text-foreground">USDC</span> is what you trade with. Choose the
+                  Solana network when you withdraw from an exchange.
+                </li>
+                <li>
+                  <span className="text-foreground">A little SOL</span> pays network fees and the
+                  small deposits a new trade sets aside. 0.05 SOL is enough to start.
+                </li>
+              </ul>
+              {config.cluster === "localnet" && (
+                <p className="text-xs text-muted-foreground">
+                  Local cluster: use the test controls&apos; Fund button instead.
+                </p>
               )}
-              {copied ? "Copied" : "Copy address"}
-            </Button>
-          </div>
-          <ul className="flex list-disc flex-col gap-1 pl-5 text-sm text-muted-foreground">
-            <li>
-              <span className="text-foreground">USDC</span> is what you trade with. Choose the
-              Solana network when you withdraw from an exchange.
-            </li>
-            <li>
-              <span className="text-foreground">A little SOL</span> pays network fees and the small
-              deposits a new trade sets aside. 0.05 SOL is enough to start.
-            </li>
-          </ul>
-          {config.cluster === "localnet" && (
-            <p className="text-xs text-muted-foreground">
-              Local cluster: use the test controls&apos; Fund button instead.
-            </p>
+            </>
           )}
         </div>
       </DialogContent>

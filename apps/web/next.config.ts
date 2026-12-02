@@ -56,6 +56,11 @@ const privyConnect = privy
 const privyFrames = privy ? ["https://auth.privy.io", "https://challenges.cloudflare.com"] : [];
 const privyScripts = privy ? ["https://challenges.cloudflare.com"] : [];
 
+/** Deposits from other chains through Aurora Intents (D-057), when configured. */
+const auroraConnect = process.env.NEXT_PUBLIC_AURORA_APP_KEY
+  ? ["https://intents-api.aurora.dev"]
+  : [];
+
 /**
  * A page that asks wallets to sign must not be framed (clickjacking) and
  * should only load code from itself and talk to the hosts above. Next.js
@@ -70,7 +75,7 @@ const contentSecurityPolicy = [
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob: https:",
   "font-src 'self' data:",
-  `connect-src ${[...new Set([...connectSources, ...privyConnect])].join(" ")}`,
+  `connect-src ${[...new Set([...connectSources, ...privyConnect, ...auroraConnect])].join(" ")}`,
   ["frame-src 'self'", ...privyFrames].join(" "),
   "worker-src 'self' blob:",
   "object-src 'none'",

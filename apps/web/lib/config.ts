@@ -12,6 +12,8 @@
  *   from `config/mainnet.json`.
  * - `NEXT_PUBLIC_PRIVY_APP_ID`: turns on "Continue with Google" (a Privy
  *   embedded wallet, D-055); without it only browser wallets connect.
+ * - `NEXT_PUBLIC_AURORA_APP_KEY`: turns on deposits from other chains through
+ *   Aurora Intents (D-057); public by design.
  */
 
 import { address, type Address } from "@solana/kit";
@@ -31,6 +33,8 @@ export interface AppConfig {
   phoenixApiUrl: string;
   /** Privy app for Google sign-in; null keeps browser wallets only. */
   privyAppId: string | null;
+  /** Aurora Intents key for deposits from other chains; null hides them. */
+  auroraAppKey: string | null;
 }
 
 /** An empty variable (as `.env.example` leaves them) counts as unset. */
@@ -59,6 +63,7 @@ export const config: AppConfig = {
   chain: cluster === "mainnet" ? "solana:mainnet" : "solana:localnet",
   phoenixApiUrl: set(process.env.NEXT_PUBLIC_PHOENIX_API_URL) ?? "https://perp-api.phoenix.trade",
   privyAppId: set(process.env.NEXT_PUBLIC_PRIVY_APP_ID) ?? null,
+  auroraAppKey: set(process.env.NEXT_PUBLIC_AURORA_APP_KEY) ?? null,
 };
 
 /** Solana Explorer link for a transaction or account on this cluster. */
