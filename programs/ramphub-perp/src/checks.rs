@@ -64,6 +64,12 @@ pub fn require_owner_collateral(
 }
 
 /// Create a program-owned PDA account funded by `payer`.
+///
+/// Anyone can send lamports to an address before it exists, which makes the
+/// system program's `create_account` fail. An address holding only lamports
+/// (system-owned, no data) is therefore topped up to rent and allocated and
+/// assigned as the PDA instead, as the associated-token program does; the
+/// donation stays in the account (REVIEW.md L-1).
 pub fn create_pda_account(
     payer: &AccountInfo,
     account: &AccountInfo,
@@ -71,18 +77,39 @@ pub fn create_pda_account(
     owner: &Pubkey,
     signer: Signer,
 ) -> ProgramResult {
-    if account.lamports() != 0 || !account.data_is_empty() {
+    if !account.data_is_empty() {
         return Err(RamphubError::InvalidAccountData.into());
     }
-    let lamports = Rent::get()?.minimum_balance(space);
-    pinocchio_system::instructions::CreateAccount {
-        from: payer,
-        to: account,
-        lamports,
-        space: space as u64,
-        owner,
+    let rent = Rent::get()?.minimum_balance(space);
+    let current = account.lamports();
+    if current == 0 {
+        return pinocchio_system::instructions::CreateAccount {
+            from: payer,
+            to: account,
+            lamports: rent,
+            space: space as u64,
+            owner,
+        }
+        .invoke_signed(&[signer]);
     }
-    .invoke_signed(&[signer])
+    if !account.is_owned_by(&pinocchio_system::ID) {
+        return Err(RamphubError::InvalidAccountData.into());
+    }
+    if current < rent {
+        pinocchio_system::instructions::Transfer {
+            from: payer,
+            to: account,
+            lamports: rent - current,
+        }
+        .invoke()?;
+    }
+    let signers = core::slice::from_ref(&signer);
+    pinocchio_system::instructions::Allocate {
+        account,
+        space: space as u64,
+    }
+    .invoke_signed(signers)?;
+    pinocchio_system::instructions::Assign { account, owner }.invoke_signed(signers)
 }
 
 /// Rent-exempt minimum for a zero-data system account (the tip vault).

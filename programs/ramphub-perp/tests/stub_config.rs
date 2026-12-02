@@ -98,3 +98,31 @@ fn pause_blocks_new_policies_but_never_exits() {
     let ix = h.close_policy_ix(&owner.pubkey(), &keys, &owner.usdc, 100);
     expect_ok(h.send(&[ix], &[&owner.keypair]));
 }
+
+/// REVIEW.md L-1: lamports sent to the config address before it exists, below
+/// or above rent, do not block initialising it.
+#[test]
+fn a_prefunded_config_address_still_initialises() {
+    for donation in [1_000_000u64, 10_000_000] {
+        let mut h = Harness::bare();
+        h.svm.airdrop(&config_address(), donation).unwrap();
+        expect_ok(h.send(&[h.initialize_config_ix(25)], &[]));
+        let account = h.svm.get_account(&config_address()).unwrap();
+        assert_eq!(account.owner, PROGRAM_ID, "donation {donation}");
+        assert_eq!(h.config().admin, h.admin.pubkey().to_bytes());
+        // Still exactly once.
+        assert!(h.send(&[h.initialize_config_ix(25)], &[]).is_err());
+    }
+}
+
+/// REVIEW.md L-1: the same for a policy address.
+#[test]
+fn a_prefunded_policy_address_still_opens() {
+    let mut h = Harness::new(MarketConfig::default());
+    let owner = h.new_owner(1_000 * USDC);
+    h.svm
+        .airdrop(&policy_address(&owner.pubkey(), 1), 5_000_000)
+        .unwrap();
+    let keys = h.open(&owner, &create_params(1, 100 * USDC, fixture_curve()));
+    assert_eq!(h.policy(&keys.policy).owner, owner.pubkey().to_bytes());
+}
