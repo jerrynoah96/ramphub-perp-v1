@@ -27,6 +27,8 @@ import {
 import { FailedTransactionMetadata, LiteSVM, type TransactionMetadata } from "litesvm";
 import { PROGRAM_ID, bytesEqual, stepEventsFromInnerInstructions } from "@ramphub-perp/sdk";
 
+import { requireE2e } from "@ramphub-perp/localnet";
+
 import type { Chain, ChainAccount, SendResult } from "../src/chain.js";
 
 export const STUB_PROGRAM_PATH = fileURLToPath(
@@ -35,7 +37,8 @@ export const STUB_PROGRAM_PATH = fileURLToPath(
 export const TOKEN_PROGRAM = address("TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA");
 const BPF_LOADER_UPGRADEABLE = address("BPFLoaderUpgradeab1e11111111111111111111111");
 
-export const stubProgramAvailable = () => existsSync(STUB_PROGRAM_PATH);
+export const stubProgramAvailable = () =>
+  requireE2e(existsSync(STUB_PROGRAM_PATH), `${STUB_PROGRAM_PATH} is missing`);
 
 export class Bench {
   readonly svm = new LiteSVM();

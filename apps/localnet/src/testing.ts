@@ -34,10 +34,24 @@ import { LocalValidator, STUB_PROGRAM_PATH, validatorBinary } from "./validator.
 
 const USDC = 1_000_000n;
 
+/**
+ * `available`, or a thrown error when `RAMPHUB_REQUIRE_E2E=1` (CI): an
+ * end-to-end suite may skip on a developer machine, never in CI.
+ */
+export function requireE2e(available: boolean, missing: string): boolean {
+  if (!available && process.env.RAMPHUB_REQUIRE_E2E === "1") {
+    throw new Error(`RAMPHUB_REQUIRE_E2E=1 but ${missing}`);
+  }
+  return available;
+}
+
 /** Whether the stub build and solana-test-validator are both available. */
 export const localClusterAvailable = () =>
-  existsSync(STUB_PROGRAM_PATH) &&
-  spawnSync(validatorBinary(), ["--version"], { stdio: "ignore" }).status === 0;
+  requireE2e(
+    existsSync(STUB_PROGRAM_PATH) &&
+      spawnSync(validatorBinary(), ["--version"], { stdio: "ignore" }).status === 0,
+    "the stub build (scripts/test-program.sh) or solana-test-validator is missing",
+  );
 
 export interface OpenedPolicy {
   owner: KeyPairSigner;
