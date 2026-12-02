@@ -44,13 +44,15 @@ function Stat({
   label,
   children,
   info,
+  className,
 }: {
   label: string;
   children: React.ReactNode;
   info?: string;
+  className?: string;
 }) {
   return (
-    <div className="flex shrink-0 flex-col justify-center gap-0.5">
+    <div className={cn("flex shrink-0 flex-col justify-center gap-0.5", className)}>
       <span className="flex items-center gap-1 text-[11px] leading-none text-muted-foreground">
         {label}
         {info && <Info label={label}>{info}</Info>}
@@ -256,22 +258,6 @@ export function TickerBar({
           "--"
         )}
       </Stat>
-      <Stat label={`${window} high`}>{stats ? formatPrice(stats.high) : "--"}</Stat>
-      <Stat label={`${window} low`}>{stats ? formatPrice(stats.low) : "--"}</Stat>
-      {stats?.volume != null && (
-        <Stat label={`${window} volume`} info="Traded on Phoenix's market (display only).">
-          {formatUsd(stats.volume, { context: "compact" })}
-        </Stat>
-      )}
-      <Stat
-        label="Max leverage"
-        info="Phoenix's cap on this market. Your curve can never go above it."
-      >
-        {market.maxLeverage}x
-      </Stat>
-      <Stat label="Taker fee" info="Paid on every order, including each resize your curve makes.">
-        {formatPercent(market.takerFeePpm / 10_000, { decimals: 3 })}
-      </Stat>
       <Stat
         label="Funding (1h)"
         info={
@@ -284,6 +270,30 @@ export function TickerBar({
           ? "--"
           : formatPercent(funding, { decimals: 4, sign: funding === 0 ? "auto" : "always" })}
       </Stat>
+      <Stat label={`${window} high`} className="hidden 2xl:flex">
+        {stats ? formatPrice(stats.high) : "--"}
+      </Stat>
+      <Stat label={`${window} low`} className="hidden 2xl:flex">
+        {stats ? formatPrice(stats.low) : "--"}
+      </Stat>
+      {stats?.volume != null && (
+        <Stat
+          label={`${window} volume`}
+          info="Traded on Phoenix's market (display only)."
+          className="hidden xl:flex"
+        >
+          {formatUsd(stats.volume, { context: "compact" })}
+        </Stat>
+      )}
+      <Stat
+        label="Max leverage"
+        info="Phoenix's cap on this market. Your curve can never go above it."
+      >
+        {market.maxLeverage}x
+      </Stat>
+      <Stat label="Taker fee" info="Paid on every order, including each resize your curve makes.">
+        {formatPercent(market.takerFeePpm / 10_000, { decimals: 3 })}
+      </Stat>
       {depth !== null && (
         <Stat
           label="Depth ±1%"
@@ -292,7 +302,9 @@ export function TickerBar({
           {formatUsd(depth, { context: "compact" })}
         </Stat>
       )}
-      <Stat label="Venue">{market.venue === "stub" ? "Simulated" : "Phoenix"}</Stat>
+      <Stat label="Venue" className="hidden 2xl:flex">
+        {market.venue === "stub" ? "Simulated" : "Phoenix"}
+      </Stat>
     </div>
   );
 }

@@ -148,6 +148,10 @@ export function CandleChart({
   const priceLines = useRef(new Map<string, IPriceLine>());
   const linesRef = useRef(lines);
   const bandsRef = useRef<HTMLDivElement>(null);
+  // Leverage levels are labelled inside the pane, by the price scale, so their
+  // labels never sit on top of the scale's own numbers.
+  const levelsRef = useRef<HTMLDivElement>(null);
+  const levels = lines.filter((l) => l.kind === "protect" || l.kind === "boost");
   const [dragging, setDragging] = useState<string | null>(null);
   const [hoverLine, setHoverLine] = useState(false);
   // Stretch the price scale to keep the stop, take-profit and zones in view.
@@ -337,8 +341,10 @@ export function CandleChart({
             : line.kind === "takeProfit" || line.kind === "protect" || line.kind === "boost"
               ? LineStyle.Dashed
               : LineStyle.Solid,
-        axisLabelVisible: true,
-        title: line.title,
+        // Stop, take-profit and entry keep their price on the scale; levels
+        // are labelled in the pane instead (see `levelsRef`).
+        axisLabelVisible: line.kind !== "protect" && line.kind !== "boost",
+        title: line.kind === "protect" || line.kind === "boost" ? "" : line.title,
       };
       const existing = priceLines.current.get(line.id);
       if (existing) existing.applyOptions(options);
@@ -400,11 +406,27 @@ export function CandleChart({
           el.style.height = `${y1 - y0}px`;
         });
       }
+      const labels = levelsRef.current;
+      if (labels && s) {
+        const scale = chart.current?.priceScale("right").width() ?? 0;
+        levels.forEach((line, i) => {
+          const el = labels.children[i] as HTMLSpanElement | undefined;
+          if (!el) return;
+          const y = s.priceToCoordinate(line.price);
+          if (y === null || y < 0 || y > labels.clientHeight) {
+            el.style.display = "none";
+            return;
+          }
+          el.style.display = "block";
+          el.style.right = `${scale + 4}px`;
+          el.style.transform = `translateY(${y - 9}px)`;
+        });
+      }
       frame = requestAnimationFrame(draw);
     };
     frame = requestAnimationFrame(draw);
     return () => cancelAnimationFrame(frame);
-  }, [bands]);
+  }, [bands, levels]);
 
   // Candles about 8 px apart, the latest at the right edge.
   function showLatest() {
@@ -563,9 +585,28 @@ export function CandleChart({
                   band.active ? "font-semibold text-foreground" : "text-muted-foreground",
                 )}
               >
-                {band.tone === "start" ? null : band.label}
+                {/* Only the zone the price is in; levels are labelled at the right. */}
+                {band.active && band.tone !== "start" ? band.label : null}
               </span>
             </div>
+          ))}
+        </div>
+        <div
+          ref={levelsRef}
+          aria-hidden
+          className="pointer-events-none absolute inset-0 z-[2] overflow-hidden"
+        >
+          {levels.map((line) => (
+            <span
+              key={line.id}
+              className={cn(
+                "absolute top-0 rounded px-1 font-mono text-[10px] leading-[18px] tabular-nums",
+                line.kind === "protect" ? "bg-protect text-background" : "bg-boost text-background",
+              )}
+              style={{ display: "none" }}
+            >
+              {line.title} · {line.price.toFixed(precision)}
+            </span>
           ))}
         </div>
         <div ref={container} className="absolute inset-0 z-[1]" />

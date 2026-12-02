@@ -19,6 +19,7 @@ import { CurveEditor } from "../trade/curve-editor";
 import { useAction } from "../use-action";
 import { useBalances } from "../use-balances";
 import { Button } from "../ui/button";
+import { cn, focusRing } from "../ui/cn";
 import { Skeleton } from "../ui/misc";
 import { BottomPanel } from "./bottom-panel";
 import { CandleChart, type ChartLine } from "./candle-chart";
@@ -66,6 +67,8 @@ export function TradeTerminal() {
   const [editorOpen, setEditorOpen] = useState(0);
   const [reviewOpen, setReviewOpen] = useState(false);
   const [probe, setProbe] = useState<bigint | null>(null);
+  // Phones show the ticket or the chart, ticket first; larger screens show both.
+  const [mobileView, setMobileView] = useState<"trade" | "chart">("trade");
   const tour = useTour();
 
   const market = venue?.markets.find((m) => m.symbol === inputs.symbol) ?? venue?.markets[0];
@@ -205,9 +208,37 @@ export function TradeTerminal() {
         />
       </div>
 
+      <div
+        role="tablist"
+        aria-label="Show"
+        className="grid grid-cols-2 gap-1 bg-card p-1.5 lg:hidden"
+      >
+        {(["trade", "chart"] as const).map((v) => (
+          <button
+            key={v}
+            type="button"
+            role="tab"
+            aria-selected={mobileView === v}
+            onClick={() => setMobileView(v)}
+            className={cn(
+              "h-9 rounded text-[13px] font-medium",
+              focusRing,
+              mobileView === v
+                ? "bg-accent text-foreground shadow-[inset_0_0_0_1px_var(--border)]"
+                : "text-muted-foreground",
+            )}
+          >
+            {v === "trade" ? "Trade" : "Chart"}
+          </button>
+        ))}
+      </div>
+
       <section
         aria-label={`${market.symbol} chart`}
-        className="h-[340px] min-h-0 min-w-0 bg-card lg:col-start-1 lg:row-start-2 lg:h-auto"
+        className={cn(
+          "h-[340px] min-h-0 min-w-0 bg-card lg:col-start-1 lg:row-start-2 lg:block lg:h-auto",
+          mobileView === "chart" ? "block" : "hidden",
+        )}
       >
         <CandleChart
           candles={candles}
@@ -219,12 +250,16 @@ export function TradeTerminal() {
           onTimeframe={setTimeframe}
           label={`${market.symbol} price with your stop, take-profit and leverage zones`}
           className="h-full"
+          fitZones
         />
       </section>
 
       <aside
         aria-label="Order ticket"
-        className="scroll-thin min-w-0 overflow-y-auto bg-card lg:col-start-2 lg:row-span-3 lg:row-start-1"
+        className={cn(
+          "scroll-thin min-w-0 overflow-y-auto bg-card lg:col-start-2 lg:row-span-3 lg:row-start-1 lg:block",
+          mobileView === "trade" ? "block" : "hidden",
+        )}
       >
         <OrderTicket
           market={market}
@@ -242,7 +277,12 @@ export function TradeTerminal() {
         />
       </aside>
 
-      <div className="h-[300px] min-h-0 min-w-0 lg:col-start-1 lg:row-start-3 lg:h-auto">
+      <div
+        className={cn(
+          "h-[300px] min-h-0 min-w-0 lg:col-start-1 lg:row-start-3 lg:block lg:h-auto",
+          mobileView === "chart" ? "block" : "hidden",
+        )}
+      >
         <BottomPanel
           owner={address}
           markets={venue.markets}
