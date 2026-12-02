@@ -211,6 +211,12 @@ floor resized each time, close, money back, savings report) is covered by
   (Phoenix copies the parent's preferences onto the child); every suite
   passes on the new binaries; `scripts/phoenix-programs.mjs` and a daily
   workflow flag the next change to Phoenix's programs.
+- Describe it (D-056, 2026-11-08): type how leverage should move ("halve my
+  leverage every 3% it falls, add 1x every 4% up, max 10x") and get the
+  curve, read back in plain words; the curve editor stays for advanced
+  traders. Parser unit tests (both sides, repeats, caps, pullback, stop and
+  take-profit, what it leaves out) and browser tests that open a trade with
+  a described curve.
 - Curve editor tour (2026-11-07): the trade page's tour gains a fourth step
   pointing at Customize, and the curve editor has its own five-step tour the
   first time it opens (reading the curve, moving a level, a zone's leverage,
@@ -242,7 +248,7 @@ floor resized each time, close, money back, savings report) is covered by
 | Mainnet smoke-test script ready, run with approval or listed in BLOCKERS.md                                                                                                     | Ready, listed as B-007 (rehearsed locally)                                                                                                                             |
 | No instruction lets anyone but the owner withdraw; THREAT_MODEL.md documents every trust assumption                                                                             | Done                                                                                                                                                                   |
 | Frequent, well-described commits, all by jerrynoah96, no attribution trailers                                                                                                   | Done (checked before every push)                                                                                                                                       |
-| PROGRESS.md complete; BLOCKERS.md lists what needs the owner; DECISIONS.md explains the tradeoffs                                                                               | Done (D-001 to D-055)                                                                                                                                                  |
+| PROGRESS.md complete; BLOCKERS.md lists what needs the owner; DECISIONS.md explains the tradeoffs                                                                               | Done (D-001 to D-056)                                                                                                                                                  |
 
 ## Next
 

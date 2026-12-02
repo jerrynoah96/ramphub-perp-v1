@@ -47,7 +47,9 @@ leverage, a stop-loss (required) and a take-profit (optional), then a
 protection style: Conservative, Balanced or Aggressive. Each style places
 price levels between your entry and your stop (where leverage steps down)
 and beyond your entry (where it steps up). Every value can be edited in the
-curve editor.
+curve editor. Or describe it in your own words ("Describe it"): "halve my
+leverage every 3% it falls, add 1x every 4% up, max 10x" builds that curve,
+read back in plain words before you trade.
 
 Whenever one of your marks fires, the position is resized so that
 

@@ -1393,3 +1393,38 @@ Privy's servers); sending through Privy's `signAndSendTransaction` (Privy
 knows only public clusters, and it would skip the app's simulation and
 plain-language failures); Web3Auth and similar (same trust model, and the
 owner already has a Privy app).
+
+## D-056 Describing a curve in plain words
+
+Presets are quick but fixed, and the curve editor asks the trader to place
+each level by hand. Many traders know what they want in a sentence.
+
+**Decision:** a "Describe it" box in the ticket's Protection section. The
+trader types how leverage should move; a small built-in reader
+(`apps/web/lib/intent.ts`) turns it into an ordinary custom curve, which is
+read back in plain words, previewed on the charts and checked by the same
+validation as any curve, with the same one-click fixes. The editor stays for
+placing levels by hand.
+
+- It reads clauses of a condition and an action. Conditions: a move in %
+  ("if it falls 5%", "-3%"), a dollar price ("below $95"), "every N%", a
+  pullback from the top. Actions: a leverage ("2x"), a change ("add 1x",
+  "1x less", "halve", "double", "cut by 30%"), "back to my starting
+  leverage", "close". It also sets the stop, take-profit and starting
+  leverage ("stop at 8% down", "take profit at $120", "start at 10x").
+  "Against me" and "my way" follow the trade's side; "falls" and "rises"
+  are the price's own direction.
+- A relative step builds on the step before it on that side. Repeats run
+  to the stop, the take-profit, a cap ("max 10x") or the market maximum.
+- It never guesses silently: what it can't read is shown back word for
+  word as left out; a level past the stop or take-profit, a leverage over
+  the maximum, or pullback protection with no boost to arm it is
+  explained. A clause with a price or % it couldn't place is never taken as
+  the starting leverage.
+- Building a curve pins the stop it was built around, so the read-back
+  stays true while the price moves.
+
+**Rejected:** a language model (the owner chose the built-in reader: free,
+instant, nothing leaves the browser, testable; it can be added later behind
+the same function); a form of drop-downs (the editor already covers
+structured input).
