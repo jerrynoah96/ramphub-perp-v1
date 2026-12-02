@@ -96,7 +96,8 @@ export function zones(curve: Curve): Zone[] {
 
   const startNear = adverse[0]?.price ?? curve.stopPrice;
   const startFar = favourable[0]?.price ?? takeProfit;
-  push({ kind: "start" }, curve.startMultiplier, startNear, startFar, startFar);
+  // With no far edge, the position is at least sized where it opens (REVIEW.md H-1).
+  push({ kind: "start" }, curve.startMultiplier, startNear, startFar, startFar ?? curve.entryPrice);
 
   for (let level = 1; level <= favourable.length; level++) {
     const checkpoint = favourable[level - 1]!;

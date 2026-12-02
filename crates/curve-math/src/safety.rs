@@ -18,9 +18,17 @@
 //! The most favourable price `S` is the far edge of the zone: the recovery
 //! threshold `P * (1 + buffer)` for a down zone (a latched multiplier persists
 //! up to there), the next up checkpoint for the start and up zones, or the
-//! take-profit for the last zone. A zone with no far edge (no take-profit) is
-//! checked in relative form: a gap of `safety_margin` from any price must not
-//! reach liquidation.
+//! take-profit for the last zone. A start zone with no far edge (no up
+//! checkpoint and no take-profit) is sized at the entry price, where the
+//! position opens, so it is still checked against its adverse boundary. The
+//! last up zone with no take-profit is checked in relative form: a gap of
+//! `safety_margin` from any price must not reach liquidation; its adverse
+//! boundary is its own near edge, where a step up sizes it, so the two forms
+//! agree there.
+//!
+//! Above the price where a zone without a far edge was last sized, the
+//! position grows with price and no static check can bound it; there the
+//! band rebalancing keeps leverage within `m * (1 + band)` (REVIEW.md H-1).
 //!
 //! Every comparison is an exact integer cross-multiplication, so the Rust and
 //! TypeScript implementations agree bit for bit.
@@ -181,12 +189,14 @@ pub fn zones(curve: &Curve) -> ZoneList {
     // Start zone.
     let start_near = adverse.first().map_or(curve.stop_price, |c| c.price);
     let start_far = favourable.first().map(|c| c.price).or(take_profit);
+    // With no far edge, the position is at least sized where it opens.
+    let start_sizing = start_far.or(Some(curve.entry_price));
     push(
         ZoneKind::Start,
         curve.start_multiplier,
         start_near,
         start_far,
-        start_far,
+        start_sizing,
     );
 
     // Up zones, closest first.

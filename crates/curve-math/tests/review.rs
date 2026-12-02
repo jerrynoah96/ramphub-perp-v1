@@ -29,7 +29,6 @@ fn curve(side: Side, stop: u64, take_profit: u64) -> CurveParams {
 /// Review finding: with no take-profit and no up checkpoint, the start zone
 /// was checked without a sizing price, so the stop never mattered.
 #[test]
-#[ignore = "REVIEW.md H-1: fails until fixed"]
 fn a_curve_without_take_profit_must_still_survive_to_its_stop() {
     for (side, stop) in [(Side::Long, 5_000), (Side::Short, 15_000)] {
         let liq = liquidation_price(side, 10_000, 1_500, 1_000, &RISK).unwrap();
