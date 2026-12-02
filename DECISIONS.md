@@ -42,7 +42,8 @@ The binaries were taken from the Agave GitHub release because
 ## D-003 Rise crates from crates.io, pinned
 
 **Decision:** depend on `phoenix-rise`, `phoenix-rise-litesvm-test` and friends
-at `=0.6.12` from crates.io instead of a path to a Rise checkout.
+at an exact version from crates.io (`=0.6.12`, `=0.9.0` since D-054) instead of a
+path to a Rise checkout.
 
 **Why:** reproducible builds for anyone cloning the repository; exact pins
 protect against layout changes in a fast-moving SDK. Upgrading is a one-line
@@ -1317,3 +1318,41 @@ sold.
 **Rejected:** selling without withdrawing (the curve would then target a
 smaller trade at a lower leverage than set) and withdrawing without
 selling (leverage would rise above the curve's).
+
+## D-054 Following Phoenix's 2026 upgrade (Rise 0.9.0)
+
+Phoenix upgraded its mainnet programs (found 2026-11-02) and released Rise
+0.9.0. On the new binaries `SyncParentToChild` copies the parent's
+preference bits onto the isolated child, so the `disable_collateral_sweep`
+flag the program asks for at registration no longer survives: the two H-2
+audit tests that check it failed, and the code from before any of this
+session's changes failed the same way.
+
+**Decision:** pin Rise 0.9.0, and in `open_trader`, once the child is
+ready, set the child's `disable_collateral_sweep` with Phoenix's
+`update_trader_preference_bits` whenever it is not set, then check it again
+and refuse the trade (`ChildTraderUnusable`) if it still is not. The
+authority PDA signs as trader and as its own permission. Rise 0.9.0 has
+only an off-chain builder for that instruction, so `phoenix_preferences.rs`
+encodes it in place and is tested byte for byte, data and accounts, against
+`create_update_trader_preference_bits_ix`. Every other in-place layout and
+encoding was re-checked against 0.9.0 unchanged.
+
+To notice the next upgrade before it bites, `scripts/phoenix-programs.mjs`
+fingerprints the deployed code of Eternal, Ember, Hawkeye, Flight and
+Flicker (SHA-256 of the program data, read-only) against
+`config/phoenix-programs.json`, and exits 1 on a change;
+`.github/workflows/phoenix-watch.yml` runs it daily (once B-008 lets
+Actions run). The recorded fingerprints match the binaries the suites
+passed on.
+
+**Verified on Phoenix's new binaries:** all real-Phoenix suites (probe 5,
+integration 18, markets 9, flight 5, audit 13 including a new test that a
+market and a limit open keep the child's sweeps disabled, limit and partial
+close 4), all stub suites, the codec vectors (unchanged), and the browser
+suite on the rebuilt local exchange. Phoenix's live onboarding API answer
+still passes the SDK's checks.
+
+**Rejected:** relying on the registration flag (Phoenix now overwrites it);
+setting the flag on the parent (the owner's own trader, which the program
+does not control).

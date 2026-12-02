@@ -18,14 +18,15 @@ excluding unit-test modules)
 
 | Path                                       | Lines | What it is                                                                                                             |
 | ------------------------------------------ | ----: | ---------------------------------------------------------------------------------------------------------------------- |
-| `programs/ramphub-perp/src` (minus `stub`) | 3,540 | The Solana program, Pinocchio 0.9.3                                                                                    |
-| `crates/curve-math/src`                    | 1,304 | The curve engine (no_std): evaluation, recovery buffer, pullback, resize rules, per-zone safety validation, resize cap |
+| `programs/ramphub-perp/src` (minus `stub`) | 4,207 | The Solana program, Pinocchio 0.9.3                                                                                    |
+| `crates/curve-math/src`                    | 1,465 | The curve engine (no_std): evaluation, recovery buffer, pullback, resize rules, per-zone safety validation, resize cap |
 
 Most of the program's surface is in `venue/phoenix.rs` (Phoenix CPI) and the
-three files that read or write Phoenix's formats in place:
-`phoenix_layout.rs`, `phoenix_conditional.rs` and `phoenix_flight.rs`.
+four files that read or write Phoenix's formats in place:
+`phoenix_layout.rs`, `phoenix_conditional.rs`, `phoenix_flight.rs` and
+`phoenix_preferences.rs`.
 
-**Out of scope, with one check requested:** `venue/stub.rs` (489 lines) is a
+**Out of scope, with one check requested:** `venue/stub.rs` (541 lines) is a
 simulated exchange for tests, compiled only with the `stub-venue` feature.
 Please confirm that a build without the feature contains none of it, and
 that nothing else depends on the feature (`lib.rs` dispatch,
@@ -46,8 +47,8 @@ address constants in `venue/phoenix.rs` and `venue/phoenix_flight.rs` for
 Phoenix's beta deployment. Please confirm that nothing else depends on it.
 
 **External dependencies, trusted rather than reviewed:** Phoenix Eternal,
-Ember, Hawkeye and Flight (Ellipsis Labs), and the Rise SDK crates 0.6.12
-that define their formats.
+Ember, Hawkeye and Flight (Ellipsis Labs), and the Rise SDK crates 0.9.0
+that define their formats (D-054).
 
 ## The instructions
 
@@ -158,7 +159,9 @@ and/or against Phoenix's real binaries (real).
    (`phoenix_conditional.rs`, written in place because the Rise CPI wrapper
    drops the system program, D-021) and Flight's order wrapper
    (`phoenix_flight.rs`). Unit tests compare them byte for byte with Rise
-   0.6.12's builders; a Phoenix upgrade could change the format.
+   0.9.0's builders; a Phoenix upgrade could change the format
+   (`scripts/phoenix-programs.mjs` notices one, D-054). The same holds for
+   `phoenix_preferences.rs` (`update_trader_preference_bits`).
 2. **Reading Phoenix accounts at fixed offsets** (`phoenix_layout.rs`):
    trader positions, the perp asset map, the global config, tiers and risk
    parameters. Equity comes from Hawkeye's return data. Each layout is tested
@@ -207,12 +210,13 @@ README.md "Testing".
 
 ```sh
 cargo test -p ramphub-curve-math                 # curve math, fixtures, property tests
-scripts/test-program.sh                            # simulated venue: 32 tests + instruction-sequence properties
-scripts/test-integration.sh                        # real Phoenix, Ember, Hawkeye, Flight binaries: 37 tests
+scripts/test-program.sh                            # simulated venue: 55 tests + instruction-sequence properties
+scripts/test-integration.sh                        # real Phoenix, Ember, Hawkeye, Flight binaries: 54 tests
 solana-verify build --library-name ramphub_perp \
   --base-image solanafoundation/solana-verifiable-build:4.2.2   # reproducible build
 ```
 
 Two verifiable builds of commit 231f381 gave identical binaries (executable
 hash `c6656d13c4067bf4e8d26361a9cd49f98f502cdb3a2de96ad7b7eba6ca19252f`).
-Any change to the program changes it.
+Any change to the program changes it, so rebuild it at the commit sent
+for audit.

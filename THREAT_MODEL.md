@@ -236,6 +236,26 @@ the policy's position and tombstoned the market, `close_policy` still
 returns the collateral to the owner. Trading on the closed market stays
 refused, and while a position remains, closing waits for the settlement.
 
+### Phoenix upgrades
+
+_Risk:_ Phoenix can upgrade its programs at any time. A change to an
+account layout, an instruction or a behaviour the program relies on could
+make CPIs fail, or change what they do (the 2026 upgrade started copying
+the parent's preferences onto isolated children, D-054).
+
+_Mitigations:_ every layout and encoding the program writes in place is
+tested byte for byte against the pinned Rise, and the real-Phoenix suites
+run on Phoenix's current mainnet binaries. `scripts/phoenix-programs.mjs`
+(daily in `.github/workflows/phoenix-watch.yml`) reports any change to
+Phoenix's deployed code, so the suites can be re-run before the change
+matters. Funds can only reach the owner whatever Phoenix changes: the
+program has no instruction that pays anyone else.
+
+_Residual:_ between a Phoenix upgrade and our program's own upgrade through
+the multisig, rebalances, closes or withdrawals may fail. Floors already
+rest on Phoenix and keep working unless Phoenix's change breaks them too.
+Ask Ellipsis Labs for advance notice of upgrades before mainnet.
+
 ### Leverage tiers
 
 _Risk:_ Phoenix applies the market's maximum leverage only up to its first
@@ -336,13 +356,13 @@ the owner can cancel at any time for all of it. If the price gaps through
 the limit and the stop together, it stays waiting rather than opening into
 a loss.
 
-_Residual:_ Phoenix's mainnet upgrade no longer keeps the isolated child's
-`disable_collateral_sweep` preference (PROGRESS.md, Known issues). If
-Phoenix's newer instructions let the money be swept to the trade's own
-parent account, the limit could not open until the owner cancels; the money
-stays the owner's. To be closed with the Rise 0.9.0 upgrade.
+_Residual:_ none beyond Phoenix's own. Since Phoenix's 2026 upgrade the
+program sets the child's `disable_collateral_sweep` itself on every open
+and refuses the trade if it does not hold (D-054), so the waiting money
+cannot be swept to the parent account.
 
-_Tests:_ `stub_limit.rs`, `phoenix_limit_partial.rs`.
+_Tests:_ `stub_limit.rs`, `phoenix_limit_partial.rs`,
+`a_new_trades_child_keeps_sweeps_disabled` (`phoenix_audit.rs`).
 
 ### Theft attempts by other users
 

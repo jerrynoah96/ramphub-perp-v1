@@ -206,6 +206,11 @@ floor resized each time, close, money back, savings report) is covered by
 - Limit entries (D-052) and partial closes (D-053): program, SDK, crank and
   app, tested on the simulated venue, in the property test, on Phoenix's
   binaries and in the browser.
+- Phoenix's 2026 mainnet upgrade (D-054, 2026-11-03): Rise 0.9.0; the
+  program now sets the isolated child's `disable_collateral_sweep` itself
+  (Phoenix copies the parent's preferences onto the child); every suite
+  passes on the new binaries; `scripts/phoenix-programs.mjs` and a daily
+  workflow flag the next change to Phoenix's programs.
 - Internal security review (`REVIEW.md`): 2 high, 4 medium and 8 low
   findings plus hardening items, each reproduced or checked on Phoenix's
   binaries. All fixed with regression tests (D-043 to D-050), except L-6,
@@ -228,34 +233,15 @@ floor resized each time, close, money back, savings report) is covered by
 | Mainnet smoke-test script ready, run with approval or listed in BLOCKERS.md                                                                                                     | Ready, listed as B-007 (rehearsed locally)                                                                                                                             |
 | No instruction lets anyone but the owner withdraw; THREAT_MODEL.md documents every trust assumption                                                                             | Done                                                                                                                                                                   |
 | Frequent, well-described commits, all by jerrynoah96, no attribution trailers                                                                                                   | Done (checked before every push)                                                                                                                                       |
-| PROGRESS.md complete; BLOCKERS.md lists what needs the owner; DECISIONS.md explains the tradeoffs                                                                               | Done (D-001 to D-038)                                                                                                                                                  |
+| PROGRESS.md complete; BLOCKERS.md lists what needs the owner; DECISIONS.md explains the tradeoffs                                                                               | Done (D-001 to D-054)                                                                                                                                                  |
 
 ## Next
 
-- Upgrade the pinned Phoenix SDK (Rise 0.6.12) to 0.9.0 and follow
-  Phoenix's mainnet upgrade (see Known issues): set the isolated trader's
-  `disable_collateral_sweep` with `update_trader_preference_bits`, re-check
-  every in-place layout and encoding against the new Rise, and re-run all
-  suites.
 - The owner's items in BLOCKERS.md: B-005 (deploy keypair, upgrade
   authority) and B-007 (the mainnet smoke test, with approval); optionally
   B-003 and B-006; B-008 so CI can run on GitHub.
 
 ## Known issues
-
-- **Phoenix upgraded its mainnet programs** (found 2026-11-02; Hawkeye's
-  binary went from 686,904 to 715,312 bytes, and Rise is now 0.9.0). On the
-  new binaries the isolated child trader no longer keeps the
-  `disable_collateral_sweep` preference the program asks for when
-  registering it; Rise 0.9.0 adds `update_trader_preference_bits` for it.
-  The two H-2 audit tests that check that flag after opening fail for that
-  reason (the same code from before this session's changes fails the same
-  way); every other real-Phoenix test passes on the new binaries. A probe
-  showed a stranger still cannot sweep a trade's child with the instruction
-  this program uses (`IncorrectAuthority`). Nothing can move funds to anyone
-  but the owner either way (sweeps only reach the trade's own parent), but a
-  waiting limit could not open if its money were swept to the parent, so this
-  should be closed by the Rise upgrade above before mainnet.
 
 - Integration tests and the local Phoenix exchange need network access to a
   Solana mainnet RPC (program dumps, cached 24 h in `.phoenix-bpf/`) and to
