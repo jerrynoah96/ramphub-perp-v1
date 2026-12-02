@@ -10,9 +10,10 @@
 //! * the fixture's spline makers are deactivated, so the only liquidity is the
 //!   order book the mirror copies from Phoenix's live market;
 //! * the program's onboarder PDA holds Phoenix's trader-onboarding permission
-//!   (what Ellipsis Labs grants on mainnet, BLOCKERS.md B-003) and a local
-//!   executor holds the stop-loss permission (Phoenix runs that executor on
-//!   mainnet);
+//!   (what Ellipsis Labs would grant on mainnet, BLOCKERS.md B-003), and so
+//!   does a local onboarding key standing in for the one behind Phoenix's
+//!   public builder onboarding API; a local executor holds the stop-loss
+//!   permission (Phoenix runs that executor on mainnet);
 //! * the program is loaded with a local admin as upgrade authority and its
 //!   config is initialised.
 
@@ -62,6 +63,8 @@ const VALIDATOR_PROGRAMS: [Pubkey; 7] = [
 /// Seeds of the extra local signers (fixture seed derivation).
 pub const ADMIN_SEED: &str = "ramphub-admin";
 pub const EXECUTOR_SEED: &str = "stop-loss-executor";
+/// Stands in for Phoenix's onboarding key behind its builder onboarding API.
+pub const PHOENIX_ONBOARDER_SEED: &str = "phoenix-onboarder";
 /// Fixture signers the mirror needs.
 pub const PAYER_SEED: &str = "payer";
 pub const ORACLE_SEED: &str = "price-oracle";
@@ -142,6 +145,8 @@ pub fn snapshot(out: &Path, program_so: &Path, settings: &[MarketSettings]) -> R
     grant_permission(&mut ctx, executor, STOP_LOSS_PERMISSION)?;
     let onboarder = Pubkey::find_program_address(&[b"onboarder"], &PROGRAM_ID).0;
     grant_permission(&mut ctx, onboarder, TRADER_ONBOARDING_PERMISSION)?;
+    let phoenix_onboarder = ctx.add_signer(PHOENIX_ONBOARDER_SEED, 1_000_000_000);
+    grant_permission(&mut ctx, phoenix_onboarder, TRADER_ONBOARDING_PERMISSION)?;
     initialize_config(&mut ctx, admin)?;
 
     fs::create_dir_all(out.join("accounts")).map_err(|e| e.to_string())?;
@@ -152,6 +157,7 @@ pub fn snapshot(out: &Path, program_so: &Path, settings: &[MarketSettings]) -> R
     for seed in [
         ADMIN_SEED,
         EXECUTOR_SEED,
+        PHOENIX_ONBOARDER_SEED,
         PAYER_SEED,
         ORACLE_SEED,
         MAKER_SEED,
