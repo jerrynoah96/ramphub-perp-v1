@@ -25,7 +25,7 @@ import {
 import type { Candle } from "./candles";
 import { lotNotional, marketRisk, quoteToUsd, usdToQuote, usdToTicks, ticksToUsd } from "./market";
 import type { Market } from "./market";
-import { buildPreset, snapMultiplier, type PresetStyle } from "./presets";
+import { buildPreset, maxSafeStart, snapMultiplier, type PresetStyle } from "./presets";
 import { liquidatable, pathBetween } from "./projection";
 
 export type ReplayMarket = Pick<
@@ -126,9 +126,10 @@ export function replayCurves(
   };
   let preset = buildPreset(settings.style, inputs);
   if (preset.safeStartMultiplier !== null) {
+    const safe = maxSafeStart(settings.style, inputs);
     preset = buildPreset(settings.style, {
       ...inputs,
-      startMultiplier: preset.safeStartMultiplier,
+      startMultiplier: safe > 0 ? safe : preset.safeStartMultiplier,
     });
   }
   const params: CurveParams = { ...preset.params, pullback: null };

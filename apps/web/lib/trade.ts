@@ -22,7 +22,7 @@ import {
   usdToTicks,
   type Market,
 } from "./market";
-import { buildPreset, type Preset, type PresetStyle } from "./presets";
+import { buildPreset, maxSafeStart, type Preset, type PresetStyle } from "./presets";
 import { normalPerp, opening, pathBetween, project, type ProjectionInput } from "./projection";
 
 export interface Draft {
@@ -205,14 +205,15 @@ export function deriveTrade(draft: Draft, market: Market): TradeView {
     };
   } else {
     const style = draft.style === "custom" ? "balanced" : draft.style;
-    preset = buildPreset(style, {
+    const inputs = {
       side: draft.side,
       entry,
       stop,
       takeProfit,
       startMultiplier: draft.leverage,
       risk,
-    });
+    };
+    preset = buildPreset(style, inputs);
     params = preset.params;
     if (preset.reachableTakeProfit !== null) {
       issues.push({
@@ -224,13 +225,14 @@ export function deriveTrade(draft: Draft, market: Market): TradeView {
         },
       });
     } else if (preset.safeStartMultiplier !== null) {
+      // The highest leverage whose rebuilt preset passes: the preset's own
+      // hint only fixes the start zone of this build, and a lower leverage
+      // can add boost levels that widen it.
+      const safe = maxSafeStart(style, inputs);
       issues.push({
         field: "leverage",
         message: `With this stop, ${(draft.leverage / 100).toFixed(1)}x could be liquidated before your first step down.`,
-        fix: {
-          label: `Use ${(preset.safeStartMultiplier / 100).toFixed(1)}x`,
-          leverage: preset.safeStartMultiplier,
-        },
+        ...(safe > 0 ? { fix: { label: `Use ${(safe / 100).toFixed(1)}x`, leverage: safe } } : {}),
       });
     }
   }

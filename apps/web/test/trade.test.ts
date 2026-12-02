@@ -73,6 +73,30 @@ describe("deriveTrade", () => {
     expect(farTp?.field === "takeProfit" && farTp.fix!.usd).toBeLessThan(180);
   });
 
+  it("offers a leverage that leaves nothing to fix once applied", () => {
+    // The fix is the highest leverage whose rebuilt preset passes, not just
+    // the start zone of the first build (REVIEW.md H-1).
+    for (const side of ["long", "short"] as const) {
+      for (const style of ["conservative", "balanced", "aggressive"] as const) {
+        for (const stop of side === "long" ? ["100", "108", "114"] : ["140", "132", "126"]) {
+          for (const takeProfit of ["", side === "long" ? "150" : "90"]) {
+            const first = deriveTrade(
+              draft({ side, style, leverage: 2500, stop, takeProfit }),
+              SOL,
+            );
+            const issue = first.issues.find((i) => i.field === "leverage");
+            if (issue?.field !== "leverage" || !issue.fix) continue;
+            const fixed = deriveTrade(
+              draft({ side, style, leverage: issue.fix.leverage, stop, takeProfit }),
+              SOL,
+            );
+            expect(fixed.issues, `${side} ${style} stop ${stop} tp ${takeProfit}`).toEqual([]);
+          }
+        }
+      }
+    }
+  });
+
   it("suggests stops that pass with the default preset", () => {
     for (const leverage of [200, 500, 1000, 1500]) {
       for (const side of ["long", "short"] as const) {

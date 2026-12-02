@@ -1,3 +1,4 @@
+import { validate } from "@ramphub-perp/curve-math";
 import { describe, expect, it } from "vitest";
 
 import type { Candle } from "@/lib/candles";
@@ -85,8 +86,15 @@ describe("replay", () => {
     const run = runReplay(flat([100, 101]), 0, SOL, settings({ leverage: 2500, stopPct: 0.1 }));
     expect(run.leverage).toBeLessThan(2500);
     expect(run.frames[0]!.accounts.protected.leverage).toBe(run.leverage / 100);
-    // Without an up level there is nothing to arm pullback protection.
-    expect(run.pullbackParams.pullback).toBeNull();
+    // The lowered curve is safe: the position opened at entry survives to its
+    // first adverse boundary, the stop included (REVIEW.md H-1).
+    const risk = { maxMultiplier: 2500, maintenanceFactorBps: 5000 };
+    expect(validate(run.params, risk).ok).toBe(true);
+    expect(validate(run.pullbackParams, risk).ok).toBe(true);
+    // Pullback protection is set only when an up level can arm it.
+    const entry = run.params.entryPrice;
+    const hasUp = run.pullbackParams.checkpoints.some((c) => c.price > entry);
+    expect(run.pullbackParams.pullback !== null).toBe(hasUp);
   });
 
   it("mirrors everything for a short", () => {
