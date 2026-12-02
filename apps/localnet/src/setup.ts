@@ -1,7 +1,8 @@
 /**
- * Bootstrap a local cluster for the simulated venue: program config (the
- * admin is the program's upgrade authority), a mock USDC mint, stub markets
- * shaped like Phoenix's SOL, BTC and ETH markets, and their payout vaults.
+ * Bootstrap a cluster for the simulated venue: program config (the admin is
+ * the program's upgrade authority), a mock USDC mint, stub markets shaped like
+ * Phoenix's SOL, BTC and ETH markets, and their payout vaults. The local
+ * validator and the public devnet demo (D-058) use the same steps.
  */
 
 import { getCreateAccountInstruction } from "@solana-program/system";
@@ -105,9 +106,12 @@ export interface DeployedMarket {
   takerFeePpm: number;
 }
 
-/** Everything a client needs to use the local cluster (`.localnet/deployment.json`). */
+/**
+ * Everything a client needs to use the cluster (`.localnet/deployment.json`,
+ * or `config/devnet-demo.json` for the devnet demo).
+ */
 export interface Deployment {
-  cluster: "localnet";
+  cluster: "localnet" | "devnet";
   venue: "stub";
   rpcUrl: string;
   programId: Address;
@@ -146,8 +150,14 @@ export async function livePrices(
 export interface BootstrapOptions {
   rpc: Rpc<SolanaRpcApi>;
   rpcUrl: string;
-  /** Program upgrade authority, config admin, mint authority, market admin. */
+  /** Program upgrade authority and config admin; pays for everything. */
   admin: KeyPairSigner;
+  /**
+   * USDC mint authority and market admin (sets prices, fires floors): the key
+   * the price feed and faucet run with. Defaults to the admin.
+   */
+  operator?: KeyPairSigner;
+  cluster?: Deployment["cluster"];
   markets?: MarketSpec[];
   programId?: Address;
   maxPriceAgeSlots?: bigint;
@@ -155,6 +165,9 @@ export interface BootstrapOptions {
 
 export async function bootstrap(options: BootstrapOptions): Promise<Deployment> {
   const { rpc, admin } = options;
+  const operator = options.operator ?? admin;
+  // The operator co-signs what it authorises; the admin pays.
+  const cosigners = operator.address === admin.address ? [] : [operator];
   const programId = options.programId ?? PROGRAM_ID;
   const maxPriceAgeSlots = options.maxPriceAgeSlots ?? 150n;
 
@@ -193,7 +206,7 @@ export async function bootstrap(options: BootstrapOptions): Promise<Deployment> 
     getInitializeMint2Instruction({
       mint: mint.address,
       decimals: USDC_DECIMALS,
-      mintAuthority: admin.address,
+      mintAuthority: operator.address,
       freezeAuthority: null,
     }),
   ]);
@@ -207,39 +220,44 @@ export async function bootstrap(options: BootstrapOptions): Promise<Deployment> 
       mint: mint.address,
       tokenProgram: TOKEN_PROGRAM_ADDRESS,
     });
-    await send(rpc, admin, [
-      await getCreateAssociatedTokenIdempotentInstructionAsync({
-        payer: admin,
-        owner: vaultAuthority,
-        mint: mint.address,
-      }),
-      getMintToInstruction({
-        mint: mint.address,
-        token: vault,
-        mintAuthority: admin,
-        amount: VAULT_LIQUIDITY,
-      }),
-      await stubInitMarketInstruction({
-        admin: admin.address,
-        vault,
-        collateralMint: mint.address,
-        params: {
-          marketId: spec.marketId,
-          markPrice: usdToTicks(spec.priceUsd, {
+    await send(
+      rpc,
+      admin,
+      [
+        await getCreateAssociatedTokenIdempotentInstructionAsync({
+          payer: admin,
+          owner: vaultAuthority,
+          mint: mint.address,
+        }),
+        getMintToInstruction({
+          mint: mint.address,
+          token: vault,
+          mintAuthority: operator,
+          amount: VAULT_LIQUIDITY,
+        }),
+        await stubInitMarketInstruction({
+          admin: operator.address,
+          vault,
+          collateralMint: mint.address,
+          params: {
+            marketId: spec.marketId,
+            markPrice: usdToTicks(spec.priceUsd, {
+              tickSize: spec.tickSize,
+              baseLotDecimals: spec.baseLotDecimals,
+            }),
             tickSize: spec.tickSize,
             baseLotDecimals: spec.baseLotDecimals,
-          }),
-          tickSize: spec.tickSize,
-          baseLotDecimals: spec.baseLotDecimals,
-          maxMultiplier: spec.maxLeverage * 100,
-          maintenanceFactorBps: spec.maintenanceFactorBps,
-          feePpm: spec.takerFeePpm,
-          assetId: spec.assetId,
-          liquidityCapLots: 0n,
-        },
-        programId,
-      }),
-    ]);
+            maxMultiplier: spec.maxLeverage * 100,
+            maintenanceFactorBps: spec.maintenanceFactorBps,
+            feePpm: spec.takerFeePpm,
+            assetId: spec.assetId,
+            liquidityCapLots: 0n,
+          },
+          programId,
+        }),
+      ],
+      cosigners,
+    );
     markets.push({
       symbol: spec.symbol,
       marketId: spec.marketId.toString(),
@@ -255,11 +273,11 @@ export async function bootstrap(options: BootstrapOptions): Promise<Deployment> 
   }
 
   return {
-    cluster: "localnet",
+    cluster: options.cluster ?? "localnet",
     venue: "stub",
     rpcUrl: options.rpcUrl,
     programId,
-    admin: admin.address,
+    admin: operator.address,
     usdcMint: mint.address,
     usdcDecimals: USDC_DECIMALS,
     maxPriceAgeSlots: maxPriceAgeSlots.toString(),

@@ -1,10 +1,11 @@
 /**
- * Local control API for development, demos and browser tests: the
- * deployment, a faucet, the markets' prices (following Phoenix's live price
- * unless set by hand) and, for the local Phoenix exchange, Phoenix's builder
- * onboarding API (`/v1/exchange/build-register-ixs`, `send-register-ixs`). Listens on 127.0.0.1
- * only and exists only for the local cluster; nothing on a real cluster has
- * an equivalent.
+ * Control API for development, demos and browser tests: the deployment, a
+ * faucet, the markets' prices (following Phoenix's live price unless set by
+ * hand) and, for the local Phoenix exchange, Phoenix's builder onboarding API
+ * (`/v1/exchange/build-register-ixs`, `send-register-ixs`). Listens on
+ * 127.0.0.1 for the local cluster; the devnet demo (D-058) serves it publicly
+ * behind `guard` (`public.ts`). It exists only for the simulated venue and
+ * the local exchange; nothing on mainnet has an equivalent.
  */
 
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
@@ -32,9 +33,22 @@ export interface ControlContext {
     build(request: BuildRegisterIxsRequest): Promise<BuildRegisterIxsResponse>;
     send(request: SendRegisterIxsRequest): Promise<SendRegisterIxsResponse>;
   };
+  /**
+   * Checked before every request; throws `HttpError` to refuse one and may
+   * adjust the payload (the public demo's limits).
+   */
+  guard?(request: GuardedRequest): void | Promise<void>;
 }
 
-class HttpError extends Error {
+export interface GuardedRequest {
+  method: string;
+  path: string;
+  payload: Record<string, unknown>;
+  /** The caller's address (the proxy's `x-forwarded-for` when trusted). */
+  ip: string;
+}
+
+export class HttpError extends Error {
   constructor(
     readonly status: number,
     message: string,
@@ -160,19 +174,46 @@ export async function handle(
   throw new HttpError(404, `no route ${method} ${path}`);
 }
 
-export function startControlServer(context: ControlContext, port: number): Promise<Server> {
+export interface ServerOptions {
+  /** Default 127.0.0.1; the public demo listens on 0.0.0.0. */
+  host?: string;
+  /** Behind a proxy that sets `x-forwarded-for` (the public demo). */
+  trustProxy?: boolean;
+}
+
+function callerIp(request: IncomingMessage, trustProxy: boolean): string {
+  const forwarded = request.headers["x-forwarded-for"];
+  const first = (Array.isArray(forwarded) ? forwarded[0] : forwarded)?.split(",")[0]?.trim();
+  return (trustProxy && first) || request.socket.remoteAddress || "unknown";
+}
+
+export function startControlServer(
+  context: ControlContext,
+  port: number,
+  options: ServerOptions = {},
+): Promise<Server> {
   const server = createServer((request, response) => {
     if (request.method === "OPTIONS") return respond(response, 204, null);
     const url = new URL(request.url ?? "/", "http://localhost");
+    const method = request.method ?? "GET";
     body(request)
-      .then((payload) =>
-        handle(context, request.method ?? "GET", url.pathname, payload, url.searchParams),
-      )
+      .then(async (payload) => {
+        if (method === "GET" && url.pathname === "/health") return { ok: true };
+        await context.guard?.({
+          method,
+          path: url.pathname,
+          payload,
+          ip: callerIp(request, Boolean(options.trustProxy)),
+        });
+        return handle(context, method, url.pathname, payload, url.searchParams);
+      })
       .then((result) => respond(response, 200, result))
       .catch((error: unknown) => {
         const status = error instanceof HttpError ? error.status : 500;
         respond(response, status, { error: (error as Error).message });
       });
   });
-  return new Promise((resolve) => server.listen(port, "127.0.0.1", () => resolve(server)));
+  return new Promise((resolve) =>
+    server.listen(port, options.host ?? "127.0.0.1", () => resolve(server)),
+  );
 }

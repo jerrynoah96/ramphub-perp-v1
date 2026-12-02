@@ -4,10 +4,14 @@
  * simulated venue or a local Phoenix exchange (Phoenix's real programs,
  * mirrored from Phoenix's live market).
  *
- *   up      start the validator, bootstrap it, serve the control API and keep
- *           prices fresh until Ctrl-C (state in .localnet/)
- *   fund    send SOL and mock USDC to a wallet
- *   price   set a market's price, e.g. `price SOL 142.5`
+ *   up         start the validator, bootstrap it, serve the control API and
+ *              keep prices fresh until Ctrl-C (state in .localnet/)
+ *   fund       send SOL and mock USDC to a wallet
+ *   price      set a market's price, e.g. `price SOL 142.5`
+ *   bootstrap  set up the simulated venue on a running cluster (the devnet
+ *              demo, D-058) and write its deployment file
+ *   serve      the control API and price feed for such a deployment, without
+ *              a validator (`--public` applies the public demo's limits)
  */
 
 import { existsSync } from "node:fs";
@@ -38,6 +42,7 @@ import {
 } from "./phoenix.js";
 import { PhoenixLive } from "./phoenixLive.js";
 import { PriceFeed } from "./prices.js";
+import { DEFAULT_PUBLIC_LIMITS, publicGuard } from "./public.js";
 import { startControlServer } from "./server.js";
 import { DEFAULT_MARKETS, bootstrap, livePrices, type Deployment } from "./setup.js";
 import { LocalValidator, REPO_ROOT } from "./validator.js";
@@ -63,6 +68,17 @@ const USAGE = `ramphub-localnet <command> [options]
                                                     prices instead, for offline use)
   fund <wallet> [--sol 10] [--usdc 1000]            fund a wallet
   price <SYMBOL> <usd>                              set a market price (cluster must be up)
+  bootstrap --rpc <url> --admin <keypair> --operator <keypair> --program-id <address>
+            --out <deployment.json> [--cluster devnet]
+                                                    set up the simulated venue on a running cluster;
+                                                    the admin is the program's upgrade authority,
+                                                    the operator sets prices and mints test USDC
+  serve --deployment <file> [--operator <keypair>] [--rpc <url>] [--host 127.0.0.1] [--port 8788]
+        [--interval 5000] [--public] [--hold-minutes 10]
+                                                    control API and price feed for a deployment
+                                                    (operator key: --operator or
+                                                    RAMPHUB_OPERATOR_KEY as a JSON byte array;
+                                                    port: --port or PORT)
 `;
 
 const log = (entry: Record<string, unknown>) =>
@@ -331,11 +347,129 @@ async function priceCommand(argv: string[]) {
   log({ event: "price", ...result });
 }
 
+async function readSigner(path: string): Promise<KeyPairSigner> {
+  const bytes = JSON.parse(await readFile(path, "utf8")) as number[];
+  return createKeyPairSignerFromBytes(Uint8Array.from(bytes));
+}
+
+/** `bootstrap`: the simulated venue on a cluster that is already running. */
+async function bootstrapCommand(argv: string[]) {
+  const { values } = parseArgs({
+    args: argv,
+    options: {
+      rpc: { type: "string" },
+      admin: { type: "string" },
+      operator: { type: "string" },
+      "program-id": { type: "string" },
+      out: { type: "string" },
+      cluster: { type: "string", default: "devnet" },
+    },
+  });
+  const { rpc: rpcUrl, admin: adminPath, operator: operatorPath, out } = values;
+  if (!rpcUrl || !adminPath || !operatorPath || !values["program-id"] || !out) {
+    throw new Error("bootstrap needs --rpc, --admin, --operator, --program-id and --out");
+  }
+  if (values.cluster !== "devnet" && values.cluster !== "localnet") {
+    throw new Error("--cluster must be devnet or localnet");
+  }
+  if (/mainnet/i.test(rpcUrl)) throw new Error("the simulated venue never goes on mainnet");
+  const rpc = createSolanaRpc(rpcUrl);
+  const live = await livePrices(DEFAULT_MARKETS.map((m) => m.symbol));
+  const deployment = await bootstrap({
+    rpc,
+    rpcUrl,
+    admin: await readSigner(adminPath),
+    operator: await readSigner(operatorPath),
+    programId: address(values["program-id"]),
+    cluster: values.cluster,
+    markets: DEFAULT_MARKETS.map((m) => ({ ...m, priceUsd: live.get(m.symbol) ?? m.priceUsd })),
+  });
+  await writeFile(out, `${JSON.stringify(deployment, null, 2)}\n`);
+  log({ event: "deployment", path: out, usdcMint: deployment.usdcMint });
+}
+
+/** `serve`: control API and price feed for an existing deployment. */
+async function serveCommand(argv: string[]) {
+  const { values } = parseArgs({
+    args: argv,
+    options: {
+      deployment: { type: "string" },
+      operator: { type: "string" },
+      rpc: { type: "string" },
+      host: { type: "string", default: "127.0.0.1" },
+      port: { type: "string" },
+      interval: { type: "string", default: "5000" },
+      public: { type: "boolean", default: false },
+      "hold-minutes": { type: "string", default: "10" },
+    },
+  });
+  if (!values.deployment) throw new Error("serve needs --deployment");
+  const deployment = JSON.parse(await readFile(values.deployment, "utf8")) as Deployment;
+  if (deployment.venue !== "stub") throw new Error("serve runs the simulated venue only");
+  const rpcUrl = values.rpc ?? process.env.RAMPHUB_RPC_URL ?? deployment.rpcUrl;
+  if (/mainnet/i.test(rpcUrl)) throw new Error("the simulated venue never goes on mainnet");
+  const key = process.env.RAMPHUB_OPERATOR_KEY;
+  const operator = values.operator
+    ? await readSigner(values.operator)
+    : key
+      ? await createKeyPairSignerFromBytes(Uint8Array.from(JSON.parse(key) as number[]))
+      : null;
+  if (!operator) throw new Error("set --operator or RAMPHUB_OPERATOR_KEY");
+  if (operator.address !== deployment.admin) {
+    throw new Error(
+      `the operator key is ${operator.address}, the deployment's is ${deployment.admin}`,
+    );
+  }
+  const rpc = createSolanaRpc(rpcUrl);
+  const holdMinutes = Number(values["hold-minutes"]);
+  const feed = new PriceFeed(rpc, deployment, operator, (event) => log({ ...event }), {
+    live: (symbols: string[]) => livePrices(symbols, 1_500),
+    ...(holdMinutes > 0 ? { holdMs: holdMinutes * 60_000 } : {}),
+  });
+  feed.start(Number(values.interval));
+
+  // Phoenix's live price, for the public price band (cached for 10 s).
+  const reference = new Map<string, { usd: number; at: number }>();
+  const livePrice = async (symbol: string) => {
+    const cached = reference.get(symbol.toUpperCase());
+    if (cached && Date.now() - cached.at < 10_000) return cached.usd;
+    const usd = (await livePrices([symbol.toUpperCase()], 2_000)).get(symbol.toUpperCase());
+    if (usd !== undefined) reference.set(symbol.toUpperCase(), { usd, at: Date.now() });
+    return usd ?? cached?.usd;
+  };
+  const port = Number(values.port ?? process.env.PORT ?? 8788);
+  const server = await startControlServer(
+    {
+      deployment,
+      feed,
+      fund: (wallet, amounts) => fund(rpc, deployment, operator, wallet, amounts),
+      ...(values.public ? { guard: publicGuard(livePrice, DEFAULT_PUBLIC_LIMITS) } : {}),
+    },
+    port,
+    { host: values.host, trustProxy: values.public },
+  );
+  log({
+    event: "ready",
+    control: `http://${values.host}:${port}`,
+    rpc: rpcUrl,
+    public: values.public,
+  });
+  const shutdown = () => {
+    feed.stop();
+    server.close();
+    process.exit(0);
+  };
+  process.once("SIGINT", shutdown);
+  process.once("SIGTERM", shutdown);
+}
+
 const [command, ...rest] = process.argv.slice(2);
 const commands: Record<string, (argv: string[]) => Promise<void>> = {
   up,
   fund: fundCommand,
   price: priceCommand,
+  bootstrap: bootstrapCommand,
+  serve: serveCommand,
 };
 const run = command ? commands[command] : undefined;
 if (!run) {

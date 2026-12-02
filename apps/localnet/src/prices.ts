@@ -73,6 +73,27 @@ export async function executeFloors(
   market: DeployedMarket,
 ): Promise<Address[]> {
   const mark = (await readMarket(rpc, market.address)).markPrice;
+  const fired = await executeCrossedFloors(
+    rpc,
+    deployment,
+    admin,
+    new Map([[market.address, mark]]),
+  );
+  return fired.map((f) => f.trader);
+}
+
+/**
+ * Fire every native floor crossed by the given mark prices (ticks, by market
+ * address), reading the traders of those markets in one request (the market
+ * filter applies only when there is a single market).
+ */
+export async function executeCrossedFloors(
+  rpc: Rpc<SolanaRpcApi>,
+  deployment: Deployment,
+  admin: KeyPairSigner,
+  marks: Map<Address, bigint>,
+): Promise<{ market: Address; trader: Address }[]> {
+  const only = marks.size === 1 ? [...marks.keys()][0]! : null;
   const traders = await rpc
     .getProgramAccounts(deployment.programId, {
       commitment: "confirmed",
@@ -86,29 +107,34 @@ export async function executeFloors(
             encoding: "base58",
           },
         },
-        {
-          memcmp: {
-            offset: BigInt(STUB_TRADER_MARKET_OFFSET),
-            bytes: market.address as never,
-            encoding: "base58",
-          },
-        },
+        ...(only
+          ? [
+              {
+                memcmp: {
+                  offset: BigInt(STUB_TRADER_MARKET_OFFSET),
+                  bytes: only as never,
+                  encoding: "base58" as const,
+                },
+              },
+            ]
+          : []),
       ],
     })
     .send();
-  const fired: Address[] = [];
+  const fired: { market: Address; trader: Address }[] = [];
   for (const { pubkey, account } of traders) {
     const trader = decodeStubTrader(decodeBase64(account.data));
-    if (!stubFloorCrossed(trader, mark)) continue;
+    const mark = marks.get(trader.market);
+    if (mark === undefined || !stubFloorCrossed(trader, mark)) continue;
     await send(rpc, admin, [
       stubTriggerInstruction({
         caller: admin.address,
-        market: market.address,
+        market: trader.market,
         trader: pubkey,
         programId: deployment.programId,
       }),
     ]);
-    fired.push(pubkey);
+    fired.push({ market: trader.market, trader: pubkey });
   }
   return fired;
 }
@@ -121,15 +147,30 @@ export async function setPrice(
   market: DeployedMarket,
   usd: number,
 ): Promise<bigint> {
-  const ticks = usdToTicks(usd, units(market));
-  await send(rpc, admin, [
-    stubSetPriceInstruction({
-      admin: admin.address,
-      market: market.address,
-      markPrice: ticks,
-      programId: deployment.programId,
-    }),
-  ]);
+  const [ticks] = await setPrices(rpc, deployment, admin, [{ market, usd }]);
+  return ticks!;
+}
+
+/** Set several markets' mark prices in one transaction; returns their ticks. */
+export async function setPrices(
+  rpc: Rpc<SolanaRpcApi>,
+  deployment: Deployment,
+  admin: KeyPairSigner,
+  entries: { market: DeployedMarket; usd: number }[],
+): Promise<bigint[]> {
+  const ticks = entries.map(({ market, usd }) => usdToTicks(usd, units(market)));
+  await send(
+    rpc,
+    admin,
+    entries.map(({ market }, i) =>
+      stubSetPriceInstruction({
+        admin: admin.address,
+        market: market.address,
+        markPrice: ticks[i]!,
+        programId: deployment.programId,
+      }),
+    ),
+  );
   return ticks;
 }
 
@@ -166,6 +207,11 @@ export interface FeedOptions {
    * `follow` hands it back. Markets the source has no price for hold still.
    */
   live?: (symbols: string[]) => Promise<Map<string, number>>;
+  /**
+   * A market set by hand follows the live price again after this long (ms),
+   * so a shared demo never stays stuck at someone's price. Default: never.
+   */
+  holdMs?: number;
 }
 
 export type PriceMode = "live" | "manual";
@@ -196,6 +242,8 @@ export class PriceFeed implements MarketFeed {
   private readonly samples = new Map<string, HistorySample[]>();
   /** Markets moved by hand: not following the live price. */
   private readonly pinned = new Set<string>();
+  /** When each pinned market was last moved by hand (ms). */
+  private readonly pinnedAt = new Map<string, number>();
   private timer: NodeJS.Timeout | null = null;
   private queue: Promise<unknown> = Promise.resolve();
 
@@ -249,7 +297,7 @@ export class PriceFeed implements MarketFeed {
   set(symbol: string, usd: number): Promise<Address[]> {
     const market = marketBySymbol(this.deployment, symbol);
     this.paths.delete(market.symbol);
-    this.pinned.add(market.symbol);
+    this.pin(market.symbol);
     return this.exclusive(async () => {
       this.onEvent({ event: "price", symbol: market.symbol, usd });
       return this.publish(market, usd);
@@ -260,7 +308,22 @@ export class PriceFeed implements MarketFeed {
   queuePath(symbol: string, prices: number[]) {
     const market = marketBySymbol(this.deployment, symbol);
     this.paths.set(market.symbol, [...prices]);
-    this.pinned.add(market.symbol);
+    this.pin(market.symbol);
+  }
+
+  private pin(symbol: string) {
+    this.pinned.add(symbol);
+    this.pinnedAt.set(symbol, Date.now());
+  }
+
+  /** Hand back markets held longer than `holdMs` (none while a path plays). */
+  private release(now = Date.now()) {
+    const hold = this.options.holdMs;
+    if (!hold || !this.options.live) return;
+    for (const symbol of this.pinned) {
+      if ((this.paths.get(symbol)?.length ?? 0) > 0) continue;
+      if (now - (this.pinnedAt.get(symbol) ?? now) >= hold) this.follow(symbol);
+    }
   }
 
   /** Hand `symbol` (every market if omitted) back to the live price. */
@@ -270,6 +333,7 @@ export class PriceFeed implements MarketFeed {
       : this.deployment.markets.map((m) => m.symbol);
     for (const s of symbols) {
       this.pinned.delete(s);
+      this.pinnedAt.delete(s);
       this.paths.delete(s);
     }
   }
@@ -293,6 +357,7 @@ export class PriceFeed implements MarketFeed {
   }
 
   async tick(): Promise<void> {
+    this.release();
     // Fetch outside the queue so a slow source never delays a manual move.
     const following = this.deployment.markets
       .map((m) => m.symbol)
@@ -302,6 +367,7 @@ export class PriceFeed implements MarketFeed {
         ? await this.options.live(following).catch(() => new Map<string, number>())
         : new Map<string, number>();
     return this.exclusive(async () => {
+      const entries: { market: DeployedMarket; usd: number }[] = [];
       for (const market of this.deployment.markets) {
         const next = this.paths.get(market.symbol)?.shift();
         if (next !== undefined) this.onEvent({ event: "price", symbol: market.symbol, usd: next });
@@ -317,9 +383,28 @@ export class PriceFeed implements MarketFeed {
             Math.round((usd * (1 + (gaussian() * noise) / 10_000)) / step) * step,
           );
         }
-        await this.publish(market, usd);
+        entries.push({ market, usd });
       }
+      await this.publishAll(entries);
     });
+  }
+
+  /** Every market's price in one transaction, then one scan for crossed floors. */
+  private async publishAll(entries: { market: DeployedMarket; usd: number }[]) {
+    if (entries.length === 0) return;
+    for (const { market, usd } of entries) this.targets.set(market.symbol, usd);
+    const ticks = await setPrices(this.rpc, this.deployment, this.admin, entries);
+    for (const { market, usd } of entries) this.record(market.symbol, usd);
+    const fired = await executeCrossedFloors(
+      this.rpc,
+      this.deployment,
+      this.admin,
+      new Map(entries.map(({ market }, i) => [market.address, ticks[i]!])),
+    );
+    for (const { market, trader } of fired) {
+      const symbol = this.deployment.markets.find((m) => m.address === market)?.symbol ?? "";
+      this.onEvent({ event: "floor", symbol, trader });
+    }
   }
 
   start(intervalMs = 2_000) {
