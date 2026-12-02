@@ -1018,3 +1018,39 @@ lose its fee (at most 0.1%) on those orders. Protection comes first.
 - **Keeping Flight required with a program-side fallback when the Flight CPI
   fails.** A failed CPI aborts the whole transaction on Solana, so the
   fallback has to happen in the caller.
+
+## D-045 Up levels get the recovery buffer too
+
+The brief defines the recovery buffer for down checkpoints only. Without one
+on up levels, a price resting on an up level changed the multiplier on every
+crossing: 20 times in 20 one-tick steps (REVIEW.md M-2). Each change was a
+resize paying fees, spread and a tip.
+
+**Rule, mirroring the down latch:**
+
+- An up level applies at its price `Q` the first time it is reached.
+- Once it has applied, falling back below it steps down immediately, which
+  reduces risk.
+- It returns only at `Q × (1 + buffer)` (`Q × (1 − buffer)` for a short).
+
+The effective multiplier is never above the plain zone lookup, so an up
+level configured lower than the zone below it still applies at once. The
+buffer only ever delays a higher multiplier.
+
+**State:** `up_level` (levels currently applied) and `up_max` (highest level
+applied since entry or the last curve edit), stored in two of the policy's
+padding bytes (the size is unchanged). A curve edit resets both, since they
+refer to the old checkpoints.
+
+**Considered:**
+
+- A first version kept a single "lowest lost level" marker. It also held
+  back a higher level that had never been reached, until the lower one
+  returned. A differential case (random-32) showed it; the `up_max` form
+  doesn't.
+- A stateless rule using the peak can't tell holding above a level from
+  returning to it.
+
+**Effect:** the brief's fixtures A to G are unchanged (their buffer is 0).
+11 of the 250 random simulations changed, none with more resizes. The new
+shared vector "Up level buffer" pins the behaviour in Rust and TypeScript.

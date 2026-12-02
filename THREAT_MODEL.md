@@ -113,7 +113,10 @@ _Mitigations:_ the program reads Phoenix's own mark, the price Phoenix uses
 for margin and liquidation. It blends oracle prices with a clamped book mid
 under a divergence radius, so moving it means moving the oracles or holding
 the book away from them. Orders are bounded by slippage. The recovery buffer
-stops step-downs and step-ups from flipping on small oscillations.
+stops step-downs and step-ups from flipping on small oscillations. Down
+levels latch, and an up level that has applied once returns only past its
+buffered threshold (D-045). A price resting on a level therefore causes at
+most one resize each way.
 
 _Residual:_ a position here is exposed to manipulation of Phoenix's mark
 exactly as any Phoenix position is: a manipulated mark can trigger the stop

@@ -32,7 +32,7 @@ and economic leaks.
 | H-1  | High     | Curves with no take-profit and no up level skip the stop-based safety check  | **Fixed**         |
 | H-2  | High     | Anyone can register a trade's isolated Phoenix account first                 | **Fixed**         |
 | M-1  | Medium   | Admin config (or a Flight outage) stops every protective resize              | **Fixed**         |
-| M-2  | Medium   | Up levels have no recovery buffer: price jitter resizes on every crossing    | Reproduced        |
+| M-2  | Medium   | Up levels have no recovery buffer: price jitter resizes on every crossing    | **Fixed**         |
 | M-3  | Medium   | A delisted (tombstoned) market locks the trade's collateral                  | Reproduced        |
 | M-4  | Medium   | The native stop can fill up to 50% past its trigger if sandwiched            | Plausible         |
 | L-1  | Low      | Sending SOL to the config (or a policy) address first blocks creating it     | Confirmed in code |
@@ -171,6 +171,24 @@ every slot. THREAT_MODEL.md claims the buffer prevents this.
 **Fix:** after falling back below an up level, return to it only past
 `Q × (1 + buffer)` (mirrored for shorts). This only lowers risk. Consider
 minimums for the buffer and the band.
+
+**Fixed (D-045):**
+
+- An up level applies at its price the first time. Once it has applied,
+  falling back below it steps down at once, and it returns only at
+  `Q × (1 + buffer)`. The effective multiplier is never above the plain
+  lookup, so an up level set lower than the zone below applies at once.
+- State: `up_level` and `up_max` in the policy's padding (size unchanged),
+  reset by a curve edit.
+- Tests:
+  - the curve-math jitter test (now 2 changes, not 20);
+  - a property test over random curves and paths (it fails without the
+    buffer);
+  - a shared Rust/TypeScript spec vector;
+  - a program test: one resize each way, then no resize or tip until
+    103.52.
+- 11 of the 250 random simulations changed, none with more resizes.
+- Not done: minimums for the buffer and band (the owner's settings).
 
 ### M-3. A delisted market locks the collateral
 
