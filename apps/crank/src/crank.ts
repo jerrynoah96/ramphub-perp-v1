@@ -192,22 +192,37 @@ export class Crank {
     report: TickReport,
   ) {
     const { authority, tipVault } = await this.pdas(candidate.address);
-    const venue = await this.options.venue.trading(candidate.policy, authority, config);
-    const rebalance = await rebalanceInstruction({
-      caller: this.chain.payer,
-      policy: candidate.address,
-      authority,
-      tipVault,
-      venue,
-      programId: this.programId,
-    });
     const fee = this.options.priorityFeeMicroLamports ?? 0n;
-    const withBudget = (units: number) => [
-      computeUnitLimit(units),
-      ...(fee > 0n ? [computeUnitPrice(fee)] : []),
-      rebalance,
-    ];
-    const simulation = await this.chain.simulate(withBudget(MAX_COMPUTE_UNITS));
+    const build = async (venueConfig: typeof config) => {
+      const rebalance = await rebalanceInstruction({
+        caller: this.chain.payer,
+        policy: candidate.address,
+        authority,
+        tipVault,
+        venue: await this.options.venue.trading(candidate.policy, authority, venueConfig),
+        programId: this.programId,
+      });
+      return (units: number) => [
+        computeUnitLimit(units),
+        ...(fee > 0n ? [computeUnitPrice(fee)] : []),
+        rebalance,
+      ];
+    };
+    let withBudget = await build(config);
+    let simulation = await this.chain.simulate(withBudget(MAX_COMPUTE_UNITS));
+    if (!simulation.ok && config.flightEnabled) {
+      // Orders that only reduce risk may go straight to Phoenix, so a broken
+      // Flight builder or a Flight outage cannot stop a step down; the
+      // program still refuses an order that adds risk without Flight
+      // (REVIEW.md M-1).
+      const direct = await build({ ...config, flightEnabled: false });
+      const retry = await this.chain.simulate(direct(MAX_COMPUTE_UNITS));
+      if (retry.ok) {
+        this.log({ event: "flight_bypassed", policy: candidate.address });
+        withBudget = direct;
+        simulation = retry;
+      }
+    }
     if (!simulation.ok) {
       this.recordFailure(candidate, simulation, report);
       return;

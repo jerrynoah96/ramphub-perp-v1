@@ -22,12 +22,13 @@ import {
   stubTriggerInstruction,
   stubVaultAuthority,
   stubVenue,
+  updateConfigInstruction,
   type PolicyAddresses,
 } from "./sdk.js";
 
 import { Crank } from "../src/crank.js";
 import { StubMarketSource } from "../src/markets.js";
-import { StubVenueBuilder } from "../src/venues.js";
+import { StubVenueBuilder, type VenueBuilder } from "../src/venues.js";
 import { fixtureCurve, ticks } from "./curves.js";
 import { Bench, SvmChain, TOKEN_PROGRAM, stubProgramAvailable } from "./svm.js";
 
@@ -224,6 +225,54 @@ describe.skipIf(!stubProgramAvailable())("crank against the program", () => {
     expect(policy(w).status).toBe(PolicyStatus.Closing);
     // Nothing left for the crank afterwards.
     expect((await w.crank.tick()).active).toBe(0);
+  });
+
+  it("steps down without Flight when the Flight route fails", async () => {
+    // Enable Flight, and make every Flight-routed transaction fail as with an
+    // unregistered builder; the crank retries straight to the venue.
+    await w.bench.send(
+      [
+        await updateConfigInstruction({
+          admin: w.admin.address,
+          params: {
+            maxPriceAgeSlots: 25n,
+            flightFeeBps: 0,
+            flightEnabled: true,
+            flightBuilderAuthority: SYSTEM,
+            flightBuilderTraderAccount: SYSTEM,
+            newPoliciesPaused: false,
+          },
+        }),
+      ],
+      [w.admin],
+    );
+    const stub = new StubVenueBuilder(w.chain);
+    const routed: boolean[] = [];
+    const venue: VenueBuilder = {
+      position: (p, a) => stub.position(p, a),
+      async trading(p, a, config) {
+        routed.push(config.flightEnabled);
+        const accounts = await stub.trading(p, a);
+        if (!config.flightEnabled) return accounts;
+        const broken = await generateKeyPairSigner();
+        return {
+          ...accounts,
+          tail: [{ ...accounts.tail[0]!, address: broken.address }, ...accounts.tail.slice(1)],
+        };
+      },
+    };
+    const logs: Record<string, unknown>[] = [];
+    const crank = new Crank(w.chain, {
+      venue,
+      markets: new StubMarketSource(w.chain),
+      log: (entry) => logs.push(entry),
+    });
+    await setPrice(w, 97);
+    const report = await crank.tick();
+    expect(report.failed).toEqual([]);
+    expect(report.sent[0]!.actions).toEqual([StepAction.StepDown]);
+    expect(routed).toEqual([true, false]);
+    expect(logs.some((l) => l.event === "flight_bypassed")).toBe(true);
   });
 
   it("dry run simulates without sending", async () => {
