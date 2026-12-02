@@ -389,5 +389,7 @@ Out of scope for v1, in no particular order:
 | `apps/indexer`                                                  | `ramphub-indexer`: read-only SQLite indexer and HTTP API                                                            |
 | `apps/admin`                                                    | `ramphub-admin`: config, lookup tables, the mainnet smoke test                                                      |
 | `apps/web`                                                      | The Next.js web app                                                                                                 |
+| `deploy`                                                        | Container images and compose for the crank and indexer; `OPERATIONS.md` runbook                                     |
+| `scripts/deploy/deploy.sh`                                      | The program deploy: verifiable build, Squads multisig handover (dry run by default)                                 |
 | `test-vectors`                                                  | Shared vectors for the Rust and TypeScript curve math and the SDK's encodings                                       |
 | `DECISIONS.md`, `THREAT_MODEL.md`, `BLOCKERS.md`, `PROGRESS.md` | Decisions, threat model, items waiting on the owner, milestone log                                                  |

@@ -820,3 +820,29 @@ set.
   admin; initialising the config with the deployer and transferring it
   (`set_admin` cannot take a vault); making the program immutable at once
   (it removes the fix path before an audit, and it remains an option later).
+
+## D-040 Container images for the crank and indexer
+
+`deploy/Dockerfile` has two targets (`crank`, `indexer`) on the pinned
+`node:22-bookworm-slim` image (by digest; Node 22.23.3, the version the
+repository is tested with). `deploy/compose.yml` runs both. The runbook is
+`deploy/OPERATIONS.md`.
+
+- **Run TypeScript as is.** The images run `node --import tsx src/main.ts`,
+  the same entry points as local runs. `tsx` moved from dev to runtime
+  dependencies of both apps, so the images install production dependencies
+  only (about 450 MB, half of it the Node image).
+- **Keys never in images.** `.dockerignore` is an allow-list (manifests and
+  runtime sources only). The crank's keypair is mounted read-only at run time
+  (a compose secret). Containers run as `node`. No key files were found in
+  the built images.
+- **Indexer:** SQLite on a `/data` volume, the API bound to localhost by
+  compose, and a health check on `/health`.
+- **Verified** against the local Phoenix exchange: images build, the crank
+  ticks in dry run (and rightly skips policies whose mark is stale), and the
+  indexer reports healthy. That run showed that an RPC pruning its history
+  can't backfill steps. The runbook therefore requires an archival RPC and
+  a persistent volume.
+- **Rejected:** bundling to one JavaScript file (CommonJS/ESM interop risk
+  for no gain at this size); baking the RPC URL or the keypair into the
+  image.

@@ -176,6 +176,9 @@ floor resized each time, close, money back, savings report) is covered by
   with mainnet's features; the deployer ends with no power. Found: SIMD-0500
   (pending on mainnet) will stop SBPF v0 deploys. `set-program-id.sh` fixed
   for macOS.
+- Operations (D-040): container images for the crank and indexer, a compose
+  file and `deploy/OPERATIONS.md` (monitoring signals, incident playbooks).
+  Built and run against the local Phoenix exchange.
 
 - M12 (done): README.md with the curve rules and fixture tables, an
   architecture diagram, the trust model, setup, the local Phoenix stack,
