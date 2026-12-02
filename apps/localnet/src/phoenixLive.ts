@@ -86,7 +86,12 @@ export class PhoenixLive {
       setTimeout(() => this.connect(), this.retry);
       this.retry = Math.min(this.retry * 2, 30_000);
     };
-    socket.onerror = () => socket.close();
+    // Closing a failing connection reports the error again (Node's undici),
+    // so detach first; `onclose` then reconnects.
+    socket.onerror = () => {
+      socket.onerror = null;
+      socket.close();
+    };
   }
 
   private update(symbol: string, patch: Partial<LiveMarket>) {
