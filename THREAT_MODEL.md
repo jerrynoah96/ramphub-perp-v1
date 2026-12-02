@@ -216,11 +216,14 @@ _Risk:_ the program is upgradeable. Whoever holds the upgrade authority can
 deploy code that does anything the program's PDAs can do, including moving
 every policy's collateral.
 
-_Mitigation:_ none in code. This is a deployment decision. Before real users
-hold real funds, the upgrade authority should be a multisig with a timelock,
-or the program should be made immutable once audited. The program id in the
-repository comes from a development keypair that must be replaced
-(BLOCKERS.md B-005).
+_Mitigation:_ none in code; it is a deployment decision. The deploy script
+(`scripts/deploy/deploy.sh`, D-039) uses a verifiable build. It hands the
+upgrade authority to a Squads multisig vault, and the multisig itself
+initialises the config, so it is also the admin. The deployer key ends with
+no power. A Squads time lock gives users time to leave before an upgrade
+lands. Making the program immutable once audited remains an option. The
+program id in the repository comes from a development keypair that must be
+replaced (BLOCKERS.md B-005).
 
 ### Admin key
 
@@ -310,4 +313,4 @@ mainnet. Nothing in it is used by the program or by a mainnet deployment.
 | Floor present after every step                                     | Same-instruction replacement (D-016, D-035); property test invariant                                       |
 | Fuzz and property tests                                            | `crates/curve-math` (proptest, 250 differential cases), `tests/stub_properties.rs` (instruction sequences) |
 | Secrets                                                            | gitleaks pre-commit hook; keypairs and `.localnet/` git-ignored                                            |
-| Upgrade authority                                                  | Open: multisig or immutable before real funds (see above)                                                  |
+| Upgrade authority                                                  | Scripted: Squads multisig (with time lock) at deploy, rehearsed locally (D-039); immutable later optional  |

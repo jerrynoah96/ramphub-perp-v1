@@ -342,8 +342,11 @@ Nothing here deploys to mainnet or spends real money; each step is the
 owner's to take ([`BLOCKERS.md`](BLOCKERS.md)):
 
 1. **Deploy keypair and upgrade authority (B-005).** Generate the program
-   keypair, deploy, and put the upgrade authority behind a multisig (or make
-   the program immutable once audited).
+   keypair, then run `scripts/deploy/deploy.sh`. It does a verifiable build
+   and deploy, creates the lookup table, and hands the upgrade authority to
+   a Squads multisig, which then creates the config itself (D-039). It is a
+   dry run unless you pass `--execute`, and it was rehearsed end to end with
+   a real Squads multisig on a local validator.
 2. **Mainnet smoke test (B-007).** `ramphub-admin smoke` onboards the
    trade's Phoenix trader through Phoenix's public API, then opens, steps
    down, steps up and closes a 15 USD trade (hard limit 20 USD). It was

@@ -169,6 +169,13 @@ floor resized each time, close, money back, savings report) is covered by
   long and short life on BTC and ETH. The program's zone check rejected the
   first short curve (8.5x at a -10% take-profit would liquidate within the
   margin of the -2% level); the test curves use -5%.
+- Deploy prepared (D-039): `scripts/deploy/deploy.sh` (verifiable build,
+  reproducible; deploy; lookup table; upgrade authority to a Squads vault;
+  the multisig creates the config via `ramphub-admin ... --authority`).
+  Rehearsed end to end with a real Squads v4 multisig on a local validator
+  with mainnet's features; the deployer ends with no power. Found: SIMD-0500
+  (pending on mainnet) will stop SBPF v0 deploys. `set-program-id.sh` fixed
+  for macOS.
 
 - M12 (done): README.md with the curve rules and fixture tables, an
   architecture diagram, the trust model, setup, the local Phoenix stack,

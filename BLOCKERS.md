@@ -80,18 +80,52 @@ program's fee configuration). No program changes are needed.
 machine. `scripts/push-milestone-tags.sh` remains for workspaces whose git
 proxy refuses tag pushes.
 
-## B-005 Program deploy keypair
+## B-005 Program deploy keypair, multisig and deploy
 
-**Status:** open (only needed to deploy)
+**Status:** open (only needed to deploy). The deploy is scripted and was
+rehearsed end to end on a local validator with a real Squads multisig
+(D-039). Nothing has been deployed to mainnet.
 
 The program id `i7AHKM62Pzuxq1sAPQ3dDFVcG441BWxSXoejJcHWPpc` comes from a
 keypair generated in the development container (git-ignored, not
-recoverable). Generate your own before deploying and point the code at it:
+recoverable). What I need from you:
+
+1. **A program keypair**, kept offline, and the code pointed at it (then
+   run the tests and commit):
+
+   ```sh
+   solana-keygen new -o keys/ramphub_perp-keypair.json
+   scripts/set-program-id.sh keys/ramphub_perp-keypair.json
+   scripts/test-program.sh && pnpm -r test
+   ```
+
+2. **A Squads multisig** (https://app.squads.so), ideally with a time lock
+   (for example 24 hours). Use its **vault** address (Squads: Settings), not
+   the multisig account; the script refuses the latter.
+3. **A deployer keypair** with about 3 SOL. The deploy holds roughly
+   2 × 1.3 SOL while it runs; most of that stays as the program's rent.
+4. Docker (for the verifiable build) and solana-verify:
+   `cargo install solana-verify --version 0.5.2 --locked --root .tools/solana-verify`.
+
+Then, from a clean commit that is pushed:
 
 ```sh
-solana-keygen new -o keys/ramphub_perp-keypair.json
-scripts/set-program-id.sh keys/ramphub_perp-keypair.json
+# Dry run: checks everything, prints every command, signs nothing.
+scripts/deploy/deploy.sh --config config/mainnet.json \
+  --program-keypair keys/ramphub_perp-keypair.json \
+  --deployer <deployer keypair> --multisig <Squads vault>
+# The deploy (your decision; mainnet needs the typed confirmation):
+RAMPHUB_MAINNET_DEPLOY=<program id> scripts/deploy/deploy.sh ... --execute
 ```
+
+The script stops at step 6. Send the vault about 0.01 SOL, import the
+printed base58 into Squads (Transaction Builder → Add instruction → Import
+base58 encoded tx), approve and execute, then re-run the script to confirm.
+Commit the lookup table it writes into `config/mainnet.json`.
+
+Note: SBPF v0 deploys are still allowed on mainnet, but SIMD-0500 (pending)
+will disable them. Deploy before it activates, or switch to a tested SBPF v3
+build (D-039).
 
 ## B-006 TradingView Advanced Charts licence (optional)
 

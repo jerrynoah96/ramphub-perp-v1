@@ -748,3 +748,75 @@ secret `PHOENIX_MAINNET_RPC_URL` replaces the public RPC if it rate-limits).
   access to the job for no gain); running the real-Phoenix suite only on
   demand (it is the one that proves the integration still matches the live
   binaries, which Phoenix can upgrade at any time).
+
+## D-039 Deploying: verifiable build, then the program belongs to a Squads multisig
+
+`scripts/deploy/deploy.sh` prepares the deploy and is never run by this
+work. Without `--execute` it checks what it can read and prints each
+command. With `--execute` it runs the steps in order and can be re-run
+(finished steps are skipped). On mainnet it also needs
+`RAMPHUB_MAINNET_DEPLOY=<program id>` and a clean, pushed commit.
+
+1. **Build.** On mainnet the build is verifiable: `solana-verify build` in
+   the official `solanafoundation/solana-verifiable-build:4.2.2` image, the
+   same Agave as everything else (D-002). Two runs here gave identical
+   binaries (executable hash `c6656d13…252f` at commit 231f381).
+2. **Deploy** with the deployer as temporary upgrade authority.
+3. **Check** that the on-chain code equals the local build.
+4. **Lookup table** from `ramphub-admin create-lookup-table`, saved to
+   the cluster config. Its authority stays with the deployer: an address
+   lookup table's authority cannot be transferred. Losing it only means
+   making a new table, never funds.
+5. **Handover.** The upgrade authority goes to the multisig's vault.
+6. **Config.** The multisig itself runs `init_config` and becomes the config
+   admin. `ramphub-admin init-config --authority <vault>` (also
+   `update-config` and `set-onboarder`) simulates the transaction with the
+   vault signing and prints it for Squads' "Import base58 encoded tx": the
+   serialized legacy message, without signatures, with the vault as fee payer
+   and only signer. That is the format Chainlink's CCIP generator produces
+   for the same import. The vault pays the config's rent (about 0.007 SOL);
+   the script says when it needs funding.
+7. **Done** once the upgrade authority and the config admin are both the
+   vault. The deployer key then has no power over the program.
+
+Why the multisig initialises the config: `set_admin` needs the old and new
+admin to sign together. A Squads vault signs only inside its own vault
+transaction, so handing the admin role from a deployer key to a vault
+afterwards does not work. Only the upgrade authority can initialise the
+config, so nobody can get in first between the handover and step 6.
+
+**Rehearsed end to end (2026-10-06)** on a local validator with mainnet's
+feature set (`--clone-feature-set`), the Squads v4 program and its config,
+and Phoenix's global config and perp asset map, all cloned read-only from
+mainnet. The program was deployed under a throwaway id
+(`scripts/set-program-id.sh`, also fixed to work on macOS). The lookup table
+was built from mainnet's real Phoenix keys (33 addresses), and the authority
+was handed to a real 1-of-1 Squads multisig. The printed base58 was decoded
+the way the import does, then proposed, approved and executed through
+Squads; our program ran under Squads' CPI with the vault paying. A re-run
+reported every step done. Afterwards the deployer's upgrade attempt and its
+`update-config` were both refused, and `update-config --authority`
+simulated cleanly. The script also refuses the Squads multisig account given
+in place of its vault (a mistake that would lock the program).
+
+**SBPF version, found during the rehearsal.** Our build is SBPF v0. Mainnet
+accepts v0 deploys today, but SIMD-0500 ("Disable deployment of SBPF v0, v1
+and v2 programs") is pending on mainnet, and SBPF v3 is active (epoch 993).
+After SIMD-0500 activates, a v0 program can only be upgraded by a v3 build,
+which must be tested first: compute (D-035) and every suite on the real
+binaries. A test validator with default features already rejects v0
+("sbpf_version ... not enabled"), so rehearsals must clone mainnet's feature
+set.
+
+- **Not verified here:** Squads' web import itself (its format is
+  undocumented; the rehearsal decodes the same bytes with web3.js's
+  `Message.from`, as such importers do), and publishing the verification
+  (`solana-verify verify-from-repo`, `export-pda-tx` for the multisig),
+  which needs the repository to be public.
+- **Recommended:** a Squads time lock (for example 24 hours) so users can
+  leave before an upgrade lands, and an audit before real funds
+  (THREAT_MODEL.md).
+- **Rejected:** keeping a single deployer key as upgrade authority or
+  admin; initialising the config with the deployer and transferring it
+  (`set_admin` cannot take a vault); making the program immutable at once
+  (it removes the fix path before an audit, and it remains an option later).
