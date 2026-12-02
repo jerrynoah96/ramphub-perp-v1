@@ -49,7 +49,7 @@ price levels between your entry and your stop (where leverage steps down)
 and beyond your entry (where it steps up). Every value can be edited in the
 curve editor.
 
-At every moment the position is sized so that
+Whenever one of your marks fires, the position is resized so that
 
 ```
 target size = your money × effective leverage
@@ -72,22 +72,27 @@ from Phoenix. The **effective leverage** is the lowest of:
    until a new peak is made.
 4. **The market's maximum leverage.**
 
-The position is resized only when leverage drifts outside a band around its
-target (default ±10%) or when the effective leverage changes. Reductions are
+**Leverage changes only at your marks** (D-051): a level, the recovery buffer
+or pullback protection changing the effective leverage. Between marks the
+position size stays as it is, so its leverage moves with the price like a
+normal perp's: up when the price moves against you, down when it moves for
+you. A trade with no levels is opened once and left alone, like a normal
+trade, with its stop and take-profit resting on Phoenix. Reductions are
 reduce-only orders; increases are normal orders; both are slippage-bounded.
 
 **Safety is checked zone by zone,** at creation and on every edit. For each
-zone, a position sized at the zone's most favourable price, with leverage
-drifted to the edge of the band, must have its Phoenix liquidation price at
-least a safety margin (default 2%) beyond the zone's next adverse boundary.
-An unsafe curve is rejected with the zone named and the highest safe
-leverage suggested.
+zone, a position sized at the zone's most favourable price must have its
+Phoenix liquidation price at least a safety margin (default 2%) beyond the
+zone's next adverse boundary. An unsafe curve is rejected with the zone
+named and the highest safe leverage suggested. Because nothing trims a
+position between marks, every resize is also capped where it lands: if the
+crank runs late, or an edit resizes far from where its zone was checked, the
+position is sized no larger than what survives to the next boundary.
 
 ### The fixture curve
 
-The brief's test fixture: a long with $100 at 10x from $100, resized after
-every $1 move, frictionless (no fees, no funding, no band, no buffer),
-liquidation at zero equity.
+The brief's test fixture: a long with $100 at 10x from $100, frictionless (no
+fees, no funding, no buffer), liquidation at zero equity.
 
 | Price               | Leverage |
 | ------------------- | -------: |
@@ -100,9 +105,26 @@ liquidation at zero equity.
 | Stop at $90         |        — |
 | Take-profit at $110 |        — |
 
-Money in the account after each $1 step (both the Rust and the TypeScript
-curve math reproduce these from one shared vector file,
-`test-vectors/curve-math.json`, to within a cent):
+Money in the account after each $1 step, as Ramphub Perp trades it:
+resized only at the levels (both the Rust and the TypeScript curve math
+reproduce these from one shared vector file, `test-vectors/curve-math.json`,
+to within a cent, and the program matches them on the simulated venue):
+
+| Scenario | Path                                                                  | Ramphub Perp                                                                       | Resizes | A normal 10x perp  |
+| -------- | --------------------------------------------------------------------- | ---------------------------------------------------------------------------------- | ------: | ------------------ |
+| A        | $100 down to the $90 stop                                             | 90.00, 80.00, 70.00, 64.95, 59.90, 56.74, 53.59, 50.44, 48.79, **47.15**           |       3 | **0** (liquidated) |
+| B        | $100 up to the $110 take-profit                                       | 110.00, 120.00, 130.00, 145.15, 160.29, 175.44, 200.26, 225.09, 249.91, **274.74** |       2 | **200**            |
+| C        | 100, 99, 98, 97, 96, 95, back up to 100                               | **86.99**                                                                          |       4 | **100**            |
+| D        | Up to $108 and back to $100, pullback off                             | peak 225.09, **79.57**                                                             |       4 | **100**            |
+| E        | Same path, pullback on (trigger $1 below peak, cap 5x, armed at $103) | **134.76**                                                                         |       3 | **100**            |
+| F        | Up to $108, down to $104, up to $110, pullback on / off               | **249.11** / **262.82**                                                            |       4 | **200**            |
+
+The brief specified the same scenarios with the position resized back to
+its target after every $1 move (band 0). The curve math keeps that model
+and its numbers as a reference. It ends a little higher on each of these
+paths, because it trims the position as the price falls and adds to it as
+the price rises between levels, but it trades far more often (10 resizes
+instead of 3 in scenario A), and these tables leave out fees and tips:
 
 | Scenario | Path                                                                  | Ramphub Perp                                                                       | A normal 10x perp  |
 | -------- | --------------------------------------------------------------------- | ---------------------------------------------------------------------------------- | ------------------ |
@@ -116,9 +138,9 @@ curve math reproduce these from one shared vector file,
 
 Scenario C shows the cost of protection in a chop: stepping down and back up
 loses a little against a perp that never resized. Scenarios D and E show
-what pullback protection is for. The band test (a resize only when leverage
-leaves a 10% band, exactly once when it does) and the safety test (the
-fixture curve passes; 15x in the starting zone is rejected with 11.7x
+what pullback protection is for. The brief's band test (a resize only when
+leverage leaves a 10% band, exactly once when it does) and the safety test
+(the fixture curve passes; 15x in the starting zone is rejected with 11.7x
 suggested) are in the same vector file, with fee-enabled variants.
 
 ### Presets

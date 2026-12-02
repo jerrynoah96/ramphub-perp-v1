@@ -21,7 +21,7 @@ tests that cover it. Decision numbers (D-0xx) refer to `DECISIONS.md`.
 | Actor                     | Can                                                                                                                                    | Cannot                                                                                              |
 | ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
 | Owner                     | Create, edit and close their policies; withdraw tips after closing                                                                     | Act on anyone else's policy                                                                         |
-| Anyone (cranks)           | Call `rebalance`, which does only what the curve and the band require; top up tips                                                     | Move collateral; choose the order's size or direction; redirect fees; be paid without a resize      |
+| Anyone (cranks)           | Call `rebalance`, which resizes only when one of the owner's marks fired (D-051); top up tips                                          | Move collateral; choose the order's size or direction; redirect fees; be paid without a resize      |
 | Config admin              | Set the staleness limit (25 to 1,500 slots), the Flight fee (at most 10 bps) and builder, pause new policies, hand over the admin role | Touch collateral or tips; pause rebalances, curve edits, closes or tip withdrawals; change a policy |
 | Program upgrade authority | Replace the program                                                                                                                    | Nothing is enforced against it: see [Upgrade authority](#upgrade-authority)                         |
 | Phoenix (Ellipsis Labs)   | Everything an exchange can: hold collateral, match, liquidate, set market parameters, gate traders, run the conditional-order executor | (Out of the program's control)                                                                      |
@@ -74,9 +74,11 @@ tests that cover it. Decision numbers (D-0xx) refer to `DECISIONS.md`.
 _Risk:_ someone calls `rebalance` repeatedly to drain tips or force needless
 trading.
 
-_Mitigations:_ the order's size and direction come only from the curve, the
-band and the mark price, so a caller cannot choose them. A call that does not
-resize earns nothing, and one that changes no state fails. One resize per
+_Mitigations:_ the order's size and direction come only from the curve and
+the mark price, so a caller cannot choose them, and a resize happens only
+when one of the owner's marks changed the leverage (D-051), never on drift.
+A call that does not resize earns nothing, and one that changes no state
+fails. One resize per
 slot. Tips are fixed per policy (set by the owner) and capped by the vault.
 
 _Residual:_ a caller who can move Phoenix's mark (see
@@ -150,6 +152,32 @@ funds.
 _Tests:_ `stale_price_is_rejected`, `create_rejects_stale_price_and_entry_bounds`,
 `rebalance_rejects_a_stale_mark_price` (real Phoenix).
 
+### Leverage between marks
+
+_Risk:_ the owner chose to have leverage change only at their marks
+(D-051). Between marks the position size is fixed, so leverage climbs as
+the price moves against the trade, as on a normal perp.
+
+_Mitigations:_ the zone check sizes each zone at its most favourable price,
+so a fixed position survives the fall to the zone's next boundary (a mark
+or the stop) with the safety margin. A resize that lands beyond where its
+zone was checked is capped at the highest safe leverage there
+(`safe_multiplier_at`), and the native stop rests on Phoenix throughout.
+
+_Residual:_ compared with resizing after every move, a trend between marks
+costs a little more on the way down and gains a little less on the way up
+(README.md, fixture tables). A capped resize runs below the curve's
+leverage until the next mark.
+
+_Tests:_ `between_marks_the_position_is_never_resized`,
+`a_policy_without_marks_is_a_normal_trade`,
+`a_late_resize_far_from_its_mark_is_capped_to_stay_safe`,
+`an_edit_raising_leverage_after_a_rally_is_sized_safely` (stub),
+`between_marks_nothing_is_resized_however_far_leverage_drifts` (real
+Phoenix), the curve-math properties
+`at_marks_the_position_changes_only_when_a_mark_fires` and
+`resize_cap_binds_only_where_a_zone_was_not_checked`.
+
 ### Price gaps
 
 _Risk:_ the price jumps past one or more levels, or past the stop, between
@@ -157,10 +185,14 @@ rebalances.
 
 _Mitigations:_
 
-- Each zone is checked so that, sized at its most favourable price with
-  leverage drifted to the band edge, its liquidation price lies a safety
-  margin (default 2%) beyond the next adverse boundary (D-014). A gap
-  smaller than the margin cannot liquidate a position the crank had sized.
+- Each zone is checked so that, sized at its most favourable price, its
+  liquidation price lies a safety margin (default 2%) beyond the next
+  adverse boundary (D-014). Nothing trims a position between marks (D-051),
+  so every resize is also capped where it lands: sized no larger than what
+  survives to the zone's next boundary with the margin. That covers a crank
+  that runs late, an edit far from entry and a pullback release at a new
+  peak. A gap smaller than the margin cannot liquidate a position the
+  crank had sized.
 - The native stop rests on Phoenix and is executed by Phoenix's executor
   without any crank. Phoenix executes it as an immediate-or-cancel order
   that must fill in full within its bound, and a tight bound would leave the

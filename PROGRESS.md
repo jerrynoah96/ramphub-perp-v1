@@ -191,6 +191,12 @@ floor resized each time, close, money back, savings report) is covered by
   the local cluster's Phoenix WebSocket client (recursion on error).
 - Audit package: `AUDIT.md` (scope, instructions, invariants mapped to code
   and tests, review priorities, accepted risks, reproducible build).
+- Leverage changes only at the owner's marks (D-051, the owner's decision on
+  2026-10-07): no band resizes; a trade without marks is a normal trade;
+  every resize is capped so it survives to its zone's next boundary. New
+  marks-only vectors for scenarios A to F (hand-checked), property tests,
+  and tests on both venues; the brief's band-model fixtures still pass in
+  curve-math.
 - Internal security review (`REVIEW.md`): 2 high, 4 medium and 8 low
   findings plus hardening items, each reproduced or checked on Phoenix's
   binaries. All fixed with regression tests (D-043 to D-050), except L-6,

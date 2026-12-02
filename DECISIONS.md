@@ -1212,3 +1212,58 @@ in the program.
 
 **Rejected:** validating curves against higher tiers. Today they are 1x,
 so a curve would have to stay under the first limit anyway.
+
+## D-051 Leverage changes only at the owner's marks
+
+The owner decided on 2026-10-07: keep the leverage the user set, and change
+it only at the price marks the user set; a trade with no marks should
+behave as a normal trade. This replaces the brief's rebalancing band, which
+also resized whenever leverage drifted outside a band around its target.
+
+**Decision:**
+
+- `rebalance` and `update_curve` resize only when the effective multiplier
+  changed: a checkpoint, the recovery buffer or the pullback rule (the
+  owner's marks). Between marks the position size stays as it is and its
+  leverage moves with the price. A curve without checkpoints is opened once
+  and never resized; its stop and take-profit rest on Phoenix.
+- The band must be 0 (`BandNotSupported`, 6033). The field stays in the
+  layouts, so nothing else moves; the app no longer shows it.
+- curve-math gains `ResizeRule::Marks` beside the brief's `Band` rule. The
+  program, the SDK preview, the crank, the web previews, the replay and the
+  landing demo use `Marks`. The brief's fixtures and band test keep `Band`
+  and pass unchanged; the same paths under `Marks` are new shared vectors,
+  with expected values worked out by hand with an independent model.
+- **Resize cap.** Without band trims, a resize far from where its zone was
+  checked could be liquidated before the next mark: after a late crank, a
+  curve edit or a pullback release at a new peak, in a zone without a far
+  edge. `safe_multiplier_at` sizes such a resize at the highest leverage
+  whose liquidation still sits past the zone's next boundary by the safety
+  margin. The multiplier on record stays the user's. A property test shows
+  it never binds where a validated zone was checked, so normal operation
+  is untouched.
+- **Normal trades.** A curve with no checkpoints never changes its
+  multiplier, so its zone is checked at the entry price rather than at the
+  take-profit. A plain 10x long with a 5% stop and a 10% take-profit
+  passes; an edit that raises its leverage after a rally is capped where it
+  lands.
+
+**Effect on the fixture paths** (no fees): A ends at the stop with $47.15
+instead of $49.62 after 3 resizes instead of 10; B at the take-profit with
+$274.74 instead of $310.62; C $86.99 instead of $91.82; D $79.57 instead of
+$85.73; E $134.76 instead of $146.21. Resizing at every move trims the
+position as it falls and adds as it rises, so it ends higher on each path,
+at the cost of many more trades, fees and tips.
+
+**Brief deviations, at the owner's request:** the rebalancing band and the
+band-rebalance integration test are replaced by "nothing is resized
+between marks" tests on both venues. The brief's fixture numbers stay in
+curve-math as the reference model.
+
+**Rejected:**
+
+- A band kept only for trimming risk. It would change leverage between
+  marks, which the owner ruled out; the zone check plus the resize cap keep
+  positions safe without it.
+- Removing the band field from the accounts and parameters. It would move
+  every layout for no gain; requiring 0 is explicit and tested.
