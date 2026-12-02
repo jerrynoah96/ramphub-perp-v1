@@ -34,6 +34,8 @@ enum Op {
     Slots(u64),
     /// Anyone records the state without trading (REVIEW.md L-4).
     Record,
+    /// The owner takes out this share, in bps (D-053).
+    Partial(u16),
 }
 
 fn op() -> impl Strategy<Value = Op> {
@@ -46,6 +48,7 @@ fn op() -> impl Strategy<Value = Op> {
         1 => Just(Op::TopUp),
         1 => (1u64..40).prop_map(Op::Slots),
         1 => Just(Op::Record),
+        1 => (1u16..10_000).prop_map(Op::Partial),
     ]
 }
 
@@ -163,6 +166,23 @@ impl World {
                 let _ = self.h.send(&[ix], &[&funder]);
             }
             Op::Slots(n) => self.h.advance_slots(n),
+            Op::Partial(share) => {
+                let owner = self.owner.keypair.insecure_clone();
+                let before = self.h.token_balance(&self.owner.usdc);
+                let ix = self
+                    .h
+                    .partial_close_ix(&owner.pubkey(), &keys, &self.owner.usdc, share);
+                if let Ok(meta) = self.h.send(&[ix], &[&owner]) {
+                    // Exactly what the receipt says reached the owner.
+                    let event = step_events(&meta)[0];
+                    let got = self.h.token_balance(&self.owner.usdc) - before;
+                    assert_eq!(got as i64, event.equity, "{event:?}");
+                    assert!(
+                        event.base_lots_after.unsigned_abs()
+                            < event.base_lots_before.unsigned_abs()
+                    );
+                }
+            }
             Op::Record => {
                 // Never trades, pays or changes the multiplier on record.
                 let attacker = self.attacker.keypair.insecure_clone();

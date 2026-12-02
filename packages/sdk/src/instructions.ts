@@ -9,6 +9,7 @@ import { AccountRole, type AccountMeta, type Address, type Instruction } from "@
 import { INSTRUCTION_DISCRIMINATORS, PROGRAM_ID } from "./constants";
 import {
   encodeClosePolicy,
+  encodePartialClose,
   encodeCreatePolicy,
   encodeInitializeConfig,
   encodeRebalance,
@@ -221,6 +222,51 @@ export async function closePolicyInstruction(input: {
     data(
       INSTRUCTION_DISCRIMINATORS.closePolicy,
       encodeClosePolicy({ maxSlippageBps: input.maxSlippageBps, venue: input.venue.params }),
+    ),
+  );
+}
+
+/**
+ * The owner takes out `shareBps` of the trade: that share of the position is
+ * sold and that share of the money withdrawn to `ownerCollateral` (D-053).
+ * Same accounts as `closePolicyInstruction`.
+ */
+export async function partialCloseInstruction(input: {
+  owner: Address;
+  policy: Address;
+  authority: Address;
+  ownerCollateral: Address;
+  shareBps: number;
+  maxSlippageBps: number;
+  venue: VenueAccounts;
+  programId?: Address;
+}): Promise<Instruction> {
+  const programId = input.programId ?? PROGRAM_ID;
+  const [config, eventAuthority] = await Promise.all([
+    findConfigAddress(programId),
+    findEventAuthorityAddress(programId),
+  ]);
+  return instruction(
+    programId,
+    [
+      meta(input.owner, AccountRole.WRITABLE_SIGNER),
+      meta(config.address, AccountRole.READONLY),
+      meta(input.policy, AccountRole.WRITABLE),
+      meta(input.authority, AccountRole.READONLY),
+      meta(input.ownerCollateral, AccountRole.WRITABLE),
+      meta(SYSTEM_PROGRAM_ID, AccountRole.READONLY),
+      meta(TOKEN_PROGRAM_ID, AccountRole.READONLY),
+      meta(eventAuthority.address, AccountRole.READONLY),
+      meta(programId, AccountRole.READONLY),
+      ...input.venue.tail,
+    ],
+    data(
+      INSTRUCTION_DISCRIMINATORS.partialClose,
+      encodePartialClose({
+        shareBps: input.shareBps,
+        maxSlippageBps: input.maxSlippageBps,
+        venue: input.venue.params,
+      }),
     ),
   );
 }

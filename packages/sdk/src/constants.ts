@@ -27,6 +27,7 @@ export const INSTRUCTION_DISCRIMINATORS = {
   rebalance: hexToBytes("6c9e4d09d234583e"),
   updateCurve: hexToBytes("e43562cdf5e46331"),
   closePolicy: hexToBytes("372af8e5de8a1afc"),
+  partialClose: hexToBytes("1ab617dac9ec7e6b"),
   topUpTips: hexToBytes("609361d72109361d"),
   withdrawTips: hexToBytes("6bc0e444a578a417"),
   emitEvent: hexToBytes("5285bc88a78bd134"),

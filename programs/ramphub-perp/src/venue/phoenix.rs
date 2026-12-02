@@ -1430,7 +1430,7 @@ impl<'a> Venue<'a> {
         owner_collateral: &AccountInfo,
         token_program: &AccountInfo,
     ) -> Result<Withdrawal, ProgramError> {
-        let funding = self.funding()?;
+        self.funding()?;
         let open = if self.market_active {
             self.child_base_lots()? != 0
         } else {
@@ -1451,6 +1451,24 @@ impl<'a> Venue<'a> {
         if withdrawable > 0 && !pending {
             self.phoenix_withdraw(authority, authority_signer, token_program, withdrawable)?;
         }
+        let usdc =
+            self.forward_to_owner(authority, authority_signer, owner_collateral, token_program)?;
+        Ok(Withdrawal {
+            forwarded: usdc,
+            pending,
+        })
+    }
+
+    /// Unwrap what Phoenix paid out to the authority and send it, as USDC,
+    /// to the owner's account; returns the USDC forwarded.
+    fn forward_to_owner(
+        &self,
+        authority: &AccountInfo,
+        authority_signer: &[Signer],
+        owner_collateral: &AccountInfo,
+        token_program: &AccountInfo,
+    ) -> Result<u64, ProgramError> {
+        let funding = self.funding()?;
         let canonical = Self::authority_token_balance(
             funding.authority_phoenix,
             authority,
@@ -1477,10 +1495,66 @@ impl<'a> Venue<'a> {
             }
             .invoke_signed(authority_signer)?;
         }
-        Ok(Withdrawal {
-            forwarded: usdc,
-            pending,
-        })
+        Ok(usdc)
+    }
+
+    /// Withdraw up to `amount` quote lots of the child's collateral to the
+    /// owner while its position stays open (D-053): moved to the parent with
+    /// Phoenix's `transfer_collateral`, withdrawn and unwrapped. Capped at
+    /// what Phoenix lets leave the child now; within the deposit cooldown,
+    /// when Phoenix refuses withdrawals, nothing moves (`WithdrawalPending`).
+    /// Returns the USDC forwarded.
+    pub fn withdraw_amount(
+        &self,
+        authority: &AccountInfo,
+        authority_signer: &[Signer],
+        owner_collateral: &AccountInfo,
+        token_program: &AccountInfo,
+        amount: u64,
+    ) -> Result<u64, ProgramError> {
+        self.funding()?;
+        if self.in_deposit_cooldown()? {
+            return Err(RamphubError::WithdrawalPending.into());
+        }
+        let margin = self.view_margin(self.child_trader)?;
+        let available = (margin.free_collateral_quote_lots.max(0) as u64)
+            .min(margin.withdrawable_collateral_quote_lots);
+        let amount = amount.min(available);
+        if amount == 0 {
+            return Ok(0);
+        }
+        self.transfer_child_to_parent(authority, authority_signer, amount)?;
+        self.phoenix_withdraw(authority, authority_signer, token_program, amount)?;
+        self.forward_to_owner(authority, authority_signer, owner_collateral, token_program)
+    }
+
+    #[inline(never)]
+    fn transfer_child_to_parent(
+        &self,
+        authority: &AccountInfo,
+        authority_signer: &[Signer],
+        amount: u64,
+    ) -> ProgramResult {
+        let transfer = px::TransferCollateral {
+            phoenix_program: self.phoenix_program,
+            log_authority: self.log_authority,
+            global_config: self.global_config,
+            trader: authority,
+            src_trader_account: self.child_trader,
+            dst_trader_account: self.parent_trader,
+            perp_asset_map: self.perp_asset_map,
+            global_trader_index: self.global_trader_index,
+            active_trader_buffer: self.active_trader_buffer,
+            permission_account: None,
+        };
+        let mut scratch = CpiScratch::<MAX_CPI_ACCOUNTS, { px::TransferCollateral::DATA_LEN }>::new(
+            self.phoenix_program,
+        );
+        transfer.invoke_signed(
+            px::TransferCollateralArgs { amount },
+            authority_signer,
+            &mut scratch,
+        )
     }
 
     /// Whether the parent or child deposited within Phoenix's deposit

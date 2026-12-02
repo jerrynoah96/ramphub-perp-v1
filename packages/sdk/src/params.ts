@@ -181,6 +181,17 @@ export function encodeClosePolicy(params: {
   return writer.toBytes();
 }
 
+/** `partial_close`: sell `shareBps` of the position and withdraw that share of the money (D-053). */
+export function encodePartialClose(params: {
+  shareBps: number;
+  maxSlippageBps: number;
+  venue: VenueParams | null;
+}): Uint8Array {
+  const writer = new BorshWriter().u16(params.shareBps).u16(params.maxSlippageBps);
+  writeVenue(writer, params.venue);
+  return writer.toBytes();
+}
+
 export function encodeTopUpTips(params: TopUpTipsParams): Uint8Array {
   return new BorshWriter().u64(params.amount).toBytes();
 }

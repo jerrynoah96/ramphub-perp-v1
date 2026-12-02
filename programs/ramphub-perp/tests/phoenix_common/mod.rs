@@ -719,6 +719,35 @@ impl PhoenixHarness {
         }
     }
 
+    /// `partial_close` of `share_bps` to the owner's account (D-053).
+    pub fn partial_close_ix(&self, keys: &PolicyKeys, share_bps: u16) -> Instruction {
+        let venue = self.venue_params();
+        let mut accounts = vec![
+            AccountMeta::new(keys.owner, true),
+            AccountMeta::new_readonly(config_address(), false),
+            AccountMeta::new(keys.policy, false),
+            AccountMeta::new_readonly(keys.authority, false),
+            AccountMeta::new(keys.owner_usdc, false),
+            AccountMeta::new_readonly(SYSTEM_PROGRAM_ID, false),
+            AccountMeta::new_readonly(SPL_TOKEN_PROGRAM_ID, false),
+            AccountMeta::new_readonly(event_authority(), false),
+            AccountMeta::new_readonly(PROGRAM_ID, false),
+        ];
+        accounts.extend(self.venue_tail(keys, true, &venue));
+        Instruction {
+            program_id: PROGRAM_ID,
+            accounts,
+            data: ix_data(
+                instruction::PARTIAL_CLOSE,
+                &ramphub_perp::params::PartialCloseParams {
+                    share_bps,
+                    max_slippage_bps: 200,
+                    venue,
+                },
+            ),
+        }
+    }
+
     /// A long curve around the current fixture price `entry`: down
     /// checkpoints at -2% (7x) and -4% (5x), up at +2% (8.5x), stop at -7%,
     /// take-profit at +10%, starting at 8x. 8.5x is below the highest safe

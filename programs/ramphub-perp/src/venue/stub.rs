@@ -429,6 +429,57 @@ impl<'a> Venue<'a> {
         })
     }
 
+    /// Withdraw up to `amount` of the trader's money to the owner while its
+    /// position stays open, as long as the position still meets the initial
+    /// margin afterwards (D-053). Returns what was sent.
+    pub fn withdraw_amount(
+        &self,
+        _authority: &AccountInfo,
+        _authority_signer: &[Signer],
+        owner_collateral: &AccountInfo,
+        token_program: &AccountInfo,
+        amount: u64,
+    ) -> Result<u64, ProgramError> {
+        require_token_program(token_program)?;
+        let vault = self.vault.ok_or(RamphubError::InvalidVenueAccounts)?;
+        let vault_authority = self
+            .vault_authority
+            .ok_or(RamphubError::InvalidVenueAccounts)?;
+        let market = load::<StubMarket>(self.market, &ID, &account::STUB_MARKET)?;
+        let price_per_lot = market.mark_price as u128 * market.tick_size as u128;
+        let amount = {
+            let mut trader = load_mut::<StubTrader>(self.trader, &ID, &account::STUB_TRADER)?;
+            let equity = trader.equity(price_per_lot).max(0) as u64;
+            let amount = amount.min(equity);
+            trader.collateral = trader
+                .collateral
+                .checked_sub(i64::try_from(amount).map_err(|_| RamphubError::MathOverflow)?)
+                .ok_or(RamphubError::MathOverflow)?;
+            let notional = trader.base_lots.unsigned_abs() as u128 * price_per_lot;
+            let left = trader.equity(price_per_lot).max(0) as u128;
+            if notional > left * market.max_multiplier as u128 / 100 {
+                return Err(RamphubError::MarginExceeded.into());
+            }
+            amount
+        };
+        if amount > 0 {
+            let bump = [market.vault_authority_bump];
+            let seeds = [
+                Seed::from(STUB_VAULT_SEED),
+                Seed::from(self.market.key().as_ref()),
+                Seed::from(&bump[..]),
+            ];
+            pinocchio_token::instructions::Transfer {
+                from: vault,
+                to: owner_collateral,
+                authority: vault_authority,
+                amount,
+            }
+            .invoke_signed(&[Signer::from(&seeds[..])])?;
+        }
+        Ok(amount)
+    }
+
     /// Which native order closed the position, if any (`1` stop, `2` TP).
     pub fn triggered(&self) -> Result<u8, ProgramError> {
         Ok(load::<StubTrader>(self.trader, &ID, &account::STUB_TRADER)?.triggered)

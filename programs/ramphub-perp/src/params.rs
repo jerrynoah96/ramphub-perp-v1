@@ -152,6 +152,16 @@ pub struct ClosePolicyParams {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, BorshSerialize, BorshDeserialize)]
+pub struct PartialCloseParams {
+    /// Share of the position to sell and of the money to withdraw, in bps
+    /// (1 to 9,999; all of it is `close_policy`).
+    pub share_bps: u16,
+    /// Worst acceptable fill distance from the mark price, in bps.
+    pub max_slippage_bps: u16,
+    pub venue: VenueParams,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, BorshSerialize, BorshDeserialize)]
 pub struct TopUpTipsParams {
     pub amount: u64,
 }

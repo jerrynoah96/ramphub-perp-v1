@@ -544,6 +544,40 @@ impl Harness {
         }
     }
 
+    /// `partial_close` sending to `destination` (D-053).
+    pub fn partial_close_ix(
+        &self,
+        signer: &Pubkey,
+        keys: &PolicyKeys,
+        destination: &Pubkey,
+        share_bps: u16,
+    ) -> Instruction {
+        let mut accounts = vec![
+            AccountMeta::new(*signer, true),
+            AccountMeta::new_readonly(config_address(), false),
+            AccountMeta::new(keys.policy, false),
+            AccountMeta::new_readonly(keys.authority, false),
+            AccountMeta::new(*destination, false),
+            AccountMeta::new_readonly(SYSTEM_PROGRAM, false),
+            AccountMeta::new_readonly(TOKEN_PROGRAM, false),
+            AccountMeta::new_readonly(event_authority(), false),
+            AccountMeta::new_readonly(PROGRAM_ID, false),
+        ];
+        accounts.extend(self.funding_tail(keys));
+        Instruction {
+            program_id: PROGRAM_ID,
+            accounts,
+            data: ix_data(
+                instruction::PARTIAL_CLOSE,
+                &ramphub_perp::params::PartialCloseParams {
+                    share_bps,
+                    max_slippage_bps: 100,
+                    venue: VenueParams::default(),
+                },
+            ),
+        }
+    }
+
     pub fn close_policy_ix(
         &self,
         signer: &Pubkey,

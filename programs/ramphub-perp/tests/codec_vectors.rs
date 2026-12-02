@@ -175,6 +175,14 @@ fn params() -> Value {
             "value": { "maxSlippageBps": 300, "venue": venue_json(&venue()) },
             "hex": hex(&borsh::to_vec(&ClosePolicyParams { max_slippage_bps: 300, venue: venue() }).unwrap()),
         },
+        "partialClose": {
+            "value": { "shareBps": 2500, "maxSlippageBps": 150, "venue": venue_json(&venue()) },
+            "hex": hex(&borsh::to_vec(&ramphub_perp::params::PartialCloseParams {
+                share_bps: 2_500,
+                max_slippage_bps: 150,
+                venue: venue(),
+            }).unwrap()),
+        },
         "topUpTips": {
             "value": { "amount": "123456789" },
             "hex": hex(&borsh::to_vec(&TopUpTipsParams { amount: 123_456_789 }).unwrap()),
@@ -559,6 +567,7 @@ fn vectors() -> Value {
                 "rebalance": hex(&instruction::REBALANCE),
                 "updateCurve": hex(&instruction::UPDATE_CURVE),
                 "closePolicy": hex(&instruction::CLOSE_POLICY),
+                "partialClose": hex(&instruction::PARTIAL_CLOSE),
                 "topUpTips": hex(&instruction::TOP_UP_TIPS),
                 "withdrawTips": hex(&instruction::WITHDRAW_TIPS),
                 "emitEvent": hex(&instruction::EMIT_EVENT),

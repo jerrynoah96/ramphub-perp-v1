@@ -25,6 +25,7 @@ import {
   decodeStepEvent,
   decodeStepEventInstruction,
   encodeClosePolicy,
+  encodePartialClose,
   encodeCreatePolicy,
   encodeInitializeConfig,
   encodeRebalance,
@@ -101,6 +102,7 @@ describe("program identity", () => {
       rebalance: "rebalance",
       updateCurve: "update_curve",
       closePolicy: "close_policy",
+      partialClose: "partial_close",
       topUpTips: "top_up_tips",
       withdrawTips: "withdraw_tips",
       emitEvent: "emit_event",
@@ -285,6 +287,16 @@ describe("instruction parameters", () => {
     expect(
       hex(encodeClosePolicy({ maxSlippageBps: c.maxSlippageBps, venue: venue(c.venue) })),
     ).toBe(p.closePolicy.hex);
+    const pc = p.partialClose.value;
+    expect(
+      hex(
+        encodePartialClose({
+          shareBps: pc.shareBps,
+          maxSlippageBps: pc.maxSlippageBps,
+          venue: venue(pc.venue),
+        }),
+      ),
+    ).toBe(p.partialClose.hex);
     expect(hex(encodeTopUpTips({ amount: big(p.topUpTips.value.amount) }))).toBe(p.topUpTips.hex);
   });
 

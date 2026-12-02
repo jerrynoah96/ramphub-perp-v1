@@ -59,6 +59,7 @@ pub fn process_instruction(
         ix::REBALANCE => instructions::rebalance::process(accounts, data),
         ix::UPDATE_CURVE => instructions::update_curve::process(accounts, data),
         ix::CLOSE_POLICY => instructions::close_policy::process(accounts, data),
+        ix::PARTIAL_CLOSE => instructions::partial_close::process(accounts, data),
         ix::TOP_UP_TIPS => instructions::tips::top_up_tips(accounts, data),
         ix::WITHDRAW_TIPS => instructions::tips::withdraw_tips(accounts, data),
         ix::INITIALIZE_CONFIG => instructions::config::initialize_config(accounts, data),

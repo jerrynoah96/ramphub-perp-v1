@@ -22,6 +22,7 @@ pub mod instruction {
     pub const REBALANCE: [u8; 8] = discriminator(b"global:rebalance");
     pub const UPDATE_CURVE: [u8; 8] = discriminator(b"global:update_curve");
     pub const CLOSE_POLICY: [u8; 8] = discriminator(b"global:close_policy");
+    pub const PARTIAL_CLOSE: [u8; 8] = discriminator(b"global:partial_close");
     pub const TOP_UP_TIPS: [u8; 8] = discriminator(b"global:top_up_tips");
     pub const WITHDRAW_TIPS: [u8; 8] = discriminator(b"global:withdraw_tips");
     /// Self-CPI used to record events in inner instructions.

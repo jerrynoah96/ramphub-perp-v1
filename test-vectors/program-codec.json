@@ -14,6 +14,7 @@
       "createPolicy": "1b51211bc467f635",
       "emitEvent": "5285bc88a78bd134",
       "initializeConfig": "d07f1501c2bec446",
+      "partialClose": "1ab617dac9ec7e6b",
       "rebalance": "6c9e4d09d234583e",
       "setAdmin": "fba300345bc2bb5c",
       "stubInitMarket": "468b0ebd2ce05d21",
@@ -334,6 +335,19 @@
         "flightEnabled": true,
         "flightFeeBps": 5,
         "maxPriceAgeSlots": "25"
+      }
+    },
+    "partialClose": {
+      "hex": "c409960003020101",
+      "value": {
+        "maxSlippageBps": 150,
+        "shareBps": 2500,
+        "venue": {
+          "activeTraderBufferCount": 2,
+          "flight": true,
+          "globalTraderIndexCount": 3,
+          "onboarding": 1
+        }
       }
     },
     "rebalance": {
