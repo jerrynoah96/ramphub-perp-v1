@@ -34,7 +34,7 @@ and economic leaks.
 | M-1  | Medium   | Admin config (or a Flight outage) stops every protective resize              | **Fixed**         |
 | M-2  | Medium   | Up levels have no recovery buffer: price jitter resizes on every crossing    | **Fixed**         |
 | M-3  | Medium   | A delisted (tombstoned) market locks the trade's collateral                  | **Fixed**         |
-| M-4  | Medium   | The native stop can fill up to 50% past its trigger if sandwiched            | Plausible         |
+| M-4  | Medium   | The native stop can fill up to 50% past its trigger if sandwiched            | **Fixed**         |
 | L-1  | Low      | Sending SOL to the config (or a policy) address first blocks creating it     | Confirmed in code |
 | L-2  | Low      | A full tip is paid for any partial fill; band 0 is allowed                   | Confirmed in code |
 | L-3  | Low      | After a partial fill the new multiplier is saved and the rest may never fill | Confirmed in code |
@@ -228,6 +228,18 @@ the bound is confirmed._
 **Fix:** derive the bound from the curve, just short of the last zone's
 liquidation price, which is enough to beat liquidation. Document the
 adversarial case in THREAT_MODEL.md.
+
+**Fixed (D-047):**
+
+- The stop now executes no further than the liquidation price of the least
+  leveraged position the curve can hold at the stop, sized at the stop. That
+  uses the lowest of all its multipliers, less the band and 1%. The 50% gap
+  bound still caps it. Past that price a fill returns nothing to the owner.
+- A property test checks the bound never cuts above the true liquidation of
+  any such position; it fails without the band slack.
+- On Phoenix's binaries, the test curve's stop executes down to 18.2% below
+  instead of 50%, and bids below that bound don't take the position. The gap
+  tests still fill.
 
 ## Low
 

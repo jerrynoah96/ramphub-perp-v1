@@ -97,7 +97,8 @@ and/or against Phoenix's real binaries (real).
    `engine.rs`. _Tests:_ `rebalance_rejects_a_stale_mark_price` (real), stale
    tests (stub).
 6. **Every order is bounded.** Trades are bounded by the policy's slippage
-   (at most 10%), the native stop by 50% past its trigger (D-028), and the
+   (at most 10%), the native stop down to the position's liquidation price
+   and never more than 50% past its trigger (D-028, D-047), and the
    take-profit by the policy's slippage. _Where:_ `slippage_limit`,
    `FLOOR_SLIPPAGE_BPS`. _Tests:_
    `native_stop_fills_after_a_gap_past_the_trade_slippage` (real).

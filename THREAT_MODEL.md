@@ -41,7 +41,8 @@ tests that cover it. Decision numbers (D-0xx) refer to `DECISIONS.md`.
   (D-014): an unsafe curve is rejected before any money moves.
 - Prices older than the config's limit are rejected (`StalePrice`, D-008).
 - Every order is bounded: trades by the policy's slippage (at most 10%), the
-  native stop by 50% past its trigger (D-028).
+  native stop down to where the position would be liquidated anyway, and
+  never more than 50% past its trigger (D-028, D-047).
 - A rebalance that changes nothing fails (`NothingToDo`); at most one resize
   per policy per slot (`AlreadyResizedThisSlot`); tips are paid only when an
   order was placed, from the policy's own vault, never more than its balance.
@@ -150,10 +151,13 @@ _Mitigations:_
   margin (default 2%) beyond the next adverse boundary (D-014). A gap
   smaller than the margin cannot liquidate a position the crank had sized.
 - The native stop rests on Phoenix and is executed by Phoenix's executor
-  without any crank. Its execution bound is 50% past the trigger, because
-  Phoenix executes it as an immediate-or-cancel order that must fill in full
-  within that bound, and a tight bound would leave the position open on a
-  gap (D-028).
+  without any crank. Phoenix executes it as an immediate-or-cancel order
+  that must fill in full within its bound, and a tight bound would leave the
+  position open on a gap (D-028). The bound is therefore wide, but no wider
+  than the liquidation price of the least leveraged position the curve can
+  hold at the stop: past that, a fill returns nothing to the owner. This
+  also removes most of the room to sandwich the stop (D-047). On the test
+  curve, the bound is 18% below the stop instead of 50%.
 - If the mark is at or past the stop and the position is still open, the
   next `rebalance` closes it itself within the policy's slippage bound.
 

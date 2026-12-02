@@ -1080,3 +1080,38 @@ market, the policy's collateral could not leave without a program upgrade
 **Rejected:** letting trading instructions run on an inactive market (they
 need its price and book); an admin escape hatch (D-015: no admin path to
 funds).
+
+## D-047 The native stop executes no further than liquidation
+
+The stop's execution bound was 50% past its trigger (D-028), so that a gap
+fills it. Someone who could front-run Phoenix's executor could clear the
+bids between the stop and that bound and fill the whole position near it
+(REVIEW.md M-4).
+
+**Decision:**
+
+- The stop's execution price is the tighter of the 50% gap bound and
+  `stop_execution_bound` (curve-math): the liquidation price of a position
+  sized at the stop at the lowest leverage it can have there.
+- That leverage is the lowest of every multiplier in the curve (start, down,
+  up, pullback, market maximum; with no crank, the last sizing can be any
+  zone's), reduced by the band and 1% for drift and lot rounding.
+- A real position at the stop was sized at or beyond it, at that leverage or
+  higher, so its liquidation is at or beyond the bound. Past the bound a
+  fill returns nothing to the owner, so refusing it costs nothing.
+
+**Verified:**
+
+- A property test over random curves and markets shows the bound never
+  cuts above the true liquidation of such a position. It fails if the
+  band slack is removed.
+- On Phoenix's binaries, the long test curve's stop at 139.50 executes
+  down to 114.17 (18.2%) instead of 69.75, and the existing gap tests still
+  fill.
+
+**Effect:** the tightening is largest when the lowest leverage is high. At
+a lowest leverage of about 2x or less the gap bound already binds and
+nothing changes.
+
+**Rejected:** a fixed tighter percentage. It would leave positions open on
+genuine gaps that could still have returned money.
