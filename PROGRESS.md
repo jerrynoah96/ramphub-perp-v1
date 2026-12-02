@@ -184,6 +184,11 @@ floor resized each time, close, money back, savings report) is covered by
   address checked against Rise and on mainnet (read-only; Hawkeye's view
   simulated). This found and fixed a wrong mainnet USDC mint in the SDK. A
   beta smoke test still needs Ellipsis Labs (test USDC, onboarding).
+- Web hosting (D-042): security headers (CSP built from the configured
+  endpoints, no framing, HSTS), `apps/web/.env.example`, hosting steps in
+  `deploy/OPERATIONS.md`; `e2e/security.spec.ts` added. 52 browser runs pass
+  with the policy, and it also holds on a production build. Fixed a crash in
+  the local cluster's Phoenix WebSocket client (recursion on error).
 - Audit package: `AUDIT.md` (scope, instructions, invariants mapped to code
   and tests, review priorities, accepted risks, reproducible build).
 

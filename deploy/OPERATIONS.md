@@ -70,6 +70,27 @@ in dry run.
   `/policies/:address` and `/policies/:address/steps`. Bind it to localhost and
   publish it through a TLS proxy.
 
+## The web app
+
+It is a Next.js app: five static pages and one server-rendered route
+(`/positions/[address]`), so it needs `next start` (Node 22) or a host that
+runs Next.js. Nothing here publishes it.
+
+1. Copy `apps/web/.env.example` to `apps/web/.env.production.local` (git-ignored)
+   or set the same variables in the host's build settings. They're all
+   public: Next.js inlines them into the browser bundle.
+2. `pnpm install --frozen-lockfile && pnpm --filter @ramphub-perp/web build`,
+   then `pnpm --filter @ramphub-perp/web start` behind TLS.
+3. Check the headers: `curl -sI https://<host>/trade`. The
+   `Content-Security-Policy` must list your RPC, your indexer and
+   `perp-api.phoenix.trade` under `connect-src`, and nothing else. It is built
+   from the same variables at build time, so changing an endpoint means
+   rebuilding.
+
+The headers (D-042) forbid framing, which protects a page that asks wallets
+to sign from clickjacking. They also limit where the page may connect and
+load code from, and send HSTS in production.
+
 ## Monitoring
 
 Alert on these log events and checks:

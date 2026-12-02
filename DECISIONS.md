@@ -899,3 +899,31 @@ beta.
   an admin point the program at a fake "Phoenix" holding users' collateral
   (D-015 forbids any admin path to funds); a fork of the program for the
   beta.
+
+## D-042 Security headers on the web app
+
+`apps/web/next.config.ts` sends a Content-Security-Policy and related
+headers on every route, following Next.js 16's "without nonces" guide.
+
+- **No framing:** `frame-ancestors 'none'` and `X-Frame-Options: DENY`,
+  because the app asks wallets to sign.
+- **`connect-src` is built at build time** from the same variables as
+  `lib/config.ts`: the RPC, the indexer, Phoenix's API (HTTPS and WebSocket)
+  and, on localnet, the control API. An empty variable counts as unset in
+  both places, so the policy and the app always agree.
+- **Scripts** come only from the app itself. `'unsafe-inline'` is needed by
+  Next.js without nonces, and `'unsafe-eval'` only in development.
+- **Images** may come from any HTTPS host (market logos come from Phoenix's
+  metadata).
+- **Also sent:** `nosniff`, a strict referrer policy, a permissions policy
+  denying camera, microphone, geolocation and payment, HSTS in production,
+  and no `X-Powered-By`.
+- **Verified:** `e2e/security.spec.ts` checks the headers on every page and
+  fails on any CSP violation. Removing Phoenix's API from the policy makes it
+  fail with each blocked request. The whole browser suite passes with the
+  policy (52 runs). The CSP and open-trade specs also pass against a
+  production build (no `'unsafe-eval'`), and a production build configured
+  for mainnet allow-lists only mainnet's RPC and Phoenix.
+- **Rejected:** nonces through a proxy. They would make every page dynamic
+  for a modest gain over `'self'` with no third-party scripts. They are
+  worth revisiting if third-party scripts are ever added.
