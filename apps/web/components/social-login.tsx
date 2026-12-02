@@ -8,7 +8,7 @@
  * is set; the rest of the app only sees `useSocialLogin()`.
  */
 
-import { PrivyProvider, useLoginWithOAuth, usePrivy } from "@privy-io/react-auth";
+import { PrivyProvider, useLoginWithOAuth, useLoginWithSiwe, usePrivy } from "@privy-io/react-auth";
 import {
   useCreateWallet,
   useExportWallet,
@@ -81,11 +81,10 @@ export const useSocialLogin = () => useContext(SocialContext);
 /** Privy's signing window only knows public clusters; on the local one it signs without it. */
 const chain = config.cluster === "mainnet" ? ("solana:mainnet" as const) : undefined;
 
+/** The Google user's own Privy wallet; never another wallet Privy has detected. */
 function embedded(wallets: ConnectedStandardSolanaWallet[]) {
   return (
-    wallets.find((w) => (w.standardWallet as { isPrivyWallet?: boolean }).isPrivyWallet) ??
-    wallets[0] ??
-    null
+    wallets.find((w) => (w.standardWallet as { isPrivyWallet?: boolean }).isPrivyWallet) ?? null
   );
 }
 
@@ -212,6 +211,23 @@ function SocialBridge({ children }: { children: React.ReactNode }) {
     if (stalled && diagnostics) console.warn("[ramphub] Wallet still not ready:\n" + diagnostics);
   }, [stalled, diagnostics]);
 
+  // Local cluster only: browser tests can't use Google, so they sign in the
+  // way a Google user lands, through Privy, with a throwaway Ethereum key
+  // (Privy's wallet sign-in). The test supplies `__ramphubTestSign`.
+  const { generateSiweMessage, loginWithSiwe } = useLoginWithSiwe();
+  useEffect(() => {
+    if (config.cluster !== "localnet") return;
+    const w = window as unknown as {
+      __ramphubTestLogin?: (ethAddress: string) => Promise<void>;
+      __ramphubTestSign?: (message: string) => Promise<string>;
+    };
+    w.__ramphubTestLogin = async (ethAddress) => {
+      const message = await generateSiweMessage({ address: ethAddress, chainId: "eip155:1" });
+      const signature = await w.__ramphubTestSign!(message);
+      await loginWithSiwe({ signature, message });
+    };
+  }, [generateSiweMessage, loginWithSiwe]);
+
   const value = useMemo<SocialLogin>(() => {
     const owner = wallet ? address(wallet.address) : null;
     const sign: SignWire | null = wallet
@@ -282,8 +298,9 @@ export function SocialLoginProvider({
     () => ({
       loginMethods: ["google" as const],
       appearance: { theme, walletChainType: "solana-only" as const },
-      // Browser wallets connect through the app's own menu, not Privy.
-      externalWallets: { disableAllExternalWallets: true },
+      // Browser wallets connect through the app's own menu. Privy's external
+      // wallets stay on all the same: with `disableAllExternalWallets` its
+      // wallet list never becomes ready, so no Google wallet is ever created.
       embeddedWallets: {
         ethereum: { createOnLogin: "off" as const },
         solana: { createOnLogin: "users-without-wallets" as const },

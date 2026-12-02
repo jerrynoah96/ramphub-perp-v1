@@ -1,6 +1,8 @@
 import { expect, test } from "@playwright/test";
 
-import { noTour, withWallet } from "./helpers";
+import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
+
+import { control, noTour, ticketButton, withWallet } from "./helpers";
 
 /**
  * With a Privy app configured (NEXT_PUBLIC_PRIVY_APP_ID, D-055) the header
@@ -63,4 +65,42 @@ test("a Google sign-in that can't finish says so", async ({ page }) => {
   );
   await expect(page.getByText("The sign-in didn't finish")).toBeVisible({ timeout: 30_000 });
   await expect(page).toHaveURL(/\/trade$/);
+});
+
+test("a social sign-in gets its own Solana wallet and trades with it", async ({ page }) => {
+  test.setTimeout(180_000);
+  // Signs in through Privy the way a Google user lands (D-055), with a
+  // throwaway Ethereum key since tests can't use Google.
+  const account = privateKeyToAccount(generatePrivateKey());
+  await page.exposeFunction("__ramphubTestSign", (message: string) =>
+    account.signMessage({ message }),
+  );
+  await page.reload();
+  await page.waitForFunction(() => "__ramphubTestLogin" in window, null, { timeout: 30_000 });
+  await page.evaluate(
+    (address) =>
+      (
+        window as unknown as { __ramphubTestLogin: (a: string) => Promise<void> }
+      ).__ramphubTestLogin(address),
+    account.address,
+  );
+
+  // Privy creates the Solana wallet; the header shows it, never "Log in".
+  const accountButton = page.getByRole("button", {
+    name: /^[1-9A-HJ-NP-Za-km-z]{4}\.\.\.[1-9A-HJ-NP-Za-km-z]{4}$/,
+  });
+  await expect(accountButton.first()).toBeVisible({ timeout: 30_000 });
+  await accountButton.first().click();
+  await page.getByRole("menuitem", { name: "Add funds" }).click();
+  const solana = (
+    await page.getByRole("dialog", { name: "Add funds" }).locator("code").innerText()
+  ).trim();
+  await page.keyboard.press("Escape");
+  await control("/fund", { wallet: solana, sol: 10, usdc: 1_000 });
+
+  // The Privy wallet signs the opening, like any wallet.
+  await page.getByRole("textbox", { name: "Amount" }).fill("100");
+  await ticketButton(page).click();
+  await page.getByRole("button", { name: "Open protected trade" }).click();
+  await expect(page).toHaveURL(/\/positions\/[1-9A-HJ-NP-Za-km-z]{32,44}$/, { timeout: 90_000 });
 });

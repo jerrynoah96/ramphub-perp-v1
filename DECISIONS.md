@@ -1371,8 +1371,16 @@ change, and closes and withdrawals still go only to it.
 
 - Browser wallets keep connecting through the app's own Wallet Standard
   menu (the e2e test wallet included), under the Google option. A connected
-  browser wallet takes priority over a Google session. Privy's own wallet
-  connections are off.
+  browser wallet takes priority over a Google session. Privy's external
+  wallets are left on but unused: with `disableAllExternalWallets` Privy's
+  wallet list never becomes ready, so it never creates the Google user's
+  Solana wallet (found 2026-11-09, reproduced and fixed). Only Privy's own
+  wallet is ever used for a Google session.
+- Browser tests can't use Google, so on the local cluster the app lets them
+  sign in through Privy's wallet sign-in with a throwaway Ethereum key
+  (`__ramphubTestLogin`); after sign-in the path is the Google user's:
+  Privy creates the Solana wallet, which signs a real trade in
+  `e2e/login.spec.ts`. Never exposed on mainnet.
 - The wallet only signs. `lib/privy-signer.ts` turns Privy's
   `signTransaction` into the two kit signers the app already used: one that
   sends through the app's RPC after the app's own simulation (`send.ts`), and
