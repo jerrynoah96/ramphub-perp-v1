@@ -55,7 +55,9 @@ test("the crank steps the trade down, up and under the pullback cap; closing ret
     await expect(page.getByTestId("leverage-now")).toContainText("5x");
     await expect(page.getByTestId("current-zone")).toContainText("Starting zone, 5x");
     let floor = await floorText(page);
-    expect(floor).toMatch(/^Stop order for [\d.]+ SOL at /);
+    // Simulated venue: an order sized in SOL; Phoenix: one order on 100% of
+    // the position, shown with the size it covers now.
+    expect(floor).toMatch(/^Stop order (for [\d.]+ SOL at |at \$[\d,.]+ for all [\d.]+ SOL)/);
 
     // Down through the first protection level (Balanced: 3.5x at -2.4%).
     await setPrice("SOL", start * 0.975);

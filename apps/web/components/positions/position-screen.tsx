@@ -272,7 +272,9 @@ function PositionBody({
     floor && floor.floorActive
       ? `Stop order for ${formatAssetAmount(lotsToUnits(floor.floorSizeLots, market), market.symbol, markPriceUsd(market))} at ${formatTicks(floor.stopPrice, market)}`
       : market.venue === "phoenix" && open
-        ? `Stop order at ${formatTicks(policy.stopPrice, market)} for 100% of the position`
+        ? // One conditional order on 100% of the position: it covers whatever
+          // the child trader holds when it fires.
+          `Stop order at ${formatTicks(policy.stopPrice, market)} for all ${formatAssetAmount(lotsToUnits(account.baseLots < 0n ? -account.baseLots : account.baseLots, market), market.symbol, markPriceUsd(market))}`
         : open
           ? "Stop order not found"
           : "No stop order (position closed)";
