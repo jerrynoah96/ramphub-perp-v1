@@ -22,6 +22,7 @@ import {
   usdToTicks,
   type Market,
 } from "./market";
+import { liquidationUsd } from "./insights";
 import { buildPreset, maxSafeStart, type Preset, type PresetStyle } from "./presets";
 import { normalPerp, opening, pathBetween, project, type ProjectionInput } from "./projection";
 
@@ -97,7 +98,11 @@ export interface TradeView {
   issues: DraftIssue[];
   /** Notional at the start, in dollars. */
   positionUsd: number;
+  /** The same in the market's asset. */
+  positionUnits: number;
   openFeeUsd: number;
+  /** Where the opening position would be liquidated (the stop comes first). */
+  liquidationUsd: number | null;
   /** What the trader would get back if price went straight to the stop. */
   worstCaseUsd: number | null;
   /** A normal perp with the same opening at the stop: 0 when liquidated first. */
@@ -117,6 +122,8 @@ export function deriveTrade(draft: Draft, market: Market): TradeView {
   const amount = parseUsd(draft.amount);
   const collateral = amount ? usdToQuote(amount) : 0n;
   const issues: DraftIssue[] = [];
+  const positionUsd = amount ? (amount * draft.leverage) / 100 : 0;
+  const openFeeUsd = positionUsd * (market.takerFeePpm / 1e6);
   const base: TradeView = {
     entry,
     entryUsd,
@@ -125,8 +132,12 @@ export function deriveTrade(draft: Draft, market: Market): TradeView {
     curve: null,
     preset: null,
     issues,
-    positionUsd: amount ? (amount * draft.leverage) / 100 : 0,
-    openFeeUsd: amount ? ((amount * draft.leverage) / 100) * (market.takerFeePpm / 1e6) : 0,
+    positionUsd,
+    positionUnits: entryUsd > 0 ? positionUsd / entryUsd : 0,
+    openFeeUsd,
+    liquidationUsd: amount
+      ? liquidationUsd(draft.side, positionUsd, amount - openFeeUsd, entryUsd, market)
+      : null,
     worstCaseUsd: null,
     normalAtStopUsd: null,
     input: null,

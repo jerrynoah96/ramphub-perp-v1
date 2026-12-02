@@ -5,7 +5,14 @@ import { POLICY_SIZE } from "@ramphub-perp/sdk";
 import { useEffect, useState } from "react";
 
 import { DEFAULT_SLIPPAGE_BPS, DEFAULT_TIP_DEPOSIT, DEFAULT_TIP_LAMPORTS } from "@/lib/actions";
-import { formatLeverage, formatPercent, formatUsd } from "@/lib/format";
+import { tipStepsLeft } from "@/lib/insights";
+import {
+  formatAssetAmount,
+  formatLeverage,
+  formatPercent,
+  formatPrice,
+  formatUsd,
+} from "@/lib/format";
 import { formatTicks, type Market } from "@/lib/market";
 import { getRpc } from "@/lib/rpc";
 import type { TradeView } from "@/lib/trade";
@@ -72,6 +79,7 @@ export function ConfirmDialog({
   busy,
   onConfirm,
   setsUpAccount = false,
+  slippageBps = DEFAULT_SLIPPAGE_BPS,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -83,10 +91,12 @@ export function ConfirmDialog({
   onConfirm: () => void;
   /** Phoenix sets up a trading account for this trade first (API onboarding). */
   setsUpAccount?: boolean;
+  slippageBps?: number;
 }) {
   const rent = useRent(POLICY_SIZE);
   const summary = tradeSummary(view, market, amountUsd);
-  const tipSteps = Number((DEFAULT_TIP_DEPOSIT - 890_880n) / DEFAULT_TIP_LAMPORTS);
+  const tipSteps = tipStepsLeft(DEFAULT_TIP_DEPOSIT, DEFAULT_TIP_LAMPORTS);
+  const slippage = formatPercent(slippageBps / 100, { decimals: 1 });
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent title="Review your protected trade">
@@ -107,18 +117,38 @@ export function ConfirmDialog({
           </div>
           <dl className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-2 text-sm">
             <dt className="text-muted-foreground">Position size</dt>
-            <dd className="text-right font-mono tabular-nums">{formatUsd(view.positionUsd)}</dd>
+            <dd className="text-right font-mono tabular-nums">
+              {formatUsd(view.positionUsd)} ·{" "}
+              {formatAssetAmount(view.positionUnits, market.symbol, view.entryUsd, "compact")}
+            </dd>
             <dt className="flex items-center gap-1 text-muted-foreground">
               Entry price
               <Info label="Entry price">
-                The order fills near the current price. If price moves more than{" "}
-                {formatPercent(DEFAULT_SLIPPAGE_BPS / 100)} before it lands, nothing happens and you
-                can try again.
+                The order fills near the current price. If price moves more than {slippage} before
+                it lands, nothing happens and you can try again.
               </Info>
             </dt>
             <dd className="text-right font-mono tabular-nums">
               about {formatTicks(view.entry, market)}
             </dd>
+            <dt className="flex items-center gap-1 text-muted-foreground">
+              Liquidation
+              <Info label="Liquidation">
+                Where the exchange would close the opening position. Your stop always sits before
+                it, and every step down moves it further away.
+              </Info>
+            </dt>
+            <dd className="text-right font-mono tabular-nums">
+              {view.liquidationUsd !== null ? `about ${formatPrice(view.liquidationUsd)}` : "--"}
+            </dd>
+            <dt className="flex items-center gap-1 text-muted-foreground">
+              Slippage limit
+              <Info label="Slippage limit">
+                The furthest from the price the opening and each later step may fill. Change it in
+                the ticket (at most 3%).
+              </Info>
+            </dt>
+            <dd className="text-right font-mono tabular-nums">{slippage}</dd>
             <dt className="flex items-center gap-1 text-muted-foreground">
               Estimated trading fee
               <Info label="Trading fee">
@@ -128,13 +158,16 @@ export function ConfirmDialog({
             </dt>
             <dd className="text-right font-mono tabular-nums">{formatUsd(view.openFeeUsd)}</dd>
             <dt className="flex items-center gap-1 text-muted-foreground">
-              Crank tip balance
-              <Info label="Crank tip balance">
-                Whoever runs a rebalance for you earns {sol(DEFAULT_TIP_LAMPORTS)} from this
-                balance, enough for about {tipSteps} steps. What's left comes back when you close.
+              Step fees, prepaid
+              <Info label="Step fees">
+                Your leverage changes when someone sends the transaction that makes the step. They
+                earn {sol(DEFAULT_TIP_LAMPORTS)} per step from this balance. What's left comes back
+                when you close. Your stop works without it.
               </Info>
             </dt>
-            <dd className="text-right font-mono tabular-nums">{sol(DEFAULT_TIP_DEPOSIT)}</dd>
+            <dd className="text-right font-mono tabular-nums">
+              {sol(DEFAULT_TIP_DEPOSIT)} · about {tipSteps} steps
+            </dd>
             <dt className="flex items-center gap-1 text-muted-foreground">
               Account rent
               <Info label="Account rent">

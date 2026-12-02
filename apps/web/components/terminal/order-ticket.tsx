@@ -6,12 +6,14 @@ import { useId } from "react";
 
 import { explainError } from "@/lib/explain";
 import {
+  formatAssetAmount,
   formatLeverage,
   formatPercent,
   formatPrice,
   formatUsd,
   priceInputValue,
 } from "@/lib/format";
+import { curveSteps, fundingPerDayUsd } from "@/lib/insights";
 import { marketRisk, markPriceUsd, priceDecimals, type Market } from "@/lib/market";
 import { PRESET_LABELS, PRESET_SHAPES, PRESET_STYLES, type PresetStyle } from "@/lib/presets";
 import { parseUsd, type DraftIssue, type TradeView } from "@/lib/trade";
@@ -33,7 +35,12 @@ export interface TicketInputs {
   takeProfit: string;
   style: PresetStyle | "custom";
   custom: CurveParams | null;
+  /** Price protection on the opening and every resize, in bps (at most 3%). */
+  slippageBps: number;
 }
+
+/** The slippage choices; the program caps a trade's at 3% (D-049). */
+export const SLIPPAGE_CHOICES = [50, 100, 200, 300] as const;
 
 const linkButton = cn(
   "rounded px-1 text-[11px] font-medium text-protect hover:underline",
@@ -149,6 +156,7 @@ export function OrderTicket({
   onCustomize,
   onReview,
   onTour,
+  fundingRate = null,
 }: {
   market: Market;
   inputs: TicketInputs;
@@ -158,6 +166,8 @@ export function OrderTicket({
   usdcBalance: number | null;
   connected: boolean;
   busy: boolean;
+  /** Phoenix's latest hourly funding rate, percent. */
+  fundingRate?: number | null;
   onCustomize: () => void;
   onReview: () => void;
   /** Shows the guided tour again. */
@@ -460,9 +470,27 @@ export function OrderTicket({
             />
           </button>
         )}
-        <p className="text-[11px] leading-4 text-muted-foreground">
-          {inputs.style === "custom" ? "Your own curve." : PRESET_SHAPES[inputs.style].summary}
-        </p>
+        {view.params && curveSteps(view.params).length > 0 ? (
+          <ul aria-label="Your curve's steps" className="flex flex-wrap gap-1">
+            {curveSteps(view.params).map((step) => (
+              <li
+                key={step}
+                className={cn(
+                  "rounded border px-1.5 py-0.5 font-mono text-[11px] tabular-nums",
+                  step.startsWith("-") === long
+                    ? "border-protect/30 text-protect"
+                    : "border-boost/30 text-boost",
+                )}
+              >
+                {step}
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="text-[11px] leading-4 text-muted-foreground">
+            No steps: your leverage stays as it is until you close, like a normal trade.
+          </p>
+        )}
       </div>
 
       {(leverageIssue?.field === "leverage" || curveIssue?.field === "curve") && (
@@ -511,11 +539,23 @@ export function OrderTicket({
       )}
 
       <div className="flex flex-col border-t border-border pt-2">
-        <Row label="Position size" value={amountUsd ? formatUsd(view.positionUsd) : "--"} />
+        <Row
+          label="Position size"
+          value={
+            amountUsd
+              ? `${formatUsd(view.positionUsd)} · ${formatAssetAmount(view.positionUnits, market.symbol, priceUsd, "compact")}`
+              : "--"
+          }
+        />
         <Row
           label="Entry"
           value={`≈ ${formatUsd(priceUsd)}`}
-          info="Fills near the current price, or not at all if price moves more than 1% first."
+          info={`Fills near the current price, or not at all if price moves more than ${formatPercent(inputs.slippageBps / 100, { decimals: 1 })} first.`}
+        />
+        <Row
+          label="Liquidation"
+          value={view.liquidationUsd !== null ? `≈ ${formatPrice(view.liquidationUsd)}` : "--"}
+          info="Where the exchange would close the opening position. Your stop always sits before it, and stepping down moves it further away."
         />
         <div data-testid="worst-case" data-tour="worst-case">
           <Row
@@ -542,6 +582,49 @@ export function OrderTicket({
           value={amountUsd ? formatUsd(view.openFeeUsd) : "--"}
           info="Taker fee on opening."
         />
+        <Row
+          label="Funding"
+          value={
+            !amountUsd || fundingRate === null
+              ? "--"
+              : (() => {
+                  const perDay = fundingPerDayUsd(inputs.side, view.positionUsd, fundingRate);
+                  return perDay === 0
+                    ? "None"
+                    : `${perDay > 0 ? "pay" : "earn"} ≈ ${formatUsd(Math.abs(perDay))}/day`;
+                })()
+          }
+          info="At the latest hourly rate, if it stayed the same for a day. Funding changes every hour and is settled into your money."
+        />
+        <div className="flex items-center justify-between gap-2 py-0.5 text-[12px]">
+          <span className="flex items-center gap-1 text-muted-foreground">
+            Slippage
+            <Info label="Slippage">
+              The furthest from the price an order may fill, on the opening and on every step.
+              Tighter protects the price; wider fills more reliably in fast markets.
+            </Info>
+          </span>
+          <div role="radiogroup" aria-label="Slippage" className="flex gap-0.5">
+            {SLIPPAGE_CHOICES.map((bps) => (
+              <button
+                key={bps}
+                type="button"
+                role="radio"
+                aria-checked={inputs.slippageBps === bps}
+                onClick={() => set({ slippageBps: bps })}
+                className={cn(
+                  "h-6 rounded px-1.5 font-mono text-[11px] tabular-nums",
+                  focusRing,
+                  inputs.slippageBps === bps
+                    ? "bg-accent text-foreground shadow-[inset_0_0_0_1px_var(--border)]"
+                    : "text-muted-foreground hover:text-foreground",
+                )}
+              >
+                {formatPercent(bps / 100, { decimals: 1 })}
+              </button>
+            ))}
+          </div>
+        </div>
       </div>
 
       {connected ? (

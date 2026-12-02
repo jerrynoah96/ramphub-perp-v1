@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 
-import { openTradeInstructions } from "@/lib/actions";
+import { DEFAULT_SLIPPAGE_BPS, openTradeInstructions } from "@/lib/actions";
 import { TIMEFRAMES } from "@/lib/candles";
 import { formatLeverage, formatUsd, priceInputValue } from "@/lib/format";
 import { priceDecimals } from "@/lib/market";
@@ -23,7 +23,7 @@ import { Skeleton } from "../ui/misc";
 import { BottomPanel } from "./bottom-panel";
 import { CandleChart, type ChartLine } from "./candle-chart";
 import { GuidedTour, useTour } from "./guided-tour";
-import { useOrderBook } from "./use-market-data";
+import { useFundingRate, useOrderBook } from "./use-market-data";
 import { OrderTicket, type TicketInputs } from "./order-ticket";
 import { TickerBar } from "./ticker-bar";
 import { useCandles } from "./use-candles";
@@ -60,6 +60,7 @@ export function TradeTerminal() {
     takeProfit: "",
     style: "balanced",
     custom: null,
+    slippageBps: DEFAULT_SLIPPAGE_BPS,
   });
   const [timeframe, setTimeframe] = useState<number>(3_600);
   const [editorOpen, setEditorOpen] = useState(0);
@@ -71,6 +72,7 @@ export function TradeTerminal() {
   const candles = useCandles(market?.symbol, timeframe);
   const hourly = useCandles(market?.symbol, 3_600);
   const book = useOrderBook(market);
+  const fundingRate = useFundingRate(market);
   const set = (patch: Partial<TicketInputs>) => setInputs((current) => ({ ...current, ...patch }));
 
   // The React compiler memoises these.
@@ -144,6 +146,7 @@ export function TradeTerminal() {
       collateral: venue.collateral,
       params: view.params,
       amount: view.collateral,
+      slippageBps: inputs.slippageBps,
     });
     // Phoenix's onboarding API sets up this trade's own trading account first.
     if (signer) {
@@ -235,6 +238,7 @@ export function TradeTerminal() {
           onCustomize={() => setEditorOpen((n) => n + 1)}
           onReview={() => setReviewOpen(true)}
           onTour={tour.replay}
+          fundingRate={fundingRate}
         />
       </aside>
 
@@ -270,6 +274,7 @@ export function TradeTerminal() {
         connected={Boolean(address)}
         busy={busy}
         onConfirm={openTrade}
+        slippageBps={inputs.slippageBps}
         setsUpAccount={apiOnboarding && market.venue === "phoenix"}
       />
       {/* Phones: the worst case stays in view while scrolling the chart and ticket. */}
