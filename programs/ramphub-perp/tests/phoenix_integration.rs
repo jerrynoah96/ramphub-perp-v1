@@ -9,8 +9,9 @@ mod phoenix_common;
 
 use phoenix_common::*;
 use phoenix_rise::ix::types::Direction;
-use ramphub_perp::error::RamphubError;
+use ramphub_perp::error::{CURVE_ERROR_BASE, RamphubError};
 use ramphub_perp::events::StepAction;
+use ramphub_perp::params::{CheckpointParam, CurveSettings, PullbackParam};
 use ramphub_perp::state::policy::PolicyStatus;
 use solana_instruction::AccountMeta;
 
@@ -387,4 +388,193 @@ fn rebalance_rejects_substituted_venue_accounts() {
     }
     // The genuine accounts still work.
     expect_ok(h.send(vec![base], "crank"));
+}
+
+// ---------------------------------------------------------------------------
+// The remaining rebalance rules on the real binaries (also covered on the
+// simulated venue in stub_rebalance.rs and stub_lifecycle.rs).
+// ---------------------------------------------------------------------------
+
+/// 5x with levels at -5% and +5% and a 10% rebalancing band, so leverage can
+/// drift out of the band before a level is crossed.
+fn wide_banded_curve(h: &PhoenixHarness) -> CurveSettings {
+    CurveSettings {
+        side: 0,
+        start_multiplier: 500,
+        stop_price: h.ticks(ENTRY * 0.91),
+        take_profit_price: h.ticks(ENTRY * 1.15),
+        checkpoints: vec![
+            CheckpointParam {
+                price: h.ticks(ENTRY * 0.95),
+                multiplier: 300,
+            },
+            CheckpointParam {
+                price: h.ticks(ENTRY * 1.05),
+                multiplier: 600,
+            },
+        ],
+        recovery_buffer_bps: 50,
+        band_bps: 1_000,
+        safety_margin_bps: 200,
+        pullback: None,
+    }
+}
+
+// LiteSVM's failure type is large; the harness returns it as is.
+#[allow(clippy::result_large_err)]
+fn step(h: &mut PhoenixHarness, keys: &PolicyKeys, usd: f64) -> TxResult {
+    h.move_price(usd);
+    h.crank(keys)
+}
+
+#[test]
+fn band_rebalance_happens_only_when_leverage_leaves_the_band() {
+    let Some(mut h) = PhoenixHarness::setup("SOL") else {
+        return;
+    };
+    let curve = wide_banded_curve(&h);
+    let (keys, _) = h.open_policy("owner-band", COLLATERAL, curve);
+    let lots = h.policy(&keys).position_base_lots;
+
+    // -1%: leverage drifts but stays inside 4.5x..5.5x, and it is no new
+    // peak: nothing to do, no tip.
+    let tips = h.lamports(&keys.tip_vault);
+    expect_error(
+        step(&mut h, &keys, ENTRY * 0.99),
+        RamphubError::NothingToDo as u32,
+    );
+    assert_eq!(h.lamports(&keys.tip_vault), tips);
+
+    // -3% (no level crossed): leverage leaves the band, one resize back to
+    // 5x, paid.
+    let meta = expect_ok(step(&mut h, &keys, ENTRY * 0.97));
+    let event = step_events(&meta)[0];
+    assert_eq!(event.action, StepAction::BandRebalance as u8);
+    assert_eq!(event.multiplier_after, 500);
+    assert!(event.tip_paid > 0);
+    assert!(h.policy(&keys).position_base_lots < lots, "reduced to 5x");
+    assert_eq!(h.active_conditionals(&keys).len(), 1);
+}
+
+#[test]
+fn peak_only_update_succeeds_without_a_tip() {
+    let Some(mut h) = PhoenixHarness::setup("SOL") else {
+        return;
+    };
+    let curve = wide_banded_curve(&h);
+    let (keys, _) = h.open_policy("owner-peak", COLLATERAL, curve);
+    let lots = h.policy(&keys).position_base_lots;
+    let tips = h.lamports(&keys.tip_vault);
+
+    let meta = expect_ok(step(&mut h, &keys, ENTRY * 1.005));
+    let event = step_events(&meta)[0];
+    assert_eq!(event.action, StepAction::PeakUpdate as u8);
+    assert_eq!(event.tip_paid, 0);
+    assert_eq!(h.lamports(&keys.tip_vault), tips);
+    let policy = h.policy(&keys);
+    assert_eq!(policy.position_base_lots, lots, "no order placed");
+    // The peak is the mark the program read (Phoenix blends its mark from the
+    // oracle and the book, so it can differ from the oracle by a few ticks).
+    assert_eq!(policy.peak_price, event.price);
+    assert!(event.price > policy.entry_price);
+}
+
+#[test]
+fn pullback_caps_after_a_dip_from_the_peak_and_releases_on_a_new_peak() {
+    let Some(mut h) = PhoenixHarness::setup("SOL") else {
+        return;
+    };
+    let mut curve = h.long_curve(ENTRY);
+    curve.pullback = Some(PullbackParam {
+        trigger_kind: 1,
+        trigger_value: h.ticks(1.5),
+        multiplier: 500,
+    });
+    let (keys, _) = h.open_policy("owner-pullback", COLLATERAL, curve);
+
+    // Past the up level: 8.5x, and pullback protection arms.
+    let meta = expect_ok(step(&mut h, &keys, ENTRY * 1.025));
+    assert_eq!(step_events(&meta)[0].action, StepAction::StepUp as u8);
+    assert_eq!(h.policy(&keys).armed, 1);
+    let peak = ENTRY * 1.035;
+    expect_ok(step(&mut h, &keys, peak));
+
+    // $1.60 below the peak: capped at 5x. (The fixture maker quotes around
+    // $150 whatever the oracle does, so quote near each new price.)
+    h.quote_around(peak - 1.6, 100.0);
+    let meta = expect_ok(step(&mut h, &keys, peak - 1.6));
+    let event = step_events(&meta)[0];
+    assert_eq!(event.action, StepAction::PullbackCap as u8);
+    assert_eq!(event.multiplier_after, 500);
+    assert_eq!(h.policy(&keys).pullback_active, 1);
+
+    // A new peak lifts the cap.
+    h.quote_around(peak + 1.0, 100.0);
+    let meta = expect_ok(step(&mut h, &keys, peak + 1.0));
+    let event = step_events(&meta)[0];
+    assert_eq!(event.action, StepAction::PullbackRelease as u8);
+    assert_eq!(event.multiplier_after, 850);
+    assert_eq!(h.policy(&keys).pullback_active, 0);
+}
+
+#[test]
+fn rebalance_rejects_a_stale_mark_price() {
+    let Some(mut h) = PhoenixHarness::setup("SOL") else {
+        return;
+    };
+    let (keys, _) = h.open_policy("owner-stale", COLLATERAL, h.long_curve(ENTRY));
+    // The config accepts marks up to 25 slots old.
+    h.advance_slots(30);
+    expect_error(h.crank(&keys), RamphubError::StalePrice as u32);
+    // A fresh mark past the first level steps down.
+    let meta = expect_ok(step(&mut h, &keys, ENTRY * 0.975));
+    assert_eq!(step_events(&meta)[0].action, StepAction::StepDown as u8);
+}
+
+#[test]
+fn an_unsafe_curve_is_rejected_before_any_money_moves() {
+    let Some(mut h) = PhoenixHarness::setup("SOL") else {
+        return;
+    };
+    let (owner, owner_usdc) = h.new_owner("owner-unsafe", 10 * COLLATERAL);
+    let keys = h.policy_keys(owner, "owner-unsafe", owner_usdc, 1);
+    h.onboard(&keys, true);
+    // 18x from entry cannot survive to the -2% level.
+    let mut curve = h.long_curve(ENTRY);
+    curve.start_multiplier = 1_800;
+    let params = h.create_params(1, COLLATERAL, curve);
+    expect_error(
+        h.send(vec![h.create_policy_ix(&keys, &params)], "owner-unsafe"),
+        CURVE_ERROR_BASE + 19,
+    );
+    assert_eq!(h.token_balance(&owner_usdc), 10 * COLLATERAL);
+}
+
+#[test]
+fn only_the_owner_can_close_and_only_to_their_own_account() {
+    let Some(mut h) = PhoenixHarness::setup("SOL") else {
+        return;
+    };
+    let (keys, _) = h.open_policy("owner-guarded", COLLATERAL, h.long_curve(ENTRY));
+    let (attacker, attacker_usdc) = h.new_owner("attacker", 0);
+
+    // The attacker signs, with their own token account.
+    let mut theirs = keys;
+    theirs.owner = attacker;
+    theirs.owner_seed = "attacker";
+    theirs.owner_usdc = attacker_usdc;
+    expect_error(
+        h.send(vec![h.close_policy_ix(&theirs, 200)], "attacker"),
+        RamphubError::NotOwner as u32,
+    );
+
+    // The owner signs, but the money would go to the attacker.
+    let mut redirected = keys;
+    redirected.owner_usdc = attacker_usdc;
+    expect_error(
+        h.send(vec![h.close_policy_ix(&redirected, 200)], "owner-guarded"),
+        RamphubError::InvalidCollateralAccount as u32,
+    );
+    assert_eq!(h.token_balance(&attacker_usdc), 0);
+    assert_eq!(h.policy(&keys).status(), Some(PolicyStatus::Active));
 }

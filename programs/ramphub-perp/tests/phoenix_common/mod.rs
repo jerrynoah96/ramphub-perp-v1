@@ -281,6 +281,17 @@ impl PhoenixHarness {
     /// Replace the fixture maker's resting orders on this market with bids
     /// at `(usd, base units)` levels (Rise multi-limit-order builder).
     pub fn place_maker_bids(&mut self, levels: &[(f64, f64)]) {
+        self.place_maker_levels(levels, &[]);
+    }
+
+    /// The maker quotes `units` a cent either side of `usd`.
+    pub fn quote_around(&mut self, usd: f64, units: f64) {
+        self.place_maker_levels(&[(usd - 0.01, units)], &[(usd + 0.01, units)]);
+    }
+
+    /// Replace the fixture maker's resting orders on this market with these
+    /// `(usd, base units)` bids and asks (Rise multi-limit-order builder).
+    pub fn place_maker_levels(&mut self, bid_levels: &[(f64, f64)], ask_levels: &[(f64, f64)]) {
         use phoenix_rise::ix::cancel_orders::{CancelAllParams, create_cancel_all_ix};
         use phoenix_rise::ix::multi_limit_order::{
             MultiLimitOrderParams, create_place_multi_limit_order_ix,
@@ -293,6 +304,16 @@ impl PhoenixHarness {
         let perp_asset_map = self.address(&self.ctx.fixture.addresses.perp_asset_map);
         let spline = self.address(&self.market.spline);
         let lots_per_unit = 10f64.powi(self.market.base_lot_decimals as i32);
+        let orders = |levels: &[(f64, f64)]| -> Vec<CondensedOrder> {
+            levels
+                .iter()
+                .map(|&(usd, units)| CondensedOrder {
+                    price_in_ticks: self.ticks(usd),
+                    size_in_base_lots: (units * lots_per_unit) as u64,
+                    last_valid_slot: None,
+                })
+                .collect()
+        };
         let cancel: Instruction = create_cancel_all_ix(
             CancelAllParams::builder()
                 .trader(authority)
@@ -316,17 +337,8 @@ impl PhoenixHarness {
                 .spline_collection(spline)
                 .global_trader_index(gti)
                 .active_trader_buffer(atb)
-                .bids(
-                    levels
-                        .iter()
-                        .map(|&(usd, units)| CondensedOrder {
-                            price_in_ticks: self.ticks(usd),
-                            size_in_base_lots: (units * lots_per_unit) as u64,
-                            last_valid_slot: None,
-                        })
-                        .collect(),
-                )
-                .asks(vec![])
+                .bids(orders(bid_levels))
+                .asks(orders(ask_levels))
                 .symbol(self.symbol)
                 .build()
                 .unwrap(),
