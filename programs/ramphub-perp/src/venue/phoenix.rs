@@ -29,13 +29,12 @@ use phoenix_rise::accounts::conditional_orders::ConditionalOrders;
 use phoenix_rise::accounts::trader::{Trader, TraderHeader};
 use phoenix_rise::ix::conditional_order::TriggerOrderParams;
 use phoenix_rise::ix::cpi::{CpiScratch, ember, hawkeye, phoenix as px};
-use phoenix_rise::ix::return_data::decode_matching_engine_cpi_response;
 use phoenix_rise::ix::types::{
     Direction, OrderFlags, SelfTradeBehavior, Side as PhoenixSide, StopLossOrderKind,
 };
 use pinocchio::ProgramResult;
 use pinocchio::account_info::AccountInfo;
-use pinocchio::cpi::{get_return_data, invoke, slice_invoke_signed};
+use pinocchio::cpi::{invoke, slice_invoke_signed};
 use pinocchio::instruction::{AccountMeta, Instruction, Seed, Signer};
 use pinocchio::program_error::ProgramError;
 use pinocchio::pubkey::{Pubkey, find_program_address};
@@ -1084,15 +1083,8 @@ impl<'a> Venue<'a> {
         let before = self.child_base_lots()?;
         self.market_order(authority, authority_signer, request)?;
         let after = self.child_base_lots()?;
-        let base_lots = after.abs_diff(before);
-        let quote_lots = get_return_data()
-            .filter(|data| data.program_id() == &PHOENIX_PROGRAM_ID)
-            .and_then(|data| decode_matching_engine_cpi_response(data.as_slice()).ok())
-            .map(|response| response.num_quote_lots_in.max(response.num_quote_lots_out))
-            .unwrap_or(0);
         Ok(Fill {
-            base_lots,
-            quote_lots,
+            base_lots: after.abs_diff(before),
         })
     }
 

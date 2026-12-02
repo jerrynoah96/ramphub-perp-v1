@@ -353,10 +353,7 @@ impl<'a> Venue<'a> {
                 return Err(RamphubError::MarginExceeded.into());
             }
         }
-        Ok(Fill {
-            base_lots: lots,
-            quote_lots: (lots as u128 * price_per_lot).min(u64::MAX as u128) as u64,
-        })
+        Ok(Fill { base_lots: lots })
     }
 
     /// Place or resize the native floor and take-profit.

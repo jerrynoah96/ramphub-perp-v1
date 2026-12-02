@@ -110,7 +110,6 @@ pub struct OrderRequest {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Fill {
     pub base_lots: u64,
-    pub quote_lots: u64,
 }
 
 /// Execution bound of the native stop, in bps past its trigger. Phoenix
