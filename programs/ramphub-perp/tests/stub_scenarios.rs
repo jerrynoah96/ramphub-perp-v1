@@ -1,14 +1,18 @@
-//! The brief's fixture scenarios driven through the program with a
-//! permissionless crank, compared with (1) an exact lot-rounded replica built
-//! on `curve-math` and (2) the spec values, within $0.10 because the venue
-//! trades whole base lots ($1 of notional at $100).
+//! The brief's fixture paths driven through the program with a
+//! permissionless crank after every $1 move, compared with (1) an exact
+//! lot-rounded replica built on `curve-math` and (2) the expected values
+//! under the program's rule, which resizes only at the owner's marks (D-051;
+//! the same values as the marks-only scenarios in the shared vectors),
+//! within $0.10 because the venue trades whole base lots ($1 of notional at
+//! $100). Between marks the crank has nothing to do and is refused.
 #![cfg(feature = "stub-venue")]
 
 mod common;
 
 use common::*;
 use curve_math::eval::{evaluate, initial_state};
-use curve_math::rebalance::{ResizeInputs, plan_resize, target_notional};
+use curve_math::rebalance::{ResizeInputs, plan_resize_at_marks, target_notional};
+use ramphub_perp::error::RamphubError;
 use ramphub_perp::events::StepAction;
 use ramphub_perp::params::CurveSettings;
 use ramphub_perp::state::policy::PolicyStatus;
@@ -48,7 +52,7 @@ impl Replica {
         self.price = price;
         let price_per_lot = (price * TICK_SIZE) as u128;
         let evaluation = evaluate(&self.curve, &self.state, price, 2_000);
-        let plan = plan_resize(&ResizeInputs {
+        let plan = plan_resize_at_marks(&ResizeInputs {
             previous_multiplier: self.state.effective_multiplier,
             multiplier: evaluation.multiplier,
             equity: self.equity,
@@ -64,7 +68,9 @@ impl Replica {
     }
 }
 
-/// Run `prices` through program and replica; return program equities.
+/// Run `prices` through program and replica; return the equity after each
+/// price (the program's when it stepped, the replica's when no mark fired
+/// and the program refused the call with nothing to do).
 fn drive(curve: CurveSettings, prices: &[f64]) -> (Harness, Owner, PolicyKeys, Vec<i64>) {
     let mut h = Harness::new(MarketConfig::default());
     let owner = h.new_owner(1_000 * USDC);
@@ -78,7 +84,14 @@ fn drive(curve: CurveSettings, prices: &[f64]) -> (Harness, Owner, PolicyKeys, V
         h.advance_slots(1);
         h.set_price(price);
         let (equity, lots) = replica.step(price);
-        match h.rebalance(&crank, &keys) {
+        let result = h.rebalance(&crank, &keys);
+        if custom_error(&result) == Some(RamphubError::NothingToDo as u32) {
+            // No mark fired and no state changed: the position is untouched.
+            assert_eq!(h.stub_trader(&keys.trader).base_lots, lots, "lots at {usd}");
+            equities.push(equity as i64);
+            continue;
+        }
+        match result {
             Ok(meta) => {
                 let event = step_events(&meta)[0];
                 assert_eq!(event.equity as i128, equity, "equity at {usd}");
@@ -111,13 +124,14 @@ fn assert_close(actual: i64, expected: f64, label: &str) {
 fn scenario_a_steps_down_to_the_stop() {
     let prices = [99.0, 98.0, 97.0, 96.0, 95.0, 94.0, 93.0, 92.0, 91.0];
     let spec = [
-        90.00, 80.91, 72.65, 67.41, 62.49, 59.21, 56.06, 53.04, 51.31,
+        90.00, 80.00, 70.00, 64.95, 59.90, 56.74, 53.59, 50.44, 48.79,
     ];
     let (mut h, owner, keys, equities) = drive(fixture_curve(), &prices);
     for ((equity, expected), price) in equities.iter().zip(spec).zip(prices) {
         assert_close(*equity, expected, &format!("A at {price}"));
     }
-    // The stop executes natively at 90; the owner leaves with about $49.62.
+    // The stop executes natively at 90; the owner leaves with about $47.15
+    // (the brief's model, resizing after every $1, gives $49.62).
     h.advance_slots(1);
     h.set_price(ticks(90.0));
     let keeper = h.funded_signer();
@@ -128,7 +142,7 @@ fn scenario_a_steps_down_to_the_stop() {
     let ix = h.close_policy_ix(&owner.pubkey(), &keys, &owner.usdc, 100);
     expect_ok(h.send(&[ix], &[&owner.keypair]));
     let returned = h.token_balance(&owner.usdc) as i64 - (900 * USDC) as i64;
-    assert_close(returned, 49.62, "A final");
+    assert_close(returned, 47.15, "A final");
     assert_eq!(h.policy(&keys.policy).status(), Some(PolicyStatus::Closed));
 }
 
@@ -169,7 +183,7 @@ fn scenario_b_steps_up_to_take_profit() {
         101.0, 102.0, 103.0, 104.0, 105.0, 106.0, 107.0, 108.0, 109.0,
     ];
     let spec = [
-        110.00, 120.89, 132.74, 148.21, 165.31, 184.20, 210.27, 239.74, 273.04,
+        110.00, 120.00, 130.00, 145.15, 160.29, 175.44, 200.26, 225.09, 249.91,
     ];
     let (mut h, owner, keys, equities) = drive(fixture_curve(), &prices);
     for (equity, expected) in equities.iter().zip(spec) {
@@ -182,14 +196,14 @@ fn scenario_b_steps_up_to_take_profit() {
     let ix = h.close_policy_ix(&owner.pubkey(), &keys, &owner.usdc, 100);
     expect_ok(h.send(&[ix], &[&owner.keypair]));
     let returned = h.token_balance(&owner.usdc) as i64 - (900 * USDC) as i64;
-    assert_close(returned, 310.62, "B final");
+    assert_close(returned, 274.74, "B final");
 }
 
 #[test]
 fn scenario_c_recovers_through_the_buffer() {
     let prices = [99.0, 98.0, 97.0, 96.0, 95.0, 96.0, 97.0, 98.0, 99.0, 100.0];
     let (_h, _owner, _keys, equities) = drive(fixture_curve(), &prices);
-    assert_close(*equities.last().unwrap(), 91.82, "C final");
+    assert_close(*equities.last().unwrap(), 86.99, "C final");
 }
 
 #[test]
@@ -201,8 +215,8 @@ fn scenario_e_pullback_protects_gains() {
         102.0, 101.0, 100.0,
     ];
     let (_h, _owner, _keys, equities) = drive(curve, &prices);
-    assert_close(equities[7], 239.74, "E peak");
-    assert_close(*equities.last().unwrap(), 146.21, "E final");
+    assert_close(equities[7], 225.09, "E peak");
+    assert_close(*equities.last().unwrap(), 134.76, "E final");
 }
 
 #[test]
@@ -212,5 +226,5 @@ fn scenario_d_without_pullback() {
         102.0, 101.0, 100.0,
     ];
     let (_h, _owner, _keys, equities) = drive(fixture_curve(), &prices);
-    assert_close(*equities.last().unwrap(), 85.73, "D final");
+    assert_close(*equities.last().unwrap(), 79.57, "D final");
 }

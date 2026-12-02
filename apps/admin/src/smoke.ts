@@ -124,7 +124,8 @@ export function smokeCurves(entry: bigint): {
       { price: at(3), multiplier: 300 },
     ],
     recoveryBufferBps: 50,
-    bandBps: 1_000,
+    // Leverage changes only at marks (D-051).
+    bandBps: 0,
     safetyMarginBps: 200,
     pullback: null,
   };

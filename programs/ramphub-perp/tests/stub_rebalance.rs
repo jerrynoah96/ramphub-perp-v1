@@ -77,41 +77,57 @@ fn steps_up_with_an_increase_order() {
 }
 
 #[test]
-fn band_rebalance_happens_once_when_leverage_leaves_the_band() {
-    let mut curve = fixture_curve();
-    curve.band_bps = 1_000;
-    let (mut h, _owner, keys, crank) = setup(curve);
-
-    // 99.5: equity 95, notional 995, leverage 10.47x: inside the band, no new
-    // peak -> nothing to do and no tip.
-    h.advance_slots(1);
-    h.set_price(ticks(99.5));
+fn between_marks_the_position_is_never_resized() {
+    // D-051: only the owner's marks change the position. From 100 down to
+    // 97.01 no mark fires: leverage climbs from 10x to about 14.3x, yet
+    // nothing trades and no tip is paid.
+    let (mut h, _owner, keys, crank) = setup(fixture_curve());
     let vault = h.lamports(&keys.tip_vault);
-    expect_error(h.rebalance(&crank, &keys), RamphubError::NothingToDo as u32);
+    for price in [99.5, 99.0, 98.0, 97.01] {
+        h.advance_slots(1);
+        h.set_price(ticks(price));
+        expect_error(h.rebalance(&crank, &keys), RamphubError::NothingToDo as u32);
+    }
+    assert_eq!(h.stub_trader(&keys.trader).base_lots, 1000);
     assert_eq!(h.lamports(&keys.tip_vault), vault);
 
-    // 99.0: leverage exactly 11.0x: still inside.
-    h.advance_slots(1);
-    h.set_price(ticks(99.0));
-    expect_error(h.rebalance(&crank, &keys), RamphubError::NothingToDo as u32);
-
-    // 98.9: leverage 11.1x leaves the band -> one band rebalance.
-    let event = move_and_rebalance(&mut h, &keys, &crank, ticks(98.9));
-    assert_eq!(event.action, StepAction::BandRebalance as u8);
-    assert_eq!(event.multiplier_after, 1000);
+    // The mark at 97 fires: one step down to 7x of the equity then.
+    let event = move_and_rebalance(&mut h, &keys, &crank, ticks(97.0));
+    assert_eq!(event.action, StepAction::StepDown as u8);
+    assert_eq!(event.multiplier_after, 700);
     assert_eq!(event.tip_paid, TIP);
+    // Equity 100 - 1000 lots * $0.03 = $70; 7x at $0.97/lot = 505 lots.
+    assert_eq!(event.base_lots_after, 505);
 
-    // Back inside the band afterwards.
+    // Up again inside the same zone: a new high would be recorded, but this
+    // is not one, so nothing to do.
     h.advance_slots(1);
-    h.set_price(ticks(98.8));
+    h.set_price(ticks(97.0));
     expect_error(h.rebalance(&crank, &keys), RamphubError::NothingToDo as u32);
 }
 
 #[test]
-fn peak_only_update_succeeds_without_tip() {
+fn a_policy_without_marks_is_a_normal_trade() {
+    // No checkpoints: opened once, never resized; the stop and take-profit
+    // still rest on the venue.
     let mut curve = fixture_curve();
-    curve.band_bps = 1_000;
+    curve.checkpoints.clear();
+    curve.stop_price = ticks(95.0);
     let (mut h, _owner, keys, crank) = setup(curve);
+    for price in [96.0, 104.0, 99.0] {
+        h.advance_slots(1);
+        h.set_price(ticks(price));
+        let _ = h.rebalance(&crank, &keys);
+        assert_eq!(h.stub_trader(&keys.trader).base_lots, 1000, "at {price}");
+    }
+    let trader = h.stub_trader(&keys.trader);
+    assert_eq!(trader.floor_active, 1);
+    assert_eq!(trader.floor_size_lots, 1000);
+}
+
+#[test]
+fn peak_only_update_succeeds_without_tip() {
+    let (mut h, _owner, keys, crank) = setup(fixture_curve());
     let vault = h.lamports(&keys.tip_vault);
     let event = move_and_rebalance(&mut h, &keys, &crank, ticks(100.5));
     assert_eq!(event.action, StepAction::PeakUpdate as u8);
@@ -179,9 +195,12 @@ fn pullback_caps_and_releases_on_new_peak() {
     assert_eq!(event.multiplier_after, 500);
     assert_eq!(h.policy(&keys.policy).pullback_active, 1);
 
-    // Back at the old peak: not a new peak, the cap holds (band 0 rebalance).
-    let event = move_and_rebalance(&mut h, &keys, &crank, ticks(108.0));
-    assert_eq!(event.multiplier_after, 500);
+    // Back at the old peak: not a new peak, so the cap holds and, with no
+    // mark firing, nothing is resized.
+    h.advance_slots(1);
+    h.set_price(ticks(108.0));
+    expect_error(h.rebalance(&crank, &keys), RamphubError::NothingToDo as u32);
+    assert_eq!(h.policy(&keys.policy).effective_multiplier, 500);
 
     let event = move_and_rebalance(&mut h, &keys, &crank, ticks(109.0));
     assert_eq!(event.action, StepAction::PullbackRelease as u8);
@@ -202,7 +221,7 @@ fn partial_fill_is_recorded_and_floor_matches_position() {
     // The tip is in proportion to the share that filled (REVIEW.md L-2).
     assert_eq!(event.tip_paid, TIP * 100 / 495);
     // The step down is not recorded as done: the multiplier on record stays
-    // 10x, so the next call finishes it whatever the band (REVIEW.md L-3).
+    // 10x, so the next call finishes it (REVIEW.md L-3).
     assert_eq!(h.policy(&keys.policy).effective_multiplier, 1000);
     h.set_liquidity(0);
     h.advance_slots(1);
@@ -219,14 +238,13 @@ fn partial_fill_is_recorded_and_floor_matches_position() {
     );
 }
 
-/// REVIEW.md L-3: the rest of a partly filled step down still happens when
-/// what is left sits inside the band (it used to stay there for good).
+/// REVIEW.md L-3: the rest of a partly filled step down still happens, even
+/// when only a little is left. Resizes happen only at marks (D-051), so this
+/// works because the mark stays unfinished on record.
 #[test]
-fn a_partly_filled_step_down_finishes_even_inside_the_band() {
-    let mut curve = fixture_curve();
-    curve.band_bps = 1_000;
-    let (mut h, _owner, keys, crank) = setup(curve);
-    // 470 of the 495 lots: 530 left, about 7.3x, inside 6.3x to 7.7x.
+fn a_partly_filled_step_down_finishes_on_the_next_call() {
+    let (mut h, _owner, keys, crank) = setup(fixture_curve());
+    // 470 of the 495 lots: 530 left, about 7.3x.
     h.set_liquidity(470);
     let first = move_and_rebalance(&mut h, &keys, &crank, ticks(97.0));
     assert_eq!(first.base_lots_after, 530);
@@ -260,7 +278,6 @@ fn rebalance_rejects_wrong_venue_accounts() {
 fn a_price_jittering_on_an_up_level_resizes_once_each_way() {
     let mut curve = fixture_curve();
     curve.recovery_buffer_bps = 50;
-    curve.band_bps = 1_000;
     let (mut h, _owner, keys, crank) = setup(curve);
 
     let up = move_and_rebalance(&mut h, &keys, &crank, ticks(103.0));
@@ -355,4 +372,64 @@ fn record_only_keeps_the_peak_and_leaves_the_resize_due() {
     assert_eq!(event.multiplier_after, 1200);
     assert_eq!(event.base_lots_after, 1514);
     assert_eq!(event.tip_paid, TIP);
+}
+
+/// D-051: nothing trims a position between marks, so a resize far from
+/// where its zone was checked is capped. Here the crank only runs again at
+/// 125, long after the price left the 7x zone: 10x sized at 125 would be
+/// liquidated at 112.5, before the mark at 97 could step it down. It is
+/// sized at 4.1x, the highest leverage that survives to 97 with the 2%
+/// margin; 10x stays on record.
+#[test]
+fn a_late_resize_far_from_its_mark_is_capped_to_stay_safe() {
+    let mut curve = fixture_curve();
+    curve.checkpoints = vec![ramphub_perp::params::CheckpointParam {
+        price: ticks(97.0),
+        multiplier: 700,
+    }];
+    curve.take_profit_price = 0;
+    let (mut h, _owner, keys, crank) = setup(curve);
+    let down = move_and_rebalance(&mut h, &keys, &crank, ticks(97.0));
+    assert_eq!(down.base_lots_after, 505);
+
+    // Equity 70 + 505 lots * $0.28 = $211.40; 4.1x at $1.25 a lot = 693 lots
+    // (10x would be 1,691).
+    let back = move_and_rebalance(&mut h, &keys, &crank, ticks(125.0));
+    assert_eq!(back.action, StepAction::StepUp as u8);
+    assert_eq!(back.multiplier_after, 1000);
+    assert_eq!(back.base_lots_after, 693);
+    assert_eq!(h.policy(&keys.policy).effective_multiplier, 1000);
+}
+
+/// D-051: a policy without marks is checked as sized at its entry. An edit
+/// that raises its leverage after a rally is sized where it lands: 14x is
+/// safe from 100 but not from 104 with the stop at 95, so the position is
+/// sized at 9.5x there.
+#[test]
+fn an_edit_raising_leverage_after_a_rally_is_sized_safely() {
+    use ramphub_perp::params::UpdateCurveParams;
+    use ramphub_perp::venue::VenueParams;
+    let mut curve = fixture_curve();
+    curve.checkpoints.clear();
+    curve.stop_price = ticks(95.0);
+    curve.take_profit_price = 0;
+    let (mut h, owner, keys, _crank) = setup(curve.clone());
+    curve.start_multiplier = 1400;
+    let ix = h.update_curve_ix(
+        &owner.pubkey(),
+        &keys,
+        &UpdateCurveParams {
+            curve,
+            max_slippage_bps: 100,
+            tip_lamports: 5_000,
+            venue: VenueParams::default(),
+        },
+    );
+    h.advance_slots(1);
+    h.set_price(ticks(104.0));
+    let meta = expect_ok(h.send(&[ix], &[&owner.keypair]));
+    // Equity 100 + 1000 lots * $0.04 = $140; 9.5x at $1.04 a lot = 1,278.
+    let event = step_events(&meta)[0];
+    assert_eq!(event.multiplier_after, 1400);
+    assert_eq!(event.base_lots_after, 1278);
 }

@@ -60,6 +60,10 @@ pub fn process(accounts: &[AccountInfo], data: &[u8]) -> ProgramResult {
     if params.max_slippage_bps == 0 || params.max_slippage_bps > MAX_POLICY_SLIPPAGE_BPS {
         return Err(RamphubError::SlippageTooHigh.into());
     }
+    // Leverage changes only at the owner's marks (D-051).
+    if params.curve.band_bps != 0 {
+        return Err(RamphubError::BandNotSupported.into());
+    }
 
     let (max_price_age_slots, event_authority_bump, flight_route) = {
         let config = load::<Config>(config_info, &ID, &account::CONFIG)?;

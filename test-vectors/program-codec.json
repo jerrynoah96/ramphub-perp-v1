@@ -28,6 +28,8 @@
   },
   "errors": {
     "AlreadyResizedThisSlot": 6011,
+    "BandNotSupported": 6033,
+    "ChildTraderUnusable": 6032,
     "EntryPriceOutOfBounds": 6022,
     "FeeTooHigh": 6016,
     "FlightRequired": 6030,

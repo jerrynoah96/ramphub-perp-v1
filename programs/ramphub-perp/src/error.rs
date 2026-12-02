@@ -52,6 +52,9 @@ pub enum RamphubError {
     /// and is not set up the way this program sets it up (anyone can
     /// register them, REVIEW.md H-2); open again with another subaccount.
     ChildTraderUnusable = 6032,
+    /// Leverage changes only at the owner's marks, so the rebalancing band
+    /// must be 0 (D-051).
+    BandNotSupported = 6033,
 }
 
 impl From<RamphubError> for ProgramError {

@@ -24,8 +24,8 @@ enum Op {
     Rebalance(usize),
     /// Anyone tries the native floor.
     Trigger,
-    /// The owner edits the curve: band (bps) and pullback on or off.
-    Edit { band_bps: u16, pullback: bool },
+    /// The owner edits the curve: pullback on or off.
+    Edit { pullback: bool },
     /// The attacker tries close (to themselves), tips and a curve edit.
     Attack,
     /// Anyone tops up the tips.
@@ -41,8 +41,7 @@ fn op() -> impl Strategy<Value = Op> {
         4 => (85.0f64..115.0).prop_map(|p| Op::Price((p * 100.0).round() / 100.0)),
         4 => (0usize..2).prop_map(Op::Rebalance),
         1 => Just(Op::Trigger),
-        1 => (prop_oneof![Just(0u16), Just(500u16), Just(1_000u16)], any::<bool>())
-            .prop_map(|(band_bps, pullback)| Op::Edit { band_bps, pullback }),
+        1 => any::<bool>().prop_map(|pullback| Op::Edit { pullback }),
         1 => Just(Op::Attack),
         1 => Just(Op::TopUp),
         1 => (1u64..40).prop_map(Op::Slots),
@@ -102,6 +101,17 @@ impl World {
                         resized && vault > event.tip_paid,
                         "{event:?}"
                     );
+                    // Only a mark changes the position (D-051): a resize that
+                    // is not a close past a trigger comes with a new multiplier.
+                    // (A close past the stop or the take-profit can fill in
+                    // parts, each recorded at the same multiplier.)
+                    let closed = event.action == StepAction::FloorHit as u8
+                        || event.action == StepAction::TakeProfitHit as u8
+                        || event.price <= ticks(90.0)
+                        || event.price >= ticks(110.0);
+                    if event.base_lots_after != event.base_lots_before && !closed {
+                        assert_ne!(event.multiplier_before, event.multiplier_after, "{event:?}");
+                    }
                 }
             }
             Op::Trigger => {
@@ -110,9 +120,8 @@ impl World {
                     .h
                     .send(&[self.h.trigger_ix(&keeper.pubkey(), &keys)], &[&keeper]);
             }
-            Op::Edit { band_bps, pullback } => {
+            Op::Edit { pullback } => {
                 let mut curve = fixture_curve();
-                curve.band_bps = band_bps;
                 if pullback {
                     curve.pullback = Some(common::pullback(1.0, 500));
                 }

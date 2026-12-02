@@ -137,7 +137,10 @@ export const PROGRAM_ERRORS = {
     message: "The Phoenix trading account for this position is not onboarded yet.",
   },
   InvalidVenueAccounts: { code: 6025, message: "The exchange accounts do not match." },
-  SlippageTooHigh: { code: 6026, message: "Slippage must be between 0.01% and 10%." },
+  SlippageTooHigh: {
+    code: 6026,
+    message: "Slippage can be at most 3% for a trade's orders and 10% for closing it.",
+  },
   InsufficientLiquidity: {
     code: 6027,
     message: "Not enough liquidity to close within the slippage limit; raise it or retry.",
@@ -149,6 +152,14 @@ export const PROGRAM_ERRORS = {
     code: 6031,
     message:
       "The exchange releases your collateral shortly after a deposit; collect it again in a minute.",
+  },
+  ChildTraderUnusable: {
+    code: 6032,
+    message: "This trade's exchange account was set up by someone else; open it again.",
+  },
+  BandNotSupported: {
+    code: 6033,
+    message: "Leverage changes only at your price marks, so the rebalancing band must be 0.",
   },
 } as const;
 

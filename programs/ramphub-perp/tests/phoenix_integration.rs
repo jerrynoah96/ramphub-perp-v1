@@ -140,8 +140,9 @@ fn rebalance_rejects_a_no_op_without_paying_a_tip() {
     let Some(mut h) = PhoenixHarness::setup("SOL") else {
         return;
     };
-    // With a 10% band the spread paid on opening does not call for a resize.
-    let (keys, _) = h.open_policy("owner-noop", COLLATERAL, h.banded_curve(ENTRY));
+    // No mark fired, so the spread paid on opening, which moved leverage a
+    // little, calls for nothing (D-051).
+    let (keys, _) = h.open_policy("owner-noop", COLLATERAL, h.long_curve(ENTRY));
     let vault_before = h.lamports(&keys.tip_vault);
     let policy_before = h.policy(&keys);
     h.move_price(ENTRY);
@@ -173,9 +174,7 @@ fn repeated_resizes_reuse_conditional_order_slots() {
     let Some(mut h) = PhoenixHarness::setup("SOL") else {
         return;
     };
-    let mut curve = h.long_curve(ENTRY);
-    curve.band_bps = 0;
-    let (keys, _) = h.open_policy("owner-churn", COLLATERAL, curve);
+    let (keys, _) = h.open_policy("owner-churn", COLLATERAL, h.long_curve(ENTRY));
     // More floor replacements than the account has slots.
     for i in 0..12 {
         let price = if i % 2 == 0 {
@@ -395,9 +394,9 @@ fn rebalance_rejects_substituted_venue_accounts() {
 // simulated venue in stub_rebalance.rs and stub_lifecycle.rs).
 // ---------------------------------------------------------------------------
 
-/// 5x with levels at -5% and +5% and a 10% rebalancing band, so leverage can
-/// drift out of the band before a level is crossed.
-fn wide_banded_curve(h: &PhoenixHarness) -> CurveSettings {
+/// 5x with levels at -5% and +5%, so leverage drifts a long way before a
+/// level is crossed.
+fn wide_curve(h: &PhoenixHarness) -> CurveSettings {
     CurveSettings {
         side: 0,
         start_multiplier: 500,
@@ -414,7 +413,7 @@ fn wide_banded_curve(h: &PhoenixHarness) -> CurveSettings {
             },
         ],
         recovery_buffer_bps: 50,
-        band_bps: 1_000,
+        band_bps: 0,
         safety_margin_bps: 200,
         pullback: None,
     }
@@ -427,32 +426,34 @@ fn step(h: &mut PhoenixHarness, keys: &PolicyKeys, usd: f64) -> TxResult {
     h.crank(keys)
 }
 
+/// D-051: only the owner's marks change the position. From entry down to
+/// just above the -5% level leverage climbs from 5x to about 9x, yet nothing
+/// is traded and no tip is paid; the level then steps it down.
 #[test]
-fn band_rebalance_happens_only_when_leverage_leaves_the_band() {
+fn between_marks_nothing_is_resized_however_far_leverage_drifts() {
     let Some(mut h) = PhoenixHarness::setup("SOL") else {
         return;
     };
-    let curve = wide_banded_curve(&h);
-    let (keys, _) = h.open_policy("owner-band", COLLATERAL, curve);
+    let curve = wide_curve(&h);
+    let (keys, _) = h.open_policy("owner-marks", COLLATERAL, curve);
     let lots = h.policy(&keys).position_base_lots;
-
-    // -1%: leverage drifts but stays inside 4.5x..5.5x, and it is no new
-    // peak: nothing to do, no tip.
     let tips = h.lamports(&keys.tip_vault);
-    expect_error(
-        step(&mut h, &keys, ENTRY * 0.99),
-        RamphubError::NothingToDo as u32,
-    );
+    for move_to in [0.99, 0.97, 0.955] {
+        expect_error(
+            step(&mut h, &keys, ENTRY * move_to),
+            RamphubError::NothingToDo as u32,
+        );
+    }
     assert_eq!(h.lamports(&keys.tip_vault), tips);
+    assert_eq!(h.policy(&keys).position_base_lots, lots);
 
-    // -3% (no level crossed): leverage leaves the band, one resize back to
-    // 5x, paid.
-    let meta = expect_ok(step(&mut h, &keys, ENTRY * 0.97));
+    h.quote_around(ENTRY * 0.945, 100.0);
+    let meta = expect_ok(step(&mut h, &keys, ENTRY * 0.945));
     let event = step_events(&meta)[0];
-    assert_eq!(event.action, StepAction::BandRebalance as u8);
-    assert_eq!(event.multiplier_after, 500);
+    assert_eq!(event.action, StepAction::StepDown as u8);
+    assert_eq!(event.multiplier_after, 300);
     assert!(event.tip_paid > 0);
-    assert!(h.policy(&keys).position_base_lots < lots, "reduced to 5x");
+    assert!(h.policy(&keys).position_base_lots < lots);
     assert_eq!(h.active_conditionals(&keys).len(), 1);
 }
 
@@ -461,7 +462,7 @@ fn peak_only_update_succeeds_without_a_tip() {
     let Some(mut h) = PhoenixHarness::setup("SOL") else {
         return;
     };
-    let curve = wide_banded_curve(&h);
+    let curve = wide_curve(&h);
     let (keys, _) = h.open_policy("owner-peak", COLLATERAL, curve);
     let lots = h.policy(&keys).position_base_lots;
     let tips = h.lamports(&keys.tip_vault);

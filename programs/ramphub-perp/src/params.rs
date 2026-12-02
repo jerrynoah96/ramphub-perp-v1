@@ -52,6 +52,7 @@ pub struct CurveSettings {
     pub take_profit_price: u64,
     pub checkpoints: Vec<CheckpointParam>,
     pub recovery_buffer_bps: u16,
+    /// Must be 0: leverage changes only at the owner's marks (D-051).
     pub band_bps: u16,
     pub safety_margin_bps: u16,
     pub pullback: Option<PullbackParam>,

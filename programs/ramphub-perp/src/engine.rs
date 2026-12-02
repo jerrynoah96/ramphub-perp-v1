@@ -2,7 +2,8 @@
 //! and `update_curve` (owner).
 
 use curve_math::eval::{CurveState, Evaluation, evaluate, flags};
-use curve_math::rebalance::{ResizeInputs, plan_resize};
+use curve_math::rebalance::{ResizeInputs, plan_resize_at_marks, target_notional};
+use curve_math::safety::safe_multiplier_at;
 use curve_math::types::Side;
 use pinocchio::account_info::AccountInfo;
 use pinocchio::instruction::Signer;
@@ -185,7 +186,10 @@ pub fn step(
     let curve = policy.curve().map_err(curve_error)?;
     let max_multiplier = market.max_multiplier.min(policy.max_multiplier);
     let evaluation = evaluate(&curve, &state, mark, max_multiplier);
-    let plan = plan_resize(&ResizeInputs {
+    // Only the owner's marks change the position (D-051): a checkpoint, the
+    // recovery buffer or the pullback rule changed the multiplier. Between
+    // marks the position is left as it is.
+    let plan = plan_resize_at_marks(&ResizeInputs {
         previous_multiplier: state.effective_multiplier,
         multiplier: evaluation.multiplier,
         equity: position.equity,
@@ -199,8 +203,25 @@ pub fn step(
     let mut resized = false;
     let mut fill_share = (0, 0);
     if let Some(plan) = plan {
+        // Nothing trims the position between marks, so size it no larger than
+        // what survives to the zone's next adverse boundary from here
+        // (D-051). On a validated curve this binds only after a late crank,
+        // an edit or a pullback release far from where the zone was checked.
+        let safe = safe_multiplier_at(
+            &curve,
+            &policy.market_risk(),
+            &evaluation.state,
+            mark,
+            evaluation.multiplier,
+        )
+        .map_err(curve_error)?;
+        let target_notional = if safe < evaluation.multiplier {
+            target_notional(position.equity, safe)
+        } else {
+            plan.target_notional
+        };
         let target_lots = cap_position_lots(
-            lots_for_notional(plan.target_notional, price_per_lot)?,
+            lots_for_notional(target_notional, price_per_lot)?,
             market.max_position_lots,
         );
         if target_lots != current_lots {
@@ -256,8 +277,7 @@ pub fn step(
         position.equity
     };
     // A partly filled resize keeps the previous multiplier on record, so the
-    // next rebalance sees the change again and finishes it whatever the band
-    // (REVIEW.md L-3).
+    // next rebalance sees the change again and finishes it (REVIEW.md L-3).
     let mut next_state = evaluation.state;
     if fill_share.0 < fill_share.1 {
         next_state.effective_multiplier = state.effective_multiplier;

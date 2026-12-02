@@ -782,36 +782,6 @@ impl PhoenixHarness {
         }
     }
 
-    /// A gentler long curve with the default 10% rebalancing band, safe in
-    /// every zone with leverage drifted to the band edge: 5x from entry,
-    /// 4x below -2%, 3x below -4%, 6x above +2%, stop -7%, take-profit +10%.
-    pub fn banded_curve(&self, entry: f64) -> CurveSettings {
-        CurveSettings {
-            side: 0,
-            start_multiplier: 500,
-            stop_price: self.ticks(entry * 0.93),
-            take_profit_price: self.ticks(entry * 1.10),
-            checkpoints: vec![
-                CheckpointParam {
-                    price: self.ticks(entry * 0.98),
-                    multiplier: 400,
-                },
-                CheckpointParam {
-                    price: self.ticks(entry * 0.96),
-                    multiplier: 300,
-                },
-                CheckpointParam {
-                    price: self.ticks(entry * 1.02),
-                    multiplier: 600,
-                },
-            ],
-            recovery_buffer_bps: 50,
-            band_bps: 1_000,
-            safety_margin_bps: 200,
-            pullback: None,
-        }
-    }
-
     pub fn create_params(
         &self,
         policy_id: u64,

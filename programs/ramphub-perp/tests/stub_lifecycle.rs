@@ -268,9 +268,13 @@ fn unsafe_and_malformed_curves_are_rejected() {
     // 15x in the start zone with default settings (fixture zone 3).
     let mut unsafe_curve = fixture_curve();
     unsafe_curve.start_multiplier = 1500;
-    unsafe_curve.band_bps = 1000;
     unsafe_curve.recovery_buffer_bps = 50;
     cases.push((unsafe_curve, CURVE_ERROR_BASE + 19));
+
+    // Leverage changes only at the owner's marks (D-051): no band.
+    let mut banded = fixture_curve();
+    banded.band_bps = 1000;
+    cases.push((banded, RamphubError::BandNotSupported as u32));
 
     let mut wrong_stop = fixture_curve();
     wrong_stop.stop_price = ticks(101.0);
@@ -455,5 +459,30 @@ fn update_curve_needs_a_writable_owner() {
     expect_error(
         h.send(&[ix], &[&payer, &owner.keypair]),
         RamphubError::InvalidAccountData as u32,
+    );
+}
+
+#[test]
+fn a_curve_edit_cannot_add_a_band() {
+    // D-051: only the owner's marks change the position.
+    let mut h = Harness::new(MarketConfig::default());
+    let (owner, keys) = open_default(&mut h);
+    let mut curve = fixture_curve();
+    curve.band_bps = 500;
+    let ix = h.update_curve_ix(
+        &owner.pubkey(),
+        &keys,
+        &UpdateCurveParams {
+            curve,
+            max_slippage_bps: 100,
+            tip_lamports: 5_000,
+            venue: VenueParams::default(),
+        },
+    );
+    h.advance_slots(1);
+    h.set_price(ticks(100.0));
+    expect_error(
+        h.send(&[ix], &[&owner.keypair]),
+        RamphubError::BandNotSupported as u32,
     );
 }

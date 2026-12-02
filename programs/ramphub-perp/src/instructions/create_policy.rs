@@ -100,6 +100,10 @@ pub fn process(accounts: &[AccountInfo], data: &[u8]) -> ProgramResult {
     if params.max_slippage_bps == 0 || params.max_slippage_bps > MAX_POLICY_SLIPPAGE_BPS {
         return Err(RamphubError::SlippageTooHigh.into());
     }
+    // Leverage changes only at the owner's marks (D-051).
+    if params.curve.band_bps != 0 {
+        return Err(RamphubError::BandNotSupported.into());
+    }
 
     // PDAs.
     let id_bytes = params.policy_id.to_le_bytes();

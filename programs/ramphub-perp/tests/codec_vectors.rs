@@ -422,6 +422,8 @@ fn errors() -> Value {
         ("InvalidEventAuthority", InvalidEventAuthority),
         ("FlightRequired", FlightRequired),
         ("WithdrawalPending", WithdrawalPending),
+        ("ChildTraderUnusable", ChildTraderUnusable),
+        ("BandNotSupported", BandNotSupported),
     ];
     // Every code from 6000 up to the last one is listed exactly once.
     for (index, (_, error)) in all.iter().enumerate() {
