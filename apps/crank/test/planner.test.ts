@@ -96,15 +96,21 @@ describe("planTick", () => {
     // 4: a pullback policy at a new peak inside the band (state only).
     const peak = entry(4, PULLBACK);
     // Every policy sees one market, so each is set up to behave differently
-    // at $101: 1 has been closed by its native floor (venue flat), 2 already
-    // stepped up and is now over-levered (step down), 3 sits below the band.
+    // at $101: 1 has been closed by its native floor (venue flat), 2 had
+    // stepped up and the price is back below that mark (step down), 3 had
+    // stepped down at 97 and the price is back above that mark (step up).
+    // Only marks resize (D-051).
     const floor = entry(1);
     const down = entry(2, {
       effectiveMultiplier: 1200,
+      upLevel: 1,
+      upMax: 1,
       positionBaseLots: 1_600n,
       lastPrice: ticks(101),
     });
     const up = entry(3, {
+      effectiveMultiplier: 700,
+      latchedLevel: 1,
       positionBaseLots: 700n,
       lastEquity: 100_000_000n,
       lastPrice: ticks(101),

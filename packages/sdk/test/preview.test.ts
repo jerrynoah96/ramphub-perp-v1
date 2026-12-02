@@ -109,14 +109,36 @@ describe("previewStep", () => {
     if (preview.kind === "resize") expect(preview.targetLots).toBe(1_514n);
   });
 
-  it("does nothing inside the band without a new peak", () => {
-    const preview = previewStep(fixturePolicy({ bandBps: 1_000 }), input(99.5));
-    expect(preview.kind).toBe("nothing");
-    expect(rebalanceDue(preview)).toBe(false);
+  it("never resizes between marks, however far leverage drifts (D-051)", () => {
+    // 97.01: leverage about 14.3x, but no mark fired.
+    for (const usd of [99.5, 98, 97.01]) {
+      const preview = previewStep(fixturePolicy(), input(usd));
+      expect(preview.kind).toBe("nothing");
+      expect(rebalanceDue(preview)).toBe(false);
+    }
+  });
+
+  it("caps a late resize far from its mark, like the program", () => {
+    // Same numbers as `a_late_resize_far_from_its_mark_is_capped_to_stay_safe`:
+    // one mark at 97 (7x), no take-profit, stepped down to 505 lots at 97.
+    const policy = fixturePolicy({
+      checkpoints: [{ price: ticks(97), multiplier: 700 }],
+      takeProfitPrice: 0n,
+      effectiveMultiplier: 700,
+      latchedLevel: 1,
+      positionBaseLots: 505n,
+      peakPrice: ticks(100),
+    });
+    const preview = previewStep(policy, input(125, { equity: 211_400_000n }));
+    expect(preview.kind).toBe("resize");
+    if (preview.kind === "resize") {
+      expect(preview.evaluation.multiplier).toBe(1000);
+      expect(preview.targetLots).toBe(693n);
+    }
   });
 
   it("records a new peak without resizing", () => {
-    const preview = previewStep(fixturePolicy({ bandBps: 1_000 }), input(100.5));
+    const preview = previewStep(fixturePolicy(), input(100.5));
     expect(preview.kind).toBe("stateUpdate");
     expect(rebalanceDue(preview)).toBe(true);
   });

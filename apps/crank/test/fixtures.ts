@@ -42,7 +42,7 @@ export function fixturePolicy(overrides: Partial<Policy> = {}): Policy {
     assetId: 0,
     maxMultiplier: 2000,
     recoveryBufferBps: 0,
-    bandBps: 1000,
+    bandBps: 0,
     safetyMarginBps: 200,
     maxSlippageBps: 100,
     maintenanceFactorBps: 0,

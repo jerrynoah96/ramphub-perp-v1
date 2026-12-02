@@ -12,8 +12,10 @@ import {
   evaluate,
   favourableReached,
   newCurve,
-  planResize,
+  planResizeAtMarks,
+  safeMultiplierAt,
   statesEqual,
+  targetNotional,
   type Curve,
   type CurveParams,
   type CurveState,
@@ -135,7 +137,9 @@ export function previewStep(policy: Policy, input: PreviewInput): StepPreview {
   const evaluation = evaluate(curve.value, state, mark, maxMultiplier);
   const equity = input.equity ?? estimateEquity(policy, mark);
   const currentLots = abs(lots);
-  const plan = planResize({
+  // Only the owner's marks change the position (D-051), capped where a
+  // resize far from its zone's check would not survive to the next boundary.
+  const plan = planResizeAtMarks({
     previousMultiplier: state.effectiveMultiplier,
     multiplier: evaluation.multiplier,
     equity,
@@ -144,7 +148,14 @@ export function previewStep(policy: Policy, input: PreviewInput): StepPreview {
     minOrderNotional: pricePerLot,
   });
   if (plan) {
-    const targetLots = plan.targetNotional / pricePerLot;
+    const risk = {
+      maxMultiplier: policy.maxMultiplier,
+      maintenanceFactorBps: policy.maintenanceFactorBps,
+    };
+    const safe = safeMultiplierAt(curve.value, risk, evaluation.state, mark, evaluation.multiplier);
+    const target =
+      safe < evaluation.multiplier ? targetNotional(equity, safe) : plan.targetNotional;
+    const targetLots = target / pricePerLot;
     if (targetLots !== currentLots) {
       if (policy.lastResizeSlot === input.slot) {
         return { kind: "sameSlot", evaluation, targetLots };
