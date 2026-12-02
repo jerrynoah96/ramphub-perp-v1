@@ -258,7 +258,7 @@ export function explainError(error: CurveError, params: CurveParams, market: Uni
       return {
         title: "Rebalancing band is too wide",
         detail: `It can be at most ${formatPercent(MAX_BAND_BPS / 100)}.`,
-        fix: { label: "Use the default", apply: (p) => ({ ...p, bandBps: 1_000 }) },
+        fix: { label: "Remove the band", apply: (p) => ({ ...p, bandBps: 0 }) },
       };
     case "SafetyMarginTooLarge":
       return {

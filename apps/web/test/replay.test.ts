@@ -39,10 +39,11 @@ describe("replay", () => {
     const run = runReplay(flat([100, 100, 100, 100]), 0, SOL, settings());
     expect(run.frames).toHaveLength(4);
     const last = run.frames.at(-1)!.accounts;
-    // 10x is not safe with an 8% stop at a 50% maintenance factor, so the
-    // preset opens lower; the opening pays 3.5 bps of that notional.
+    // The preset opens at the highest leverage that is safe with an 8% stop
+    // at a 50% maintenance factor, at most 10x; the opening pays 3.5 bps of
+    // that notional.
     const leverage = run.leverage / 100;
-    expect(leverage).toBeLessThan(10);
+    expect(leverage).toBeLessThanOrEqual(10);
     const afterFee = 100 - 100 * leverage * 0.00035;
     for (const id of ["normal", "protected", "pullback"] as const) {
       expect(last[id].equity).toBeCloseTo(afterFee, 1);
@@ -65,8 +66,9 @@ describe("replay", () => {
     expect(last.protected.outcome).toBe("stop");
     expect(last.protected.equity).toBeGreaterThan(20);
     expect(last.protected.leverage).toBe(0);
-    // Leverage stepped down on the way.
-    expect(run.summaries.protected.resizes).toBeGreaterThan(2);
+    // Leverage stepped down at its marks on the way, and nowhere else
+    // (D-051).
+    expect(run.summaries.protected.resizes).toBeGreaterThan(0);
     expect(run.frames[6]!.accounts.protected.leverage).toBeLessThan(10);
   });
 

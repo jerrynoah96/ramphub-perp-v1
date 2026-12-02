@@ -262,15 +262,8 @@ export function CurveEditor({
                   onChange={(v) => setParams((p) => ({ ...p, recoveryBufferBps: v }))}
                 />
                 <PercentInput
-                  label="Rebalance band"
-                  info="Your position is resized when its leverage drifts this far from the target. Narrower means more trades and fees."
-                  bps={params.bandBps}
-                  max={5000}
-                  onChange={(v) => setParams((p) => ({ ...p, bandBps: v }))}
-                />
-                <PercentInput
                   label="Safety margin"
-                  info="How far each zone's liquidation price must sit beyond the next level, to survive a price gap between rebalances."
+                  info="How far each zone's liquidation price must sit beyond the next level, to survive a price gap before your leverage steps down."
                   bps={params.safetyMarginBps}
                   max={5000}
                   onChange={(v) => setParams((p) => ({ ...p, safetyMarginBps: v }))}

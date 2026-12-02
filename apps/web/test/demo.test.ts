@@ -4,22 +4,24 @@ import { DEMO_SCENARIOS, demoLeverageProfile, playDemo } from "../lib/demo";
 
 const scenario = (id: string) => DEMO_SCENARIOS.find((s) => s.id === id)!;
 
-// The brief's fixtures: the landing demo must show the same numbers.
+// The brief's fixture paths under the program's rule, resizing only at the
+// owner's marks (D-051): the same numbers as the marks-only scenarios in
+// test-vectors/curve-math.json.
 describe("landing demo", () => {
   it("falls to the stop like scenario A", () => {
     const frames = playDemo(scenario("fall"));
     expect(frames.map((f) => f.protectedEquity.toFixed(2))).toEqual([
       "100.00",
       "90.00",
-      "80.91",
-      "72.65",
-      "67.41",
-      "62.49",
-      "59.21",
-      "56.06",
-      "53.04",
-      "51.31",
-      "49.62",
+      "80.00",
+      "70.00",
+      "64.95",
+      "59.90",
+      "56.74",
+      "53.59",
+      "50.44",
+      "48.79",
+      "47.15",
     ]);
     expect(frames.at(-1)!.normalEquity).toBe(0);
     expect(frames.at(-1)!.outcome).toBe("stop");
@@ -28,15 +30,15 @@ describe("landing demo", () => {
 
   it("rises to the take-profit like scenario B", () => {
     const last = playDemo(scenario("rise")).at(-1)!;
-    expect(last.protectedEquity).toBeCloseTo(310.62, 2);
+    expect(last.protectedEquity).toBeCloseTo(274.74, 2);
     expect(last.normalEquity).toBeCloseTo(200, 2);
     expect(last.outcome).toBe("takeProfit");
   });
 
   it("keeps most of the gain with pullback protection like scenario E", () => {
     const frames = playDemo(scenario("pullback"));
-    expect(Math.max(...frames.map((f) => f.protectedEquity))).toBeCloseTo(239.74, 2);
-    expect(frames.at(-1)!.protectedEquity).toBeCloseTo(146.21, 2);
+    expect(Math.max(...frames.map((f) => f.protectedEquity))).toBeCloseTo(225.09, 2);
+    expect(frames.at(-1)!.protectedEquity).toBeCloseTo(134.76, 2);
     expect(frames.at(-1)!.normalEquity).toBeCloseTo(100, 2);
   });
 });

@@ -6,7 +6,6 @@
  */
 
 import {
-  DEFAULT_BAND_BPS,
   MAX_CHECKPOINTS,
   DEFAULT_RECOVERY_BUFFER_BPS,
   DEFAULT_SAFETY_MARGIN_BPS,
@@ -23,6 +22,9 @@ import {
   type Side,
   type ZoneViolation,
 } from "@ramphub-perp/curve-math";
+
+/** Leverage changes only at the owner's marks, so there is no rebalancing band (D-051). */
+const BAND_BPS = 0;
 
 export type PresetStyle = "conservative" | "balanced" | "aggressive";
 
@@ -220,7 +222,7 @@ export function farthestSafe(
         adverseBoundary: near,
       },
       multiplier,
-      DEFAULT_BAND_BPS,
+      BAND_BPS,
       DEFAULT_SAFETY_MARGIN_BPS,
       risk,
     );
@@ -300,7 +302,7 @@ export function buildPreset(style: PresetStyle, inputs: TradeInputs): Preset {
     takeProfitPrice: takeProfit,
     checkpoints,
     recoveryBufferBps: DEFAULT_RECOVERY_BUFFER_BPS,
-    bandBps: DEFAULT_BAND_BPS,
+    bandBps: BAND_BPS,
     safetyMarginBps: DEFAULT_SAFETY_MARGIN_BPS,
     pullback:
       shape.pullback && hasUp

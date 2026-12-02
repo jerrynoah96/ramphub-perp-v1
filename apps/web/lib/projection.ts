@@ -1,7 +1,8 @@
 /**
  * What a policy would do along a price path: the program's step rules
- * (evaluate, then resize when the band or the multiplier says so, paying the
- * taker fee) applied from any starting state. Mirrors `simulate` in
+ * (evaluate, then resize only when one of the owner's marks changed the
+ * multiplier, capped where a resize would not survive to the zone's next
+ * boundary, paying the taker fee; D-051) applied from any starting state. Mirrors `simulate` in
  * curve-math, which only starts from an open; a test keeps the two equal.
  */
 
@@ -13,8 +14,9 @@ import {
   feeFor,
   initialState,
   notionalForSize,
-  planResize,
+  planResizeAtMarks,
   releaseThreshold,
+  safeMultiplierAt,
   sizeForNotional,
   targetNotional,
   type Curve,
@@ -116,7 +118,7 @@ export function project(input: ProjectionInput, start: Position, path: bigint[])
       break;
     }
     const evaluation = evaluate(curve, state, price, risk.maxMultiplier);
-    const plan = planResize({
+    const plan = planResizeAtMarks({
       previousMultiplier: state.effectiveMultiplier,
       multiplier: evaluation.multiplier,
       equity,
@@ -126,7 +128,10 @@ export function project(input: ProjectionInput, start: Position, path: bigint[])
     });
     let fee = 0n;
     if (plan) {
-      const next = sizeForNotional(plan.targetNotional, price);
+      const safe = safeMultiplierAt(curve, risk, evaluation.state, price, evaluation.multiplier);
+      const target =
+        safe < evaluation.multiplier ? targetNotional(equity, safe) : plan.targetNotional;
+      const next = sizeForNotional(target, price);
       fee = feeFor(absDiff(next, size), price, input.feePpm);
       equity -= fee;
       size = next;

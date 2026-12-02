@@ -335,8 +335,8 @@ function PositionBody({
           </BarStat>
           <BarStat
             label="Leverage now"
-            info={`Position size divided by your money. The crank keeps it within ${(policy.bandBps / 100).toFixed(0)}% of the curve's ${formatLeverage(policy.effectiveMultiplier)}.`}
-            sub={open ? `target ${formatLeverage(live.targetLeverage)}` : undefined}
+            info={`Position size divided by your money. It is set to ${formatLeverage(policy.effectiveMultiplier)} at your last price mark and changes only at your marks; in between it moves with the price.`}
+            sub={open ? `set ${formatLeverage(live.targetLeverage)}` : undefined}
             testId="leverage-now"
           >
             {open ? formatLeverage(live.leverage) : "--"}

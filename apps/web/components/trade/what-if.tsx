@@ -106,7 +106,7 @@ export function WhatIf({
           label="Leverage"
           a={result.protected.outcome ? "Closed" : formatLeverage(result.protected.leverage)}
           b={result.normal.liquidated ? "--" : formatLeverage(result.normal.leverage)}
-          info="How many times your money the position is worth. Ramphub changes it as price moves; a normal perp's drifts on its own."
+          info="How many times your money the position is worth. Ramphub resets it at your price marks and lets it move with the price in between; a normal perp's only moves with the price."
         />
         <Row
           label="Position size"
