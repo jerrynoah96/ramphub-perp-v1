@@ -493,6 +493,7 @@ export function OrderTicket({
           <button
             type="button"
             onClick={onCustomize}
+            data-tour="customize"
             className={cn(linkButton, "inline-flex items-center gap-1")}
           >
             <SlidersHorizontal className="h-3 w-3" aria-hidden />

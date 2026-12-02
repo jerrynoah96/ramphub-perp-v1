@@ -2,21 +2,25 @@
 
 import { X } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 
 import { Button } from "../ui/button";
 import { cn, focusRing } from "../ui/cn";
 
-/** Set once the tour has been finished or skipped. */
+/** Set once the trade page's tour has been finished or skipped. */
 export const TOUR_KEY = "bp-tour-done";
+/** Set once the curve editor's tour has been finished or skipped. */
+export const EDITOR_TOUR_KEY = "bp-editor-tour-done";
 
-interface TourStep {
+export interface TourStep {
   /** `data-tour` value of the element the step points at. */
   target: string;
   title: string;
   body: string;
 }
 
-const STEPS: TourStep[] = [
+/** The trade page: the curve, the floor, the worst case, and where to edit the curve. */
+export const TRADE_STEPS: TourStep[] = [
   {
     target: "curve",
     title: "Your leverage curve",
@@ -32,36 +36,73 @@ const STEPS: TourStep[] = [
     title: "The worst case",
     body: "About what you'd leave with if price went straight to your stop from here, after fees. It updates as you change anything.",
   },
+  {
+    target: "customize",
+    title: "Make it yours",
+    body: "Customize opens the curve editor, where you choose the prices at which your leverage changes and what it changes to. It has its own short tour.",
+  },
 ];
 
-function tourDone(): boolean {
+/** Inside the curve editor: how to read it and how to change it. */
+export const EDITOR_STEPS: TourStep[] = [
+  {
+    target: "editor-chart",
+    title: "Reading the curve",
+    body: "Price runs left to right; the line's height is your leverage at that price. Blue steps are protection: leverage drops as price falls toward your stop (orange). Purple steps are boost: leverage grows as the trade goes your way.",
+  },
+  {
+    target: "editor-chart",
+    title: "Moving a level",
+    body: "Each circle is a price where your leverage changes. Drag it left or right to move that price. Click any flat step to select it; the selected zone is outlined.",
+  },
+  {
+    target: "editor-zone",
+    title: "Setting a zone's leverage",
+    body: "This is the selected zone. Use − and + to change its leverage. When a level is selected you can remove it here.",
+  },
+  {
+    target: "editor-add",
+    title: "Adding a level",
+    body: "+ Protection adds another step down below your entry. + Boost adds another step up above it.",
+  },
+  {
+    target: "editor-summary",
+    title: "In plain words",
+    body: "Every rule your curve sets, written out, and it updates as you edit. If a zone could be liquidated before its next level, a red box under the chart says so, with a one-click fix.",
+  },
+];
+
+function tourDone(key: string): boolean {
   try {
-    return localStorage.getItem(TOUR_KEY) === "1";
+    return localStorage.getItem(key) === "1";
   } catch {
     return true;
   }
 }
 
-function rememberDone() {
+function rememberDone(key: string) {
   try {
-    localStorage.setItem(TOUR_KEY, "1");
+    localStorage.setItem(key, "1");
   } catch {
     // Private mode: the tour shows again next time.
   }
 }
 
-/** Opens the tour on the first visit; `replay` opens it again on demand. */
-export function useTour() {
+/**
+ * Opens the tour the first time `active` is true (the page is shown, or the
+ * editor opened); `replay` opens it again on demand.
+ */
+export function useTour(key: string = TOUR_KEY, active = true) {
   const [open, setOpen] = useState(false);
   useEffect(() => {
-    if (tourDone()) return;
+    if (!active || tourDone(key)) return;
     const timer = setTimeout(() => setOpen(true), 400);
     return () => clearTimeout(timer);
-  }, []);
+  }, [key, active]);
   const close = useCallback(() => {
-    rememberDone();
+    rememberDone(key);
     setOpen(false);
-  }, []);
+  }, [key]);
   return { open, close, replay: useCallback(() => setOpen(true), []) };
 }
 
@@ -73,24 +114,37 @@ interface Box {
 }
 
 /**
- * A three-step introduction to the curve, the floor and the worst-case
- * number, pointing at each in the order ticket. Skippable; not shown again
- * once finished or skipped.
+ * A short tour pointing at one element after another. Skippable; not shown
+ * again once finished or skipped. When the steps are inside a dialog, the
+ * tour is drawn inside that dialog so it stays usable there.
  */
-export function GuidedTour({ open, onClose }: { open: boolean; onClose: () => void }) {
+export function GuidedTour({
+  open,
+  onClose,
+  steps = TRADE_STEPS,
+}: {
+  open: boolean;
+  onClose: () => void;
+  steps?: TourStep[];
+}) {
   const [index, setIndex] = useState(0);
   const [box, setBox] = useState<Box | null>(null);
+  const [frame, setFrame] = useState<HTMLElement | null>(null);
   const card = useRef<HTMLDivElement>(null);
-  const step = STEPS[index]!;
-  const last = index === STEPS.length - 1;
+  const step = steps[Math.min(index, steps.length - 1)]!;
+  const last = index >= steps.length - 1;
 
   useLayoutEffect(() => {
     if (!open) return;
     const el = document.querySelector<HTMLElement>(`[data-tour="${step.target}"]`);
     if (!el) return;
-    el.scrollIntoView({ block: "center", behavior: "instant" as ScrollBehavior });
+    const dialog = el.closest<HTMLElement>('[role="dialog"]');
+    // On a phone the card goes above the target, so the target goes low.
+    const narrow = window.innerWidth < 640;
+    el.scrollIntoView({ block: narrow ? "end" : "center", behavior: "instant" as ScrollBehavior });
     const measure = () => {
       const r = el.getBoundingClientRect();
+      setFrame(dialog);
       setBox({ top: r.top, left: r.left, width: r.width, height: r.height });
     };
     measure();
@@ -114,38 +168,67 @@ export function GuidedTour({ open, onClose }: { open: boolean; onClose: () => vo
     setIndex(0);
     onClose();
   };
-  // Beside the target on wide screens, otherwise above or below it.
-  const viewportW = typeof window === "undefined" ? 1280 : window.innerWidth;
-  const viewportH = typeof window === "undefined" ? 800 : window.innerHeight;
-  const width = Math.min(320, viewportW - 32);
+  // Placed within the window, or within the dialog the steps are in, whose
+  // own coordinates (and scroll) the tour is then drawn in.
+  const bounds = frame
+    ? frame.getBoundingClientRect()
+    : {
+        left: 0,
+        top: 0,
+        width: typeof window === "undefined" ? 1280 : window.innerWidth,
+        height: typeof window === "undefined" ? 800 : window.innerHeight,
+      };
+  const shiftX = frame ? -bounds.left - frame.clientLeft : 0;
+  const shiftY = frame ? -bounds.top - frame.clientTop + frame.scrollTop : 0;
+  const target = { ...box, left: box.left - bounds.left, top: box.top - bounds.top };
+  const width = Math.min(320, bounds.width - 32);
+  const cardH = 260;
   const pad = 6;
-  let style: React.CSSProperties;
-  if (box.left > width + 32) {
-    style = {
-      left: box.left - width - 16,
-      top: Math.min(Math.max(16, box.top), viewportH - 220),
+  // Beside the target when there is room, otherwise below or above it,
+  // lined up with it. Above, the card's bottom edge sits just over the
+  // target whatever its height.
+  let place: { left: number; top: number; above?: boolean };
+  const under = Math.min(
+    Math.max(16, target.left + (target.width - width) / 2),
+    bounds.width - width - 16,
+  );
+  if (target.left > width + 32) {
+    place = {
+      left: target.left - width - 16,
+      top: Math.min(Math.max(16, target.top), bounds.height - cardH),
     };
-  } else if (box.top + box.height + 220 < viewportH) {
-    style = {
-      left: 16 + Math.max(0, (viewportW - 32 - width) / 2),
-      top: box.top + box.height + 12,
+  } else if (bounds.width - target.left - target.width > width + 32) {
+    place = {
+      left: target.left + target.width + 16,
+      top: Math.min(Math.max(16, target.top), bounds.height - cardH),
     };
+  } else if (target.top + target.height + cardH < bounds.height) {
+    place = { left: under, top: target.top + target.height + 12 };
+  } else if (target.top - 12 - cardH >= 16) {
+    place = { left: under, top: target.top - 12, above: true };
   } else {
-    style = {
-      left: 16 + Math.max(0, (viewportW - 32 - width) / 2),
-      top: Math.max(16, box.top - 212),
-    };
+    // No room either side (a tall target on a phone): pinned to the bottom,
+    // fully visible, over the lower part of the target.
+    place = { left: under, top: bounds.height - 16, above: true };
   }
+  const position = frame ? "absolute" : "fixed";
+  const style: React.CSSProperties = {
+    position,
+    left: place.left + bounds.left + shiftX,
+    top: place.top + bounds.top + shiftY,
+    ...(place.above ? { transform: "translateY(-100%)" } : {}),
+  };
 
-  return (
+  const tour = (
     <>
       {/* Spotlight around the target; the page stays usable. */}
       <div
         aria-hidden
-        className="pointer-events-none fixed z-40 rounded-lg ring-2 ring-ring transition-all duration-200"
+        className="pointer-events-none z-40 rounded-lg ring-2 ring-ring transition-all duration-200"
         style={{
-          top: box.top - pad,
-          left: box.left - pad,
+          position,
+          top: box.top - pad + shiftY,
+          left: box.left - pad + shiftX,
           width: box.width + pad * 2,
           height: box.height + pad * 2,
           boxShadow: "0 0 0 9999px rgb(0 0 0 / 0.45)",
@@ -163,13 +246,13 @@ export function GuidedTour({ open, onClose }: { open: boolean; onClose: () => vo
           if (e.key === "ArrowRight" && !last) setIndex(index + 1);
           if (e.key === "ArrowLeft" && index > 0) setIndex(index - 1);
         }}
-        className="fixed z-50 flex flex-col gap-3 rounded-lg border border-border bg-popover p-4 text-popover-foreground shadow-xl outline-none"
+        className="z-50 flex flex-col gap-3 rounded-lg border border-border bg-popover p-4 text-popover-foreground shadow-xl outline-none"
         style={{ ...style, width }}
       >
         <div className="flex items-start justify-between gap-3">
           <div className="flex flex-col gap-0.5">
             <span className="text-[11px] text-muted-foreground">
-              {index + 1} of {STEPS.length}
+              {index + 1} of {steps.length}
             </span>
             <h2 id="tour-title" className="text-[15px] font-semibold">
               {step.title}
@@ -205,4 +288,5 @@ export function GuidedTour({ open, onClose }: { open: boolean; onClose: () => vo
       </div>
     </>
   );
+  return frame ? createPortal(tour, frame) : tour;
 }

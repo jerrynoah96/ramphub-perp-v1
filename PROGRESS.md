@@ -211,6 +211,11 @@ floor resized each time, close, money back, savings report) is covered by
   (Phoenix copies the parent's preferences onto the child); every suite
   passes on the new binaries; `scripts/phoenix-programs.mjs` and a daily
   workflow flag the next change to Phoenix's programs.
+- Curve editor tour (2026-11-07): the trade page's tour gains a fourth step
+  pointing at Customize, and the curve editor has its own five-step tour the
+  first time it opens (reading the curve, moving a level, a zone's leverage,
+  adding a level, the plain-words summary), replayable from "How this
+  works". On phones the card never covers its target's title or itself.
 - Google sign-in (D-055, 2026-11-07): "Continue with Google" through Privy
   creates a Solana wallet for users without one; browser wallets still
   connect the same way. "Add funds" and "Export wallet key" in the account

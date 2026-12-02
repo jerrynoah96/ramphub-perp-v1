@@ -1,7 +1,7 @@
 "use client";
 
 import { collectViolations, newCurve, validate, type CurveParams } from "@ramphub-perp/curve-math";
-import { AlertTriangle, Minus, Plus, ShieldCheck, Trash2 } from "lucide-react";
+import { AlertTriangle, HelpCircle, Minus, Plus, ShieldCheck, Trash2 } from "lucide-react";
 import { useMemo, useState } from "react";
 
 import {
@@ -21,6 +21,7 @@ import { deriveTrade, type Draft } from "@/lib/trade";
 import { CurveChart } from "../charts/curve-chart";
 import { Button } from "../ui/button";
 import { cn } from "../ui/cn";
+import { EDITOR_STEPS, EDITOR_TOUR_KEY, GuidedTour, useTour } from "../terminal/guided-tour";
 import { Dialog, DialogContent } from "../ui/dialog";
 import { Info } from "../ui/info";
 import { WhatIf } from "./what-if";
@@ -103,6 +104,8 @@ export function CurveEditor({
   const [selected, setSelected] = useState<ZoneKey>("start");
   const [probe, setProbe] = useState<bigint | null>(null);
   const risk = marketRisk(market);
+  // Its own short tour, the first time the editor opens.
+  const tour = useTour(EDITOR_TOUR_KEY, open);
 
   const result = useMemo(() => validate(params, risk), [params, risk]);
   const violations = useMemo(() => {
@@ -128,7 +131,14 @@ export function CurveEditor({
     setParams((p) => setZoneMultiplier(p, selected, multiplier + delta, risk.maxMultiplier));
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        // Leaving the editor mid-tour counts as skipping it.
+        if (!next && tour.open) tour.close();
+        onOpenChange(next);
+      }}
+    >
       <DialogContent
         wide
         title="Your leverage curve"
@@ -136,18 +146,28 @@ export function CurveEditor({
       >
         <div className="grid gap-5 lg:grid-cols-[1fr_18rem]">
           <div className="flex min-w-0 flex-col gap-4">
-            <CurveChart
-              params={params}
-              market={market}
-              risk={risk}
-              markPrice={market.markPriceTicks}
-              probePrice={probe}
-              violations={violations}
-              selectedZone={selected}
-              onSelectZone={setSelected}
-              onMoveCheckpoint={(index, price) => setParams((p) => moveCheckpoint(p, index, price))}
-              height={280}
-            />
+            <div className="-mb-2 flex justify-end">
+              <Button variant="ghost" size="sm" onClick={tour.replay}>
+                <HelpCircle className="h-4 w-4" aria-hidden />
+                How this works
+              </Button>
+            </div>
+            <div data-tour="editor-chart">
+              <CurveChart
+                params={params}
+                market={market}
+                risk={risk}
+                markPrice={market.markPriceTicks}
+                probePrice={probe}
+                violations={violations}
+                selectedZone={selected}
+                onSelectZone={setSelected}
+                onMoveCheckpoint={(index, price) =>
+                  setParams((p) => moveCheckpoint(p, index, price))
+                }
+                height={280}
+              />
+            </div>
             {explanation ? (
               <div
                 role="alert"
@@ -179,7 +199,11 @@ export function CurveEditor({
           </div>
 
           <div className="flex flex-col gap-4">
-            <section aria-label="Selected zone" className="rounded-lg border border-border p-3">
+            <section
+              aria-label="Selected zone"
+              data-tour="editor-zone"
+              className="rounded-lg border border-border p-3"
+            >
               <p className="mb-2 text-sm font-medium">{zoneTitle(params, selected, market)}</p>
               <div className="flex items-center gap-2">
                 <Button
@@ -221,7 +245,7 @@ export function CurveEditor({
               )}
             </section>
 
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-2 gap-2" data-tour="editor-add">
               <Button
                 variant="outline"
                 size="sm"
@@ -243,6 +267,7 @@ export function CurveEditor({
             <ul
               className="flex flex-col gap-1.5 text-xs leading-5"
               aria-label="What this curve does"
+              data-tour="editor-summary"
             >
               {sentences.map((s, i) => (
                 <li key={i} className={cn(TONE_TEXT[s.tone])}>
@@ -368,6 +393,7 @@ export function CurveEditor({
             </div>
           </div>
         </div>
+        <GuidedTour open={tour.open} onClose={tour.close} steps={EDITOR_STEPS} />
       </DialogContent>
     </Dialog>
   );

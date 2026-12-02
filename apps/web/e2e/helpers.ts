@@ -35,11 +35,12 @@ export async function connect(page: Page) {
   ).toBeVisible();
 }
 
-/** Mark the first-run tour as seen (for tests about something else). */
+/** Mark the first-run tours (trade page and curve editor) as seen. */
 export async function noTour(page: Page) {
   await page.addInitScript(() => {
     try {
       localStorage.setItem("bp-tour-done", "1");
+      localStorage.setItem("bp-editor-tour-done", "1");
     } catch {
       // ignore
     }
