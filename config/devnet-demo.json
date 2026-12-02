@@ -1,0 +1,48 @@
+{
+  "cluster": "devnet",
+  "venue": "stub",
+  "rpcUrl": "https://api.devnet.solana.com",
+  "programId": "4P8KChwCuzxBiS39RGLYQNtZd3eAGZ4d3Bhp46EqdsrV",
+  "admin": "HirN9715tSF4QjH8xtwwN3DqaPjMXpSYVSbiWVF6DwRb",
+  "usdcMint": "8D2DHHefNbVhsEYc1PFYBneXGRjRtb2qToK9a9cEFGqA",
+  "usdcDecimals": 6,
+  "maxPriceAgeSlots": "150",
+  "markets": [
+    {
+      "symbol": "SOL",
+      "marketId": "0",
+      "assetId": 0,
+      "address": "GBJmfb7qQp4TiVYaVFQzqt4zFs8YduMtY6GEfRqRxTrs",
+      "vault": "GCyoqA7f1jEnraHE1fQVf4yj5ta6Dm659cd7ZVgGgEPy",
+      "tickSize": "100",
+      "baseLotDecimals": 2,
+      "maxLeverage": 25,
+      "maintenanceFactorBps": 5000,
+      "takerFeePpm": 350
+    },
+    {
+      "symbol": "BTC",
+      "marketId": "1",
+      "assetId": 1,
+      "address": "BjtPdpK3mhnGGPGWgwqTA9ktSysaitpfrPWY7JPbHVzV",
+      "vault": "GfnmHM4y934wxC4mcgq4iMEBVRxowAmxwNesnPrFB9zS",
+      "tickSize": "100",
+      "baseLotDecimals": 4,
+      "maxLeverage": 40,
+      "maintenanceFactorBps": 5000,
+      "takerFeePpm": 350
+    },
+    {
+      "symbol": "ETH",
+      "marketId": "2",
+      "assetId": 2,
+      "address": "Zii6Zdd2yJ7EAeEjwEC7stoxCkdg3wPko2Rb9t4QW5Z",
+      "vault": "DhzaL67UiKCKAcQxSSeZZDk8f2KN75sP7xyuakovXEKp",
+      "tickSize": "100",
+      "baseLotDecimals": 3,
+      "maxLeverage": 25,
+      "maintenanceFactorBps": 5000,
+      "takerFeePpm": 350
+    }
+  ]
+}
