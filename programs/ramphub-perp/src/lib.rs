@@ -34,7 +34,15 @@ use crate::error::RamphubError;
 #[cfg(all(feature = "phoenix-beta", feature = "stub-venue"))]
 compile_error!("the phoenix-beta and stub-venue features are exclusive");
 
+#[cfg(not(feature = "devnet-demo"))]
 pinocchio_pubkey::declare_id!("i7AHKM62Pzuxq1sAPQ3dDFVcG441BWxSXoejJcHWPpc");
+
+/// The devnet demo's own program id (`--features devnet-demo`, D-058): the
+/// simulated venue on devnet, where Phoenix does not exist. Never mainnet.
+#[cfg(feature = "devnet-demo")]
+pub const DEVNET_DEMO_ID: &str = "4P8KChwCuzxBiS39RGLYQNtZd3eAGZ4d3Bhp46EqdsrV";
+#[cfg(feature = "devnet-demo")]
+pinocchio_pubkey::declare_id!(DEVNET_DEMO_ID);
 
 #[cfg(not(feature = "no-entrypoint"))]
 pinocchio::entrypoint!(process_instruction);

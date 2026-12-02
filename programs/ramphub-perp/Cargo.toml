@@ -15,8 +15,11 @@ crate-type = ["cdylib", "lib"]
 default = []
 # Replaces the Phoenix venue with an in-program simulated exchange so every
 # instruction can be tested without the Phoenix protocol binaries. Never
-# deploy a build with this feature.
+# deploy a build with this feature, except as `devnet-demo`.
 stub-venue = []
+# The simulated venue under its own program id, for the public demo on devnet
+# (Phoenix is not on devnet; D-058). Never mainnet.
+devnet-demo = ["stub-venue"]
 # Points the Phoenix venue at Phoenix's beta deployment on mainnet (program
 # phDEVv4…, test USDC DPTST…) instead of production (D-041). For a beta
 # deployment under its own program id only.
