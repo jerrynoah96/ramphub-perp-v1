@@ -146,7 +146,31 @@ pub fn step(
     // not fill (a gap past its execution bound, or no executor). Close it here
     // with the policy's normal slippage bound.
     if side.adverse_reached(mark, policy.stop_price) {
-        return close_past_stop(policy, ctx, side, mark, lots_before, &market, event);
+        return close_past_trigger(
+            policy,
+            ctx,
+            side,
+            mark,
+            lots_before,
+            &market,
+            event,
+            StepAction::FloorHit,
+        );
+    }
+    // The same at or past the take-profit: the native take-profit missed (a
+    // gap past its slippage bound), and the owner asked to be out here
+    // (REVIEW.md L-5).
+    if policy.take_profit_price != 0 && side.favourable_reached(mark, policy.take_profit_price) {
+        return close_past_trigger(
+            policy,
+            ctx,
+            side,
+            mark,
+            lots_before,
+            &market,
+            event,
+            StepAction::TakeProfitHit,
+        );
     }
 
     let curve = policy.curve().map_err(curve_error)?;
@@ -245,10 +269,12 @@ pub fn step(
     finish(policy, event, action, resized, fill_share)
 }
 
-/// Close the whole position with a reduce-only order. Fully closed: the
-/// floor is recorded as hit and the owner takes over. Partly filled (thin
-/// book): the remainder keeps a native floor and the next step tries again.
-fn close_past_stop(
+/// Close the whole position with a reduce-only order, past the stop or the
+/// take-profit (`closed`). Fully closed: the trigger is recorded as hit and
+/// the owner takes over. Partly filled (thin book): the remainder keeps a
+/// native floor and the next step tries again.
+#[allow(clippy::too_many_arguments)]
+fn close_past_trigger(
     policy: &mut Policy,
     ctx: &StepContext<'_, '_>,
     side: Side,
@@ -256,6 +282,7 @@ fn close_past_stop(
     lots_before: i64,
     market: &MarketSnapshot,
     mut event: StepEvent,
+    closed: StepAction,
 ) -> Result<StepOutcome, ProgramError> {
     if policy.last_resize_slot == ctx.clock.slot {
         return Err(RamphubError::AlreadyResizedThisSlot.into());
@@ -279,7 +306,7 @@ fn close_past_stop(
     let action = if lots_after == 0 {
         ctx.venue.cancel_floor(ctx.authority, ctx.signer)?;
         policy.status = PolicyStatus::Closing as u8;
-        StepAction::FloorHit
+        closed
     } else {
         ctx.venue.set_floor(
             ctx.payer,

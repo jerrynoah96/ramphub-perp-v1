@@ -292,3 +292,23 @@ fn a_price_jittering_on_an_up_level_resizes_once_each_way() {
     assert_eq!(back.action, StepAction::StepUp as u8);
     assert_eq!(back.multiplier_after, 1200);
 }
+
+/// REVIEW.md L-5: at or past the take-profit with the position still open
+/// (the native take-profit missed), the next rebalance closes it.
+#[test]
+fn rebalance_closes_past_the_take_profit_when_it_did_not_fire() {
+    let (mut h, _owner, keys, crank) = setup(fixture_curve());
+    let event = move_and_rebalance(&mut h, &keys, &crank, ticks(110.5));
+    assert_eq!(event.action, StepAction::TakeProfitHit as u8);
+    assert_eq!(event.base_lots_after, 0);
+    assert!(event.tip_paid > 0);
+    let policy = h.policy(&keys.policy);
+    assert_eq!(policy.position_base_lots, 0);
+    assert_eq!(
+        policy.status(),
+        Some(ramphub_perp::state::policy::PolicyStatus::Closing)
+    );
+    let trader = h.stub_trader(&keys.trader);
+    assert_eq!(trader.base_lots, 0);
+    assert_eq!(trader.floor_active, 0, "floor cancelled");
+}

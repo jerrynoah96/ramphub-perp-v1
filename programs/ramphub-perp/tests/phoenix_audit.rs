@@ -365,3 +365,29 @@ fn the_native_stop_executes_no_further_than_liquidation() {
         "no fill beyond the bound"
     );
 }
+
+/// REVIEW.md L-5: past the take-profit with the position still open (the
+/// native take-profit missed), the next rebalance takes the profit itself.
+#[test]
+fn rebalance_takes_profit_past_the_take_profit_when_it_did_not_fire() {
+    use ramphub_perp::events::StepAction;
+    let Some(mut h) = PhoenixHarness::setup("SOL") else {
+        return;
+    };
+    let (keys, _) = h.open_policy("owner-tp", COLLATERAL, h.long_curve(ENTRY));
+    let asset = h.policy(&keys).asset_id;
+    let price = ENTRY * 1.11;
+    h.quote_around(price, 100.0);
+    h.move_price(price);
+    let meta = expect_ok(h.crank(&keys));
+    let event = step_events(&meta)[0];
+    assert_eq!(event.action, StepAction::TakeProfitHit as u8);
+    assert_eq!(event.base_lots_after, 0);
+    assert!(event.tip_paid > 0);
+    assert_eq!(h.child_lots(&keys, asset), 0);
+    assert!(h.active_conditionals(&keys).is_empty(), "floor cancelled");
+    assert_eq!(
+        h.policy(&keys).status(),
+        Some(ramphub_perp::state::policy::PolicyStatus::Closing)
+    );
+}
