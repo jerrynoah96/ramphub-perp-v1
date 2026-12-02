@@ -1,0 +1,23 @@
+# Daily: has Phoenix changed its programs on mainnet (D-054)? Read-only; it
+# fails when the deployed code no longer matches config/phoenix-programs.json,
+# which means re-running scripts/test-integration.sh against the new binaries.
+name: phoenix-watch
+
+on:
+  schedule:
+    - cron: "17 6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 22
+      - run: node scripts/phoenix-programs.mjs
