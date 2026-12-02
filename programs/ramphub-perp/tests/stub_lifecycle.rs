@@ -385,3 +385,49 @@ fn short_policy_mirrors_the_curve() {
     expect_ok(h.send(&[ix], &[&owner.keypair]));
     assert_eq!(h.token_balance(&owner.usdc), 970 * USDC);
 }
+
+#[test]
+fn policy_slippage_is_capped_at_three_percent_and_the_owner_close_at_ten() {
+    // A permissionless caller can sandwich its own call up to the policy's
+    // slippage, so that is capped tighter than the owner's own close
+    // (REVIEW.md L-6).
+    use ramphub_perp::instructions::create_policy::{MAX_POLICY_SLIPPAGE_BPS, MAX_SLIPPAGE_BPS};
+    let mut h = Harness::new(MarketConfig::default());
+    let owner = h.new_owner(1_000 * USDC);
+    let mut params = create_params(1, 100 * USDC, fixture_curve());
+    params.max_slippage_bps = MAX_POLICY_SLIPPAGE_BPS + 1;
+    let ix = h.create_policy_ix(&owner.pubkey(), &owner.usdc, &params);
+    expect_error(
+        h.send(&[ix], &[&owner.keypair]),
+        RamphubError::SlippageTooHigh as u32,
+    );
+    params.max_slippage_bps = MAX_POLICY_SLIPPAGE_BPS;
+    let keys = h.open(&owner, &params);
+
+    let edit = |max_slippage_bps| UpdateCurveParams {
+        curve: fixture_curve(),
+        max_slippage_bps,
+        tip_lamports: 5_000,
+        venue: VenueParams::default(),
+    };
+    let ix = h.update_curve_ix(&owner.pubkey(), &keys, &edit(MAX_POLICY_SLIPPAGE_BPS + 1));
+    expect_error(
+        h.send(&[ix], &[&owner.keypair]),
+        RamphubError::SlippageTooHigh as u32,
+    );
+    h.advance_slots(1);
+    h.set_price(ticks(100.0));
+    let ix = h.update_curve_ix(&owner.pubkey(), &keys, &edit(MAX_POLICY_SLIPPAGE_BPS));
+    expect_ok(h.send(&[ix], &[&owner.keypair]));
+
+    // The owner's close still accepts up to 10%.
+    h.advance_slots(1);
+    h.set_price(ticks(100.0));
+    let ix = h.close_policy_ix(&owner.pubkey(), &keys, &owner.usdc, MAX_SLIPPAGE_BPS + 1);
+    expect_error(
+        h.send(&[ix], &[&owner.keypair]),
+        RamphubError::SlippageTooHigh as u32,
+    );
+    let ix = h.close_policy_ix(&owner.pubkey(), &keys, &owner.usdc, MAX_SLIPPAGE_BPS);
+    expect_ok(h.send(&[ix], &[&owner.keypair]));
+}

@@ -12,6 +12,8 @@ import {
   INSTRUCTION_DISCRIMINATORS,
   POLICY_OFFSETS,
   POLICY_SIZE,
+  MAX_POLICY_SLIPPAGE_BPS,
+  MAX_SLIPPAGE_BPS,
   PROGRAM_ERRORS,
   PROGRAM_ID,
   STEP_EVENT_DISCRIMINATOR,
@@ -133,6 +135,13 @@ describe("program identity", () => {
       Object.entries(PROGRAM_ERRORS).map(([name, { code }]) => [name, code]),
     );
     expect(ours).toEqual(vectors.errors);
+  });
+});
+
+describe("limits", () => {
+  it("slippage caps match the program", () => {
+    expect(MAX_SLIPPAGE_BPS).toBe(vectors.limits.maxSlippageBps);
+    expect(MAX_POLICY_SLIPPAGE_BPS).toBe(vectors.limits.maxPolicySlippageBps);
   });
 });
 

@@ -46,8 +46,13 @@ use crate::state::policy::{POLICY_VERSION, Policy, PolicyStatus};
 use crate::state::{init_mut, load};
 use crate::venue::{FloorRequest, OrderRequest, Venue, VenueMode};
 
-/// Upper bound on the slippage an owner may accept (10%).
+/// Upper bound on the slippage an owner may accept on their own close (10%).
 pub const MAX_SLIPPAGE_BPS: u16 = 1_000;
+
+/// Upper bound on a policy's slippage (3%). It bounds every order a
+/// permissionless caller can trigger, and such a caller can sandwich its own
+/// call up to that bound (REVIEW.md L-6, D-049).
+pub const MAX_POLICY_SLIPPAGE_BPS: u16 = 300;
 
 pub fn process(accounts: &[AccountInfo], data: &[u8]) -> ProgramResult {
     let params: CreatePolicyParams = parse(data)?;
@@ -90,7 +95,7 @@ pub fn process(accounts: &[AccountInfo], data: &[u8]) -> ProgramResult {
     if params.collateral == 0 {
         return Err(RamphubError::InvalidAmount.into());
     }
-    if params.max_slippage_bps == 0 || params.max_slippage_bps > MAX_SLIPPAGE_BPS {
+    if params.max_slippage_bps == 0 || params.max_slippage_bps > MAX_POLICY_SLIPPAGE_BPS {
         return Err(RamphubError::SlippageTooHigh.into());
     }
 

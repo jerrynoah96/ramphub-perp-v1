@@ -571,6 +571,11 @@ fn vectors() -> Value {
             "event": { "step": hex(&event::STEP) },
         },
         "errors": errors(),
+        "limits": {
+            "maxSlippageBps": ramphub_perp::instructions::create_policy::MAX_SLIPPAGE_BPS,
+            "maxPolicySlippageBps":
+                ramphub_perp::instructions::create_policy::MAX_POLICY_SLIPPAGE_BPS,
+        },
         "layouts": {
             "policy": {
                 "size": std::mem::size_of::<Policy>(),

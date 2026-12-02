@@ -53,8 +53,13 @@ export const STEP_EVENT_SIZE = 128;
 export const MAX_CHECKPOINTS = 16;
 /** Highest builder fee the admin can configure. */
 export const MAX_FLIGHT_FEE_BPS = 10;
-/** Highest slippage an owner may accept. */
+/** Highest slippage an owner may accept on their own close. */
 export const MAX_SLIPPAGE_BPS = 1_000;
+/**
+ * Highest slippage a policy may store. It bounds every order a
+ * permissionless caller can trigger (REVIEW.md L-6).
+ */
+export const MAX_POLICY_SLIPPAGE_BPS = 300;
 
 export enum PolicyStatus {
   Active = 0,

@@ -30,7 +30,7 @@ use crate::discriminator::account;
 use crate::engine::{StepContext, StepMode, fresh_market, step};
 use crate::error::{RamphubError, curve_error};
 use crate::events::emit;
-use crate::instructions::create_policy::MAX_SLIPPAGE_BPS;
+use crate::instructions::create_policy::MAX_POLICY_SLIPPAGE_BPS;
 use crate::params::{UpdateCurveParams, parse};
 use crate::pda::{AUTHORITY_SEED, CONFIG_SEED};
 use crate::state::config::Config;
@@ -55,7 +55,7 @@ pub fn process(accounts: &[AccountInfo], data: &[u8]) -> ProgramResult {
     };
     require_signer(owner)?;
     require_system_program(system_program)?;
-    if params.max_slippage_bps == 0 || params.max_slippage_bps > MAX_SLIPPAGE_BPS {
+    if params.max_slippage_bps == 0 || params.max_slippage_bps > MAX_POLICY_SLIPPAGE_BPS {
         return Err(RamphubError::SlippageTooHigh.into());
     }
 

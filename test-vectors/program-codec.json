@@ -238,6 +238,10 @@
       "size": 128
     }
   },
+  "limits": {
+    "maxPolicySlippageBps": 300,
+    "maxSlippageBps": 1000
+  },
   "params": {
     "closePolicy": {
       "hex": "2c0103020101",
