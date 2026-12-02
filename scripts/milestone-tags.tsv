@@ -6,3 +6,4 @@ v0.4-flight	4e2dc2bd0d8fcb6f14b32cc328c53dbd60742abd	Milestone 5: Flight routing
 v0.5-crank-indexer	827c61d6da7e20a2754cff5c9c1ff8eb466b6524	Milestone 6: permissionless crank, local cluster, admin tooling and read-only indexer
 v0.6-frontend	ea5b520c4c1c516137baa31ec4b33c2052712f5a	Milestone 7: frontend (terminal, positions, landing, tour, order book)
 v0.7-usability	3b84ae8c87afb61bcef2d73143f0fd7a601fc0bf	Milestone 9: usability acceptance tests, accessibility and polish
+v0.8-replay	e7245af7da665e94b9a2fffea9ce9aca92aa3e75	Milestone 8: replay page on real Phoenix price history
