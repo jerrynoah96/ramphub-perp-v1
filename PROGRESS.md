@@ -211,6 +211,10 @@ floor resized each time, close, money back, savings report) is covered by
   (Phoenix copies the parent's preferences onto the child); every suite
   passes on the new binaries; `scripts/phoenix-programs.mjs` and a daily
   workflow flag the next change to Phoenix's programs.
+- Google sign-in (D-055, 2026-11-07): "Continue with Google" through Privy
+  creates a Solana wallet for users without one; browser wallets still
+  connect the same way. "Add funds" and "Export wallet key" in the account
+  menu. Waits on Google being enabled in Privy's dashboard (B-009).
 - Internal security review (`REVIEW.md`): 2 high, 4 medium and 8 low
   findings plus hardening items, each reproduced or checked on Phoenix's
   binaries. All fixed with regression tests (D-043 to D-050), except L-6,
@@ -233,13 +237,14 @@ floor resized each time, close, money back, savings report) is covered by
 | Mainnet smoke-test script ready, run with approval or listed in BLOCKERS.md                                                                                                     | Ready, listed as B-007 (rehearsed locally)                                                                                                                             |
 | No instruction lets anyone but the owner withdraw; THREAT_MODEL.md documents every trust assumption                                                                             | Done                                                                                                                                                                   |
 | Frequent, well-described commits, all by jerrynoah96, no attribution trailers                                                                                                   | Done (checked before every push)                                                                                                                                       |
-| PROGRESS.md complete; BLOCKERS.md lists what needs the owner; DECISIONS.md explains the tradeoffs                                                                               | Done (D-001 to D-054)                                                                                                                                                  |
+| PROGRESS.md complete; BLOCKERS.md lists what needs the owner; DECISIONS.md explains the tradeoffs                                                                               | Done (D-001 to D-055)                                                                                                                                                  |
 
 ## Next
 
 - The owner's items in BLOCKERS.md: B-005 (deploy keypair, upgrade
   authority) and B-007 (the mainnet smoke test, with approval); optionally
-  B-003 and B-006; B-008 so CI can run on GitHub.
+  B-003 and B-006; B-008 so CI can run on GitHub; B-009 to turn on Google
+  sign-in in Privy's dashboard.
 
 ## Known issues
 

@@ -1356,3 +1356,40 @@ still passes the SDK's checks.
 **Rejected:** relying on the registration flag (Phoenix now overwrites it);
 setting the flag on the parent (the owner's own trader, which the program
 does not control).
+
+## D-055 Google sign-in through Privy
+
+Many traders don't have a browser wallet. Signing in with Google should be
+enough to trade.
+
+**Decision:** "Continue with Google" through Privy's headless OAuth, which
+creates a Solana embedded wallet on first sign-in. Privy splits the key
+so that neither Privy nor this app can sign alone, and the app never sees it,
+which keeps the brief's rule never to request or store a user's private key.
+That wallet is the trade's owner like any other: the program does not
+change, and closes and withdrawals still go only to it.
+
+- Browser wallets keep connecting through the app's own Wallet Standard
+  menu (the e2e test wallet included), under the Google option. A connected
+  browser wallet takes priority over a Google session. Privy's own wallet
+  connections are off.
+- The wallet only signs. `lib/privy-signer.ts` turns Privy's
+  `signTransaction` into the two kit signers the app already used: one that
+  sends through the app's RPC after the app's own simulation (`send.ts`), and
+  one that only signs (Phoenix's onboarding API). Both refuse a signed
+  transaction whose message differs from the one simulated and shown.
+- Privy's signing window previews a transaction on a public cluster, so it
+  is shown on mainnet and off on the local cluster.
+- A new Google wallet is empty: the account menu has "Add funds" (the
+  address, what to send: USDC on Solana and a little SOL). Card purchases
+  through Privy stay off because fiat on-ramps are out of scope for v1.
+  "Export wallet key" opens Privy's own window, for moving to another wallet.
+- Off unless `NEXT_PUBLIC_PRIVY_APP_ID` is set; the content security policy
+  adds Privy's hosts only then (`next.config.ts`).
+
+**Rejected:** Privy's login window for everything, browser wallets included
+(a second wallet list beside the app's, and the e2e wallet would depend on
+Privy's servers); sending through Privy's `signAndSendTransaction` (Privy
+knows only public clusters, and it would skip the app's simulation and
+plain-language failures); Web3Auth and similar (same trust model, and the
+owner already has a Privy app).

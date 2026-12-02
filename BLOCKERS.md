@@ -215,3 +215,22 @@ transfer the repository to the CredFluid organisation, or make it public.
 **Then:** re-run the workflow from the Actions tab, or push any commit.
 Nothing in the code changes. To use your own RPC for the real-Phoenix job,
 add the repository secret `PHOENIX_MAINNET_RPC_URL`.
+
+## B-009 Turn on Google sign-in in Privy's dashboard
+
+**Status:** open (2026-11-07). The app uses your Privy app
+`cmw0qijeb00gg0gjt4gvn8mgs` (D-055). Privy loads it, but answers "Login with
+Google not allowed" when someone clicks "Continue with Google", so the
+button shows "Google sign-in isn't turned on for this app yet".
+
+**What I need, at https://dashboard.privy.io (that app):**
+
+1. Login methods: turn on **Google**.
+2. Embedded wallets: turn on **Solana** wallets.
+3. Allowed domains: `http://localhost:3000` for local testing, and the real
+   site's domain before it goes live.
+
+**Then:** nothing in the code changes. Check it with
+`cd apps/web && npx playwright test e2e/login.spec.ts`: "Continue with Google
+goes to Google's sign-in" passes instead of skipping. Hosting needs
+`NEXT_PUBLIC_PRIVY_APP_ID` in the build environment (`apps/web/.env.example`).

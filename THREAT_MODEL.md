@@ -364,6 +364,25 @@ cannot be swept to the parent account.
 _Tests:_ `stub_limit.rs`, `phoenix_limit_partial.rs`,
 `a_new_trades_child_keeps_sweeps_disabled` (`phoenix_audit.rs`).
 
+### Google sign-in (Privy)
+
+_Risk:_ a user who signs in with Google (D-055) trusts Privy and their Google
+account. Someone who takes over the Google account, or a failure at Privy,
+could sign with that user's wallet. Privy's servers being down stops that
+user from signing.
+
+_Mitigations:_ Privy splits the key so that neither Privy nor this app can
+sign alone; the app never sees it. The program treats that wallet like any
+other: withdrawals go only to it, so a third party still cannot take funds
+without signing as the owner. The app checks that what Privy signed is the
+message it simulated and showed. Floors rest on Phoenix and hold whatever
+happens to the sign-in. Users can export the key to a wallet of their own.
+
+_Residual:_ the security of a Google user's funds is that of their Google
+account and of Privy. Browser-wallet users are unaffected.
+
+_Tests:_ `apps/web/test/privy-signer.test.ts`, `apps/web/e2e/login.spec.ts`.
+
 ### Theft attempts by other users
 
 _Risk:_ someone closes, edits or withdraws another owner's policy, or sends
