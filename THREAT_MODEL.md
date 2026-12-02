@@ -253,12 +253,21 @@ property test's attacker operations after every random state.
 
 ### Phoenix onboarding and gating
 
-_Risk:_ mainnet Phoenix is gated, and program-owned traders need Phoenix's
-onboarding permission (BLOCKERS.md B-003).
+_Risk:_ mainnet Phoenix is gated: a new trader needs Phoenix's onboarding
+before it can deposit or trade. By default each trade's trader is enabled
+through Phoenix's public onboarding API (D-037), an off-chain service the
+wallet signs a transaction for.
 
-_Mitigation:_ `create_policy` fails cleanly when the trader cannot be
-onboarded (`create_policy_requires_an_onboarded_trader`). No funds move
-before onboarding succeeds.
+_Mitigations:_ before the wallet signs, the SDK accepts only Phoenix's
+`register_trader` and `set_trader_capabilities_delegated` for that trade's
+own trader, with the wallet signing only as the payer of the registration
+(`checkOnboardingResponse`, tested against the live response and tampered
+copies). `create_policy` fails cleanly when the trader is not onboarded
+(`create_policy_requires_an_onboarded_trader`); no funds move before.
+
+_Residual:_ if the API refuses or is down, new trades cannot open; open
+trades, rebalances and closes are unaffected. The wallet pays the trader
+account's rent (a few cents).
 
 ### The deposit cooldown
 

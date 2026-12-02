@@ -36,7 +36,10 @@ data when it is unreachable, so every screen and test still works offline.
 
 ## B-003 Phoenix onboarding of program-owned (PDA) traders on mainnet
 
-**Status:** open (does not block local development)
+**Status:** optional (2026-10-06). Not needed to launch: Phoenix's public
+builder onboarding API enables the program's PDA traders with no grant, and
+it is now the default (`DECISIONS.md` D-037). The request below would only
+make onboarding happen inside the open itself, without depending on the API.
 
 Each Ramphub Perp policy trades through a Phoenix trader whose authority is a
 program PDA. New Phoenix traders start without trading capabilities, so mainnet
@@ -104,7 +107,7 @@ granted, give the build a read token for that repository (for example
 
 ## B-007 Mainnet smoke test (needs your approval; never run without it)
 
-**Status:** ready, waiting for your approval and for B-003 and B-005.
+**Status:** ready, waiting for your approval and for B-005.
 
 **Amount:** 15 USD of USDC (hard limit 20 USD in the script), plus about
 0.05 SOL for account rent and fees (most of the rent is not returned:
@@ -124,8 +127,7 @@ fees.
    deploys to mainnet), then `init-config` and `create-lookup-table` with
    `ramphub-admin` (`config/mainnet.json`, simulate first, then `--send`),
    and put the lookup table in `config/mainnet.json`.
-2. B-003: Phoenix's onboarding for the program's PDA traders.
-3. A wallet you control holding at least 15 USDC and 0.1 SOL. Its keypair
+2. A wallet you control holding at least 15 USDC and 0.1 SOL. Its keypair
    file stays on your machine; nothing in this repository asks for or stores
    it.
 
@@ -133,16 +135,18 @@ fees.
 
 ```sh
 cd apps/admin
-# Simulate the opening (sends nothing):
+# Check what Phoenix's onboarding API would have your wallet sign (sends nothing):
 pnpm exec tsx src/cli.ts smoke --config ../../config/mainnet.json \
-  --keypair <your-wallet-keypair.json> --usd 15 --onboarding delegated
+  --keypair <your-wallet-keypair.json> --usd 15
 # Run every step for real (spends up to 15 USD):
 pnpm exec tsx src/cli.ts smoke --config ../../config/mainnet.json \
-  --keypair <your-wallet-keypair.json> --usd 15 --onboarding delegated \
+  --keypair <your-wallet-keypair.json> --usd 15 \
   --send --approve-usd 15
 ```
 
-Use `--onboarding flight` instead if Phoenix grants the Flight path (B-003).
+The first step onboards the trade's Phoenix trader through Phoenix's public
+API (D-037), so this also confirms that route on mainnet. Use
+`--onboarding flight` or `delegated` instead only if Phoenix grants B-003.
 
 **Option without real USDC:** Phoenix is not on devnet, but its beta
 deployment runs on mainnet with test USDC (`DPTSTVhvfzQhY8pAJL5EeqfZxf9aNKTmHErfG4R3Z1SE`,

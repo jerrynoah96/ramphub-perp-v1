@@ -337,16 +337,19 @@ day and press play.
 Nothing here deploys to mainnet or spends real money; each step is the
 owner's to take ([`BLOCKERS.md`](BLOCKERS.md)):
 
-1. **Phoenix onboarding (B-003).** Mainnet Phoenix is gated; the program's
-   PDA traders need Ellipsis Labs to grant one of the onboarding paths. The
-   request is written out in BLOCKERS.md.
-2. **Deploy keypair and upgrade authority (B-005).** Generate the program
+1. **Deploy keypair and upgrade authority (B-005).** Generate the program
    keypair, deploy, and put the upgrade authority behind a multisig (or make
    the program immutable once audited).
-3. **Mainnet smoke test (B-007).** `ramphub-admin smoke` opens, steps down,
-   steps up and closes a 15 USD trade (hard limit 20 USD). It was rehearsed
-   on the local Phoenix exchange and waits for your approval.
-4. **An independent audit** before real users' funds.
+2. **Mainnet smoke test (B-007).** `ramphub-admin smoke` onboards the
+   trade's Phoenix trader through Phoenix's public API, then opens, steps
+   down, steps up and closes a 15 USD trade (hard limit 20 USD). It was
+   rehearsed on the local Phoenix exchange and waits for your approval.
+3. **An independent audit** before real users' funds.
+
+Mainnet Phoenix is gated, but no grant from Ellipsis Labs is needed: each
+trade's trader is enabled through Phoenix's public builder onboarding API
+(D-037). Phoenix granting the program an onboarding permission (B-003) is
+an optional improvement.
 
 ---
 

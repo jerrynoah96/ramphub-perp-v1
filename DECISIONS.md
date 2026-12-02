@@ -124,6 +124,10 @@ authority under the market authority whose bit Rise does not publish, so it
 is unit-tested byte for byte against the Rise builder only. The precise
 request to Ellipsis Labs is in `BLOCKERS.md` (B-003).
 
+**Update (2026-10-06, D-037):** path 2 needs nothing from Ellipsis Labs and
+is now the default. Paths 1 and 3 remain supported as optional
+improvements.
+
 ## D-008 Canonical price source and staleness
 
 The program reads the mark price from Phoenix's `PerpAssetMap`
@@ -669,3 +673,48 @@ Rejected: a separate script with its own builders (would drift from the
 tooling the deployer already uses); waiting for real price moves (slow and
 not repeatable); running it from CI (it spends real money; only the owner
 runs it).
+
+## D-037 Onboarding through Phoenix's public builder onboarding API by default
+
+Mainnet Phoenix is gated: its global configuration's status byte has the
+gated bit set (read live at slot 453,894,409), and on a gated exchange
+Phoenix registers a new trader with only the order-placing capabilities, not
+deposit, withdraw or risk increase (`registration_on_the_fixture_and_on_a_gated_exchange`;
+Rise `capabilities.rs` calls deposit, withdraw and market orders
+`REQUIRED_TRADER_CAPABILITIES`). Something holding Phoenix's onboarding
+permission must enable each new trader.
+
+Phoenix's public API does that for anyone: `/v1/exchange/build-register-ixs`
+then `send-register-ixs` ("register and onboard a trader without a referral
+code", Rise README "Onboarding Paths"). No key or approval is needed; the
+trader authority is only an address, the fee payer signs first, and
+Phoenix's onboarding key signs after validating and simulating. Asked
+read-only (2026-10-06) to build for one of the program's PDAs, the API
+returned `register_trader` (32 positions, PDA index 0, subaccount 0) and
+`set_trader_capabilities_delegated` enabling all six capabilities, signed by
+Phoenix's onboarding key: the same two steps the program's own delegated
+path performs. So no grant from Ellipsis Labs is needed to launch.
+
+- **Flow:** the app (and `ramphub-admin smoke --onboarding api`) asks the
+  API for the policy authority's parent trader, checks the answer
+  (`checkOnboardingResponse` in the SDK: only those two Phoenix instructions,
+  for that trader, with the fee payer signing only as the registration's
+  payer and every capability switched on), has the wallet sign without
+  sending, posts it, waits for the confirmation, then opens with
+  `ONBOARD_NONE` (the program registers the isolated child and syncs it).
+  The wallet asks twice for a new trade.
+- **Local:** the control API plays the API with a local onboarding key that
+  holds the permission (`phoenix-localnet onboard-ixs`, built with the Rise
+  builders, byte for byte equal to the live response apart from the
+  exchange's own addresses); its send endpoint signs only exactly what it
+  built, with the fee payer's signature present.
+- **Trust:** the API is off-chain and can refuse or be down, which blocks
+  opening new trades but never touches open ones or closes. It cannot get
+  the wallet to sign anything but the checked instructions.
+- **Not yet confirmed:** the final send step on mainnet (it spends a few
+  cents of SOL); it is the first step of the smoke test (B-007).
+- **Rejected:** requiring the Flight or delegated grant before launch (they
+  stay supported, `--onboarding flight|delegated`, as optional
+  improvements: onboarding inside the open, no API dependency); a shared
+  Phoenix account owned by the user's wallet (breaks per-trade isolation and
+  the permissionless crank).

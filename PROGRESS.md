@@ -154,8 +154,11 @@ floor resized each time, close, money back, savings report) is covered by
   a refused no-op rebalance, close and tip withdrawal with at most 20 USD
   (D-036). Phoenix is not on devnet (checked; its beta runs on mainnet with
   test USDC), so it was rehearsed end to end on the local Phoenix exchange (15 USD in, 0.035 USD and 0.032 SOL spent). The mainnet
-  run waits for the owner's approval in BLOCKERS.md B-007 (with B-003 and
-  B-005).
+  run waits for the owner's approval in BLOCKERS.md B-007 (with B-005).
+- Onboarding without Ellipsis Labs (D-037): Phoenix's public builder
+  onboarding API is the default in the app and the smoke test, with the API's
+  answer checked before the wallet signs; played locally by the control API.
+  Smoke test and all 48 browser runs pass with it on the local exchange.
 
 - M12 (done): README.md with the curve rules and fixture tables, an
   architecture diagram, the trust model, setup, the local Phoenix stack,
@@ -177,9 +180,9 @@ floor resized each time, close, money back, savings report) is covered by
 
 ## Next
 
-- The owner's items in BLOCKERS.md: B-003 (Phoenix onboarding), B-005
-  (deploy keypair, upgrade authority), B-007 (the mainnet smoke test, with
-  approval), optionally B-006.
+- The owner's items in BLOCKERS.md: B-005 (deploy keypair, upgrade
+  authority) and B-007 (the mainnet smoke test, with approval); optionally
+  B-003 and B-006.
 
 ## Known issues
 
