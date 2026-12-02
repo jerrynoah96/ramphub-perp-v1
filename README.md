@@ -284,6 +284,10 @@ pnpm -r test                              # TypeScript: curve math (278), SDK, c
 cd apps/web && npx playwright test        # browser tests against the running local stack, desktop and 375 px
 ```
 
+CI (`.github/workflows/ci.yml`) runs all of these except the browser suite
+on every push, the real-Phoenix suite included, plus a gitleaks scan of the
+whole history, formatting, lints and type checks (D-038).
+
 The Rust and TypeScript curve math share `test-vectors/curve-math*.json`,
 so they cannot drift. The browser suite covers opening a trade in under two
 minutes and at most six clicks, editing a level, every validation error and

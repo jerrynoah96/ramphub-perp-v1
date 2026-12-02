@@ -1,0 +1,194 @@
+# Checks every push and pull request:
+#   hygiene      secrets in the whole history, key files, formatting, lints, types
+#   rust         clippy, curve math, Phoenix layouts, codec vectors, local exchange tool
+#   program      stub-venue SBF build, every stub program test and the property tests
+#   typescript   every TS package, end-to-end suites included, and the web build
+#   phoenix      the program against the real Phoenix, Ember, Hawkeye and Flight
+#                binaries, fetched read-only from mainnet (set the repository
+#                secret PHOENIX_MAINNET_RPC_URL to use your own RPC)
+#
+# Nothing here holds keys or sends a transaction to any public cluster.
+name: CI
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # The toolchain the repository is checked with locally; bump deliberately so
+  # new clippy lints arrive in a commit of their own.
+  RUST_TOOLCHAIN: "1.98.1"
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  hygiene:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: No key or env files tracked
+        run: |
+          if git ls-files | grep -E '(^|/)(id\.json|[^/]*-keypair\.json|[^/]*\.keypair|\.env(\.[^/]*)?)$' | grep -vE '\.env\.example$'; then
+            echo "key or env files are tracked (listed above)"; exit 1
+          fi
+      - name: No secrets anywhere in the history (gitleaks)
+        run: |
+          scripts/install-hooks.sh
+          .tools/bin/gitleaks git --redact --no-banner --config .gitleaks.toml .
+      - name: Rust toolchain
+        run: |
+          rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal --component rustfmt
+          rustup default "$RUST_TOOLCHAIN"
+      - run: cargo fmt --all -- --check
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 22
+      - name: pnpm install
+        run: |
+          corepack enable
+          pnpm install --frozen-lockfile
+      - run: pnpm format:check
+      - run: pnpm lint
+      - run: pnpm typecheck
+
+  rust:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Rust toolchain
+        run: |
+          rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal --component clippy
+          rustup default "$RUST_TOOLCHAIN"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target
+          key: rust-${{ env.RUST_TOOLCHAIN }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: rust-${{ env.RUST_TOOLCHAIN }}-
+      - run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Curve math and the local exchange tool
+        run: cargo test -p ramphub-curve-math -p ramphub-phoenix-localnet
+      - name: Phoenix layouts and encodings, codec vectors up to date
+        run: cargo test -p ramphub-perp --lib --test codec_vectors
+
+  program:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Rust toolchain
+        run: |
+          rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal
+          rustup default "$RUST_TOOLCHAIN"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            .tools/solana-release
+            ~/.cache/solana
+          key: agave-${{ runner.os }}-${{ hashFiles('scripts/install-solana.sh') }}
+      - run: scripts/install-solana.sh
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target
+          key: program-${{ env.RUST_TOOLCHAIN }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: program-${{ env.RUST_TOOLCHAIN }}-
+      - name: Stub-venue build and every stub program test (property tests included)
+        run: scripts/test-program.sh
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: stub-program
+          path: target/deploy-stub/ramphub_perp.so
+          if-no-files-found: error
+          retention-days: 3
+
+  typescript:
+    needs: program
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      # The end-to-end suites fail instead of skipping without the stub build
+      # or solana-test-validator.
+      RAMPHUB_REQUIRE_E2E: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: stub-program
+          path: target/deploy-stub
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            .tools/solana-release
+            ~/.cache/solana
+          key: agave-${{ runner.os }}-${{ hashFiles('scripts/install-solana.sh') }}
+      - run: scripts/install-solana.sh
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 22
+      - name: pnpm install
+        run: |
+          corepack enable
+          pnpm install --frozen-lockfile
+      - run: pnpm -r test
+      - run: pnpm --filter @ramphub-perp/web build
+
+  phoenix:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Rust toolchain
+        run: |
+          rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal
+          rustup default "$RUST_TOOLCHAIN"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            .tools/solana-release
+            ~/.cache/solana
+          key: agave-${{ runner.os }}-${{ hashFiles('scripts/install-solana.sh') }}
+      - run: scripts/install-solana.sh
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target
+          key: phoenix-${{ env.RUST_TOOLCHAIN }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: phoenix-${{ env.RUST_TOOLCHAIN }}-
+      - name: Real Phoenix, Ember, Hawkeye and Flight suites
+        env:
+          RPC_URL: ${{ secrets.PHOENIX_MAINNET_RPC_URL }}
+        run: |
+          if [ -n "$RPC_URL" ]; then export PHOENIX_MAINNET_RPC_URL="$RPC_URL"; fi
+          scripts/test-integration.sh

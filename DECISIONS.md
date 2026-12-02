@@ -718,3 +718,33 @@ path performs. So no grant from Ellipsis Labs is needed to launch.
   improvements: onboarding inside the open, no API dependency); a shared
   Phoenix account owned by the user's wallet (breaks per-trade isolation and
   the permissionless crank).
+
+## D-038 CI on GitHub Actions runs every suite, the real-Phoenix one included
+
+`.github/workflows/ci.yml` runs on every push and pull request in five jobs:
+hygiene (gitleaks over the whole history, no tracked key or env files,
+rustfmt, prettier, eslint, tsc), rust (clippy `-D warnings`, curve math, the
+local exchange tool, Phoenix layouts, codec vectors up to date), program
+(stub-venue SBF build, every stub program test and the property tests; the
+binary is handed to the next job), typescript (every package with
+`RAMPHUB_REQUIRE_E2E=1`, so the validator and LiteSVM suites fail rather
+than skip, and the web build) and phoenix (`scripts/test-integration.sh`
+against the real binaries, fetched read-only from mainnet; the repository
+secret `PHOENIX_MAINNET_RPC_URL` replaces the public RPC if it rate-limits).
+
+- **Supply chain:** only GitHub's own actions, pinned by commit SHA; the
+  token is read-only and checkouts drop it; Agave and gitleaks come from
+  the same checksum-verified scripts as on a developer machine; Rust from
+  rustup at the pinned version.
+- **Toolchain pinned** to the one used locally (1.98.1) so a new stable
+  release cannot turn CI red with new clippy lints; bumping it is a commit
+  of its own.
+- **No keys, no sends:** nothing in CI signs for or sends to a public
+  cluster.
+- **Not in CI:** the browser suite (it needs the whole stack fed by
+  Phoenix's live market data, D-032); it stays a local check before a
+  release.
+- **Rejected:** third-party Rust or Solana setup actions (more code with
+  access to the job for no gain); running the real-Phoenix suite only on
+  demand (it is the one that proves the integration still matches the live
+  binaries, which Phoenix can upgrade at any time).
