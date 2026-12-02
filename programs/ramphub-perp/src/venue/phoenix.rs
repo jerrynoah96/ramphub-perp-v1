@@ -680,6 +680,15 @@ impl<'a> Venue<'a> {
         if !child_ready {
             return Err(RamphubError::TraderNotReady.into());
         }
+        // Syncing copies the parent's preferences onto the child (Phoenix's
+        // 2026 upgrade), so disable sweeps explicitly, then make sure it held:
+        // the child stays isolated with its money where the trade needs it.
+        if !Self::with_trader_header(self.child_trader, |h| h.disable_collateral_sweep())? {
+            self.disable_child_sweeps(authority, authority_signer)?;
+        }
+        if !Self::with_trader_header(self.child_trader, |h| h.disable_collateral_sweep())? {
+            return Err(RamphubError::ChildTraderUnusable.into());
+        }
         if self.conditional_orders.data_is_empty() {
             self.create_conditional_orders(payer, authority)?;
         } else {
@@ -873,6 +882,39 @@ impl<'a> Venue<'a> {
             data: &data,
         };
         slice_invoke_signed(&instruction, &infos[..count], onboarder_signer)
+    }
+
+    /// Phoenix `update_trader_preference_bits` on the child: no permissionless
+    /// sweeps (`phoenix_preferences`).
+    #[inline(never)]
+    fn disable_child_sweeps(
+        &self,
+        authority: &AccountInfo,
+        authority_signer: &[Signer],
+    ) -> ProgramResult {
+        let data = super::phoenix_preferences::disable_collateral_sweep_data();
+        let metas = [
+            AccountMeta::readonly(self.phoenix_program.key()),
+            AccountMeta::readonly(self.log_authority.key()),
+            AccountMeta::readonly(self.global_config.key()),
+            AccountMeta::readonly_signer(authority.key()),
+            AccountMeta::readonly(authority.key()),
+            AccountMeta::writable(self.child_trader.key()),
+        ];
+        let infos = [
+            self.phoenix_program,
+            self.log_authority,
+            self.global_config,
+            authority,
+            authority,
+            self.child_trader,
+        ];
+        let instruction = Instruction {
+            program_id: self.phoenix_program.key(),
+            accounts: &metas,
+            data: &data,
+        };
+        slice_invoke_signed(&instruction, &infos, authority_signer)
     }
 
     #[inline(never)]

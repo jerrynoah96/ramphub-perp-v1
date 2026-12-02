@@ -1,6 +1,6 @@
 //! Flight (Phoenix builder program) addresses and instruction encoding.
 //!
-//! `phoenix-rise` 0.6.12 has no typed CPI wrapper for Flight, and its
+//! `phoenix-rise` (0.6.12, and still 0.9.0) has no typed CPI wrapper for Flight, and its
 //! instruction builders allocate and derive PDAs at run time. The program
 //! encodes the two Flight instructions it uses in place instead; unit tests
 //! check every byte against the Rise builders

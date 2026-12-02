@@ -2546,12 +2546,6 @@ checksum = "57c0d7b74b563b49d38dae00a0c37d4d6de9b432382b2892f0574ddcae73fd0a"
 
 [[package]]
 name = "pastey"
-version = "0.1.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "35fb2e5f958ec131621fdd531e9fc186ed768cbe395337403ae56c17a74c68ec"
-
-[[package]]
-name = "pastey"
 version = "0.2.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2ee67f1008b1ba2321834326597b8e186293b049a023cdef258527550b9935b4"
@@ -2582,9 +2576,9 @@ dependencies = [
 
 [[package]]
 name = "phoenix-rise"
-version = "0.6.12"
+version = "0.9.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ad3a33fb3a501e5e04e37c51e90110c53f5fc72b9cc3083631b7ed1b26715d2b"
+checksum = "a897397f216488d10900eb3ed00374bc594e5027140cafd9493ca17618d04192"
 dependencies = [
  "phoenix-rise-accounts",
  "phoenix-rise-ix",
@@ -2592,9 +2586,9 @@ dependencies = [
 
 [[package]]
 name = "phoenix-rise-accounts"
-version = "0.6.12"
+version = "0.9.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5935fbffbb20cc6f168a11bfca4519797f65ad34fa027fd80c3e2ee00bc7866e"
+checksum = "650aae2cd61766d13a02661072c6b74623d6e0e43f20083a97b7334ae63384a4"
 dependencies = [
  "borsh",
  "bytemuck",
@@ -2606,9 +2600,9 @@ dependencies = [
 
 [[package]]
 name = "phoenix-rise-api"
-version = "0.6.12"
+version = "0.9.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b2a2843ed3215ae82ae77b7b55402ed6e6c6cc5149f149338b8918c205a1091d"
+checksum = "ab98b94cf0c54586df9ec66bc2b6044be830def7d5f477e7cbc5fa74937dd9b4"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -2646,9 +2640,9 @@ dependencies = [
 
 [[package]]
 name = "phoenix-rise-ix"
-version = "0.6.12"
+version = "0.9.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5c1caf50f4aaf7ec8689a7c3bf49d17f733b4dcc3f73204c9d7e6d1efa2ee187"
+checksum = "fa8f88d19d2abf2548178c846362d05b3d8260f62f8d842043c8b7ab676c30e2"
 dependencies = [
  "borsh",
  "bytemuck",
@@ -2664,15 +2658,16 @@ dependencies = [
 
 [[package]]
 name = "phoenix-rise-litesvm-test"
-version = "0.6.12"
+version = "0.9.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "83e2d34aad6c818b2a29498244b56dbf5f3f34d7cef5fb4be73f738fea8e012a"
+checksum = "84a7cf86f328fc1a56618c98b1cdb32384515566e1632ec73022bef343573504"
 dependencies = [
  "base64 0.22.1",
  "borsh",
  "litesvm",
  "phoenix-rise-api",
  "phoenix-rise-ix",
+ "phoenix-rise-math",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -2689,14 +2684,14 @@ dependencies = [
 
 [[package]]
 name = "phoenix-rise-math"
-version = "0.6.12"
+version = "0.9.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c3c26875c5a22a98b4b085ee9cb0d045dc60f0ad0f2bbd1f9fbd2228c2e0d760"
+checksum = "ae91d9c72852414f3ed1a44c3f8359ed9178ec99a51e9cb0bf404f48a65ae0cb"
 dependencies = [
  "borsh",
  "bytemuck",
  "fixed",
- "pastey 0.1.1",
+ "pastey",
  "rust_decimal",
  "serde",
  "sha2-const-stable",
@@ -2706,9 +2701,9 @@ dependencies = [
 
 [[package]]
 name = "phoenix-rise-types"
-version = "0.6.12"
+version = "0.9.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "082099fe5abd99b71931984e3f7772ab5991928905a1c58ee98cdc2893e42a01"
+checksum = "e85a23689943044ab4d292a0df50a3a4b5f67d99da85411c383b11f919b55247"
 dependencies = [
  "chrono",
  "phoenix-rise-math",
@@ -6177,7 +6172,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "66d967db7705dc29120bb6e8ce5b5a2e27734ed5976d1c904e95bd238d1c3c5a"
 dependencies = [
  "bv",
- "pastey 0.2.3",
+ "pastey",
  "proc-macro2",
  "quote",
  "thiserror 2.0.21",

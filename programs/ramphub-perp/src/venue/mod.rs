@@ -22,6 +22,7 @@ pub mod phoenix_conditional;
 pub mod phoenix_flight;
 #[cfg(not(feature = "stub-venue"))]
 pub mod phoenix_layout;
+pub mod phoenix_preferences;
 #[cfg(feature = "stub-venue")]
 pub mod stub;
 

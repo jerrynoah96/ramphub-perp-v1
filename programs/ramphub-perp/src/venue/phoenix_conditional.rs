@@ -1,6 +1,7 @@
 //! Phoenix `PlacePositionConditionalOrder`, encoded in place.
 //!
-//! The typed CPI wrapper in `phoenix-rise` 0.6.12
+//! The typed CPI wrapper in `phoenix-rise` 0.6.12 (checked again against
+//! 0.9.0's builder after the upgrade, D-054)
 //! (`ix::cpi::phoenix::PlacePositionConditionalOrder`) writes eleven fixed
 //! accounts but reports `PLACE_POSITION_CONDITIONAL_ORDER_MIN_ACCOUNT_COUNT`
 //! (ten) to the invoke, so the trailing system program is dropped and

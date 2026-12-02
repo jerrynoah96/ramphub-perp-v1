@@ -13,8 +13,8 @@ ramphub-curve-math = { path = "crates/curve-math", default-features = false }
 borsh = { version = "1.7", features = ["derive"] }
 bytemuck = { version = "1.21", features = ["derive", "min_const_generics"] }
 litesvm = "=0.16.0"
-phoenix-rise = { version = "=0.6.12", default-features = false }
-phoenix-rise-litesvm-test = "=0.6.12"
+phoenix-rise = { version = "=0.9.0", default-features = false }
+phoenix-rise-litesvm-test = "=0.9.0"
 pinocchio = "0.9.3"
 pinocchio-associated-token-account = "0.2.0"
 pinocchio-pubkey = "0.3.0"

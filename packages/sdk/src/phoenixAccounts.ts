@@ -1,7 +1,8 @@
 /**
  * Readers for the Phoenix account fields the crank and frontend need, at the
  * same offsets the program uses (`venue/phoenix_layout.rs`, derived from the
- * `phoenix-rise-accounts` 0.6.12 layouts and tested on a mainnet snapshot).
+ * `phoenix-rise-accounts` layouts, unchanged from 0.6.12 to 0.9.0, and tested on a mainnet
+ * snapshot).
  */
 
 import { address, type Address } from "@solana/kit";

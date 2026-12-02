@@ -2,7 +2,7 @@
 //! trusts.
 //!
 //! Every offset below is derived from the `#[repr(C)]` layouts published in
-//! `phoenix-rise-accounts` 0.6.12 (`global_config.rs`,
+//! `phoenix-rise-accounts` 0.6.12, unchanged in 0.9.0 (`global_config.rs`,
 //! `perp_asset_map/{mod,metadata,price}.rs`) and from the Ember state prefix
 //! used by the Rise `close-position-and-withdraw` example. Reading a handful
 //! of fields in place keeps the on-chain cost and stack use small: the Rise

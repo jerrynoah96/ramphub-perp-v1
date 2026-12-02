@@ -472,3 +472,27 @@ fn an_empty_conditional_orders_substitute_is_refused() {
     expect_ok(h.crank(&keys));
     assert!(h.active_conditionals(&keys).is_empty(), "floor cancelled");
 }
+
+/// Phoenix's 2026 upgrade copies the parent's preferences onto an isolated
+/// child when it is synced, which dropped `disable_collateral_sweep`. The
+/// program now sets it explicitly with `update_trader_preference_bits`, for
+/// a market trade and for a limit entry whose money waits in the child.
+#[test]
+fn a_new_trades_child_keeps_sweeps_disabled() {
+    let Some(mut h) = PhoenixHarness::setup("SOL") else {
+        return;
+    };
+    let (keys, _) = h.open_policy("owner-no-sweep", COLLATERAL, h.long_curve(ENTRY));
+    assert_eq!(child_header(&h, &keys), (true, true, 1));
+
+    let (owner, owner_usdc) = h.new_owner("owner-no-sweep-limit", 10 * COLLATERAL);
+    let keys = h.policy_keys(owner, "owner-no-sweep-limit", owner_usdc, 1);
+    h.onboard(&keys, true);
+    let mut params = h.create_params(1, COLLATERAL, h.long_curve(ENTRY * 0.99));
+    params.limit_price = h.ticks(ENTRY * 0.99);
+    expect_ok(h.send(
+        vec![h.create_policy_ix(&keys, &params)],
+        "owner-no-sweep-limit",
+    ));
+    assert_eq!(child_header(&h, &keys), (true, true, 1));
+}
