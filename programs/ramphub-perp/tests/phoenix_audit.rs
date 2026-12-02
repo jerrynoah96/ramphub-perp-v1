@@ -452,3 +452,23 @@ fn a_step_up_stops_at_the_first_leverage_tier() {
     h.move_price(ENTRY * 1.025);
     expect_error(h.crank(&keys), RamphubError::NothingToDo as u32);
 }
+
+/// REVIEW.md I-1: a caller who passes an empty account in place of the
+/// child's conditional orders cannot skip cancelling the floor when the
+/// position is closed.
+#[test]
+fn an_empty_conditional_orders_substitute_is_refused() {
+    let Some(mut h) = PhoenixHarness::setup("SOL") else {
+        return;
+    };
+    let (keys, _) = h.open_policy("owner-co-swap", COLLATERAL, h.long_curve(ENTRY));
+    let price = ENTRY * 1.11;
+    h.quote_around(price, 100.0);
+    h.move_price(price);
+    let mut swapped = keys;
+    swapped.conditional_orders = Pubkey::new_unique();
+    expect_error(h.crank(&swapped), RamphubError::InvalidVenueAccounts as u32);
+    // With the real account the close goes through and the floor is gone.
+    expect_ok(h.crank(&keys));
+    assert!(h.active_conditionals(&keys).is_empty(), "floor cancelled");
+}

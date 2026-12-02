@@ -1361,7 +1361,14 @@ impl<'a> Venue<'a> {
     ) -> ProgramResult {
         self.require_market()?;
         if self.conditional_orders.data_is_empty() {
-            return Ok(());
+            // Nothing to cancel only if this is the child's own account: an
+            // empty substitute must not skip the cancel (REVIEW.md I-1).
+            let conditional_orders = find_program_address(
+                &[CONDITIONAL_ORDERS_SEED, self.child_trader.key()],
+                &PHOENIX_PROGRAM_ID,
+            )
+            .0;
+            return require_key(self.conditional_orders, &conditional_orders);
         }
         require(self.conditional_orders.is_owned_by(&PHOENIX_PROGRAM_ID))?;
         let mut indexes = [0u8; CONDITIONAL_ORDERS_CAPACITY as usize];
