@@ -30,7 +30,7 @@ and economic leaks.
 | ID   | Severity | Finding                                                                      | Status            |
 | ---- | -------- | ---------------------------------------------------------------------------- | ----------------- |
 | H-1  | High     | Curves with no take-profit and no up level skip the stop-based safety check  | **Fixed**         |
-| H-2  | High     | Anyone can register a trade's isolated Phoenix account first                 | Reproduced        |
+| H-2  | High     | Anyone can register a trade's isolated Phoenix account first                 | **Fixed**         |
 | M-1  | Medium   | Admin config (or a Flight outage) stops every protective resize              | Reproduced        |
 | M-2  | Medium   | Up levels have no recovery buffer: price jitter resizes on every crossing    | Reproduced        |
 | M-3  | Medium   | A delisted (tombstoned) market locks the trade's collateral                  | Reproduced        |
@@ -107,6 +107,24 @@ subaccount.
 `create_policy` (random, so it is not known before the transaction lands).
 Read the child from the policy from then on. If the child exists, accept it
 only with sweeps disabled, and sync it when it isn't ready.
+
+**Fixed (D-043):**
+
+- `create_policy` takes a random `child_subaccount` (1 to 100; Rise's limit).
+- An existing child is used only if it is isolated, and is synced when not
+  enabled. Otherwise the program fails with `ChildTraderUnusable`.
+- An existing conditional-orders account must belong to the child and hold 8
+  orders.
+- Regression tests on Phoenix's binaries:
+  - a squat with sweeps on is refused and another index opens (gated and
+    ungated);
+  - an isolated squat is synced and used;
+  - a too-small conditional-orders account is refused;
+  - out-of-range indexes are refused.
+- Browser-opened trades on the local exchange got children 68, 29, 43
+  and 57.
+- Residual: squatting all 100 indexes costs about 0.28 SOL per targeted
+  trade.
 
 ## Medium
 

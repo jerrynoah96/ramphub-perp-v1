@@ -272,6 +272,12 @@ _Residual:_ if the API refuses or is down, new trades cannot open; open
 trades, rebalances and closes are unaffected. The wallet pays the trader
 account's rent (a few cents).
 
+_Squatting (REVIEW.md H-2, D-043):_ anyone can register a trader for any
+authority. The trade's isolated child therefore sits at a random subaccount
+chosen when opening, and an existing child is used only if it is isolated.
+Blocking one trade would mean squatting all 100 indexes (about 0.28 SOL)
+within seconds; the owner then opens under a new id.
+
 ### The deposit cooldown
 
 _Risk:_ Phoenix refuses withdrawals within its deposit cooldown.

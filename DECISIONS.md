@@ -939,3 +939,50 @@ headers on every route, following Next.js 16's "without nonces" guide.
 - **Rejected:** nonces through a proxy. They would make every page dynamic
   for a modest gain over `'self'` with no third-party scripts. They are
   worth revisiting if third-party scripts are ever added.
+
+## D-043 The child trader's subaccount is chosen at random when opening
+
+Phoenix lets anyone register a trader, or create its conditional-orders
+account, for any authority. The authority's identity doesn't need to sign
+(REVIEW.md H-2). The child used to sit at fixed subaccount 1. Its address
+was known as soon as the parent was onboarded, in a separate transaction
+under the API path (D-037).
+
+On a gated exchange, a squatted child is not enabled, and `create_policy`
+failed for good; a bot could block every new trade. On an ungated exchange,
+the trade opened on the squatter's account, with collateral sweeps on, so it
+was not isolated. Both were reproduced on Phoenix's binaries.
+
+**Decision:**
+
+- `create_policy` takes `child_subaccount` (1 to 100). Clients choose it at
+  random among indexes with no trader account yet (`chooseChildSubaccount`),
+  so the child's address is unknown until the transaction lands. Every later
+  instruction reads the child from the policy.
+- An existing child is accepted only if it is isolated exactly as the
+  program registers it: this authority, this subaccount, one position,
+  sweeps disabled. It is synced from the parent if not yet enabled.
+  Otherwise the program fails with `ChildTraderUnusable` (6032), and the
+  client opens with another index.
+- An existing conditional-orders account must belong to the child and hold
+  at least 8 orders.
+
+**Why 100:** Rise's `register_trader` encoder refuses indexes above 100
+(`InvalidSubaccountIndex`). Phoenix itself accepted up to 255 on the fixture,
+but the program follows the SDK's limit.
+
+**Residual:** someone watching parent onboardings could squat all 100
+indexes for one trade, with sweeps on, before it opens. That costs about
+0.28 SOL of rent (0.0028 SOL each) and must land within seconds. The victim
+opens under a new policy id for a fraction of a cent. A block producer could
+also reorder the opening transaction. Phoenix has no way to change a
+trader's preferences later, so a squatted account cannot be repaired, only
+refused.
+
+**Rejected:**
+
+- **Accepting any existing child.** That loses isolation.
+- **Onboarding inside the opening transaction.** Phoenix's API sends its own
+  transaction, so ours can't join it.
+- **Deriving the index from on-chain data.** A predictable index is
+  squattable.
