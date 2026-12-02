@@ -1,8 +1,8 @@
 "use client";
 
 import type { CurveParams } from "@ramphub-perp/curve-math";
-import { RotateCcw, ShieldAlert, SlidersHorizontal } from "lucide-react";
-import { useId } from "react";
+import { MessageSquareText, RotateCcw, ShieldAlert, SlidersHorizontal } from "lucide-react";
+import { useId, useState } from "react";
 
 import { explainError } from "@/lib/explain";
 import {
@@ -24,6 +24,7 @@ import { Button } from "../ui/button";
 import { cn, focusRing } from "../ui/cn";
 import { Info } from "../ui/info";
 import { Slider } from "../ui/slider";
+import { IntentBox } from "./intent-box";
 
 export interface TicketInputs {
   symbol: string;
@@ -178,6 +179,7 @@ export function OrderTicket({
   onTour?: () => void;
 }) {
   const long = inputs.side === "long";
+  const [describing, setDescribing] = useState(false);
   const issue = (field: DraftIssue["field"]) => view.issues.find((i) => i.field === field);
   const amountIssue = issue("amount");
   const stopIssue = issue("stop");
@@ -490,16 +492,30 @@ export function OrderTicket({
               right.
             </Info>
           </span>
-          <button
-            type="button"
-            onClick={onCustomize}
-            data-tour="customize"
-            className={cn(linkButton, "inline-flex items-center gap-1")}
-          >
-            <SlidersHorizontal className="h-3 w-3" aria-hidden />
-            {inputs.style === "custom" ? "Edit curve" : "Customize"}
-          </button>
+          <span className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={() => setDescribing((d) => !d)}
+              aria-expanded={describing}
+              className={cn(linkButton, "inline-flex items-center gap-1")}
+            >
+              <MessageSquareText className="h-3 w-3" aria-hidden />
+              Describe it
+            </button>
+            <button
+              type="button"
+              onClick={onCustomize}
+              data-tour="customize"
+              className={cn(linkButton, "inline-flex items-center gap-1")}
+            >
+              <SlidersHorizontal className="h-3 w-3" aria-hidden />
+              {inputs.style === "custom" ? "Edit curve" : "Customize"}
+            </button>
+          </span>
         </div>
+        {describing && (
+          <IntentBox market={market} inputs={inputs} view={view} stopText={stopText} set={set} />
+        )}
         <div
           role="radiogroup"
           aria-label="Protection style"
