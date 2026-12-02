@@ -600,3 +600,38 @@ level, which is what arms it).
 - Rejected: replaying the local exchange's own history (hours, not weeks);
   close-only paths (miss stops and checkpoints inside candles); a charting
   library for the equity lines (an SVG at the container's width suffices).
+
+## D-035 Compute: a resize and both order updates fit one transaction
+
+Measured on the real Phoenix, Ember, Hawkeye and Flight binaries with
+mainnet's settings (no deposit cooldown), SOL market, 2026-10-06
+(`every_instruction_fits_one_transaction_with_room_to_spare` in
+`tests/phoenix_flight.rs`, which fails above 700,000 units):
+
+| Instruction           | Direct to Phoenix | Through Flight |
+| --------------------- | ----------------: | -------------: |
+| `create_policy`       |           264,086 |        330,445 |
+| `rebalance` step down |           167,597 |        232,352 |
+| `rebalance` step up   |           165,426 |        230,357 |
+| `close_policy`        |           202,241 |        261,544 |
+
+A resize places the market order, cancels the previous floor and places
+the new position conditional order (stop and take-profit) in one
+instruction, so the floor is never missing between transactions. The
+largest case uses a quarter of the 1,400,000-unit transaction limit; the
+clients request 1,000,000 units (the crank simulates and sets the limit from
+the simulation). No split is needed, so none is implemented; the brief's
+fallback ordering (place the new floor before cancelling the old) would only
+matter if Phoenix's costs grew several times over.
+
+## D-010 and D-011 refreshed with live parameters (2026-10-06)
+
+Phoenix's public markets view now reports a 3.5 bp taker fee
+(`takerFee 0.00035`) on SOL, BTC and ETH, a first leverage tier of 25x
+(SOL, ETH) and 40x (BTC), and a 50% maintenance factor on all three. The
+liquidation model of D-010 is unchanged; the program and frontend read the
+tier and factor from Phoenix's perp asset map and markets view at run time,
+and the presets are built per market (D-014). The fee-enabled curve-math
+vectors keep their 2 bp rate (a vector input documented in their file, D-011)
+because they pin the hand-calculated expectations; the frontend, crank,
+replay and local exchange use the live 3.5 bp.

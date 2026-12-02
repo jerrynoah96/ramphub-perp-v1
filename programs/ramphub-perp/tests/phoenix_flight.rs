@@ -134,3 +134,59 @@ fn delegated_onboarding_creates_and_enables_the_parent_atomically() {
     assert!(h.ctx.svm.get_account(&keys.parent_trader).is_some());
     assert!(h.child_lots(&keys, h.policy(&keys).asset_id) > 0);
 }
+
+/// Compute used by each instruction on the real binaries, with mainnet's
+/// settings (no deposit cooldown), with and without Flight routing. Every
+/// resize places the order and replaces the floor and take-profit in the same
+/// instruction; this checks that all of it fits one transaction with room to
+/// spare under the 1,000,000 units the clients request (DECISIONS.md D-035).
+fn measure(flight: bool) -> Vec<(&'static str, u64)> {
+    let Some(mut h) = PhoenixHarness::setup("SOL") else {
+        return vec![];
+    };
+    h.set_deposit_cooldown(0);
+    if flight {
+        h.enable_flight("taker1", 20, FEE_BPS);
+    }
+    let seed = if flight {
+        "owner-cu-flight"
+    } else {
+        "owner-cu"
+    };
+    let (keys, open) = h.open_policy(seed, COLLATERAL, h.long_curve(ENTRY));
+    let mut out = vec![("create_policy", open.compute_units_consumed)];
+    h.quote_around(ENTRY * 0.975, 100.0);
+    h.move_price(ENTRY * 0.975);
+    out.push((
+        "rebalance (step down)",
+        expect_ok(h.crank(&keys)).compute_units_consumed,
+    ));
+    h.quote_around(ENTRY * 1.025, 100.0);
+    h.move_price(ENTRY * 1.025);
+    out.push((
+        "rebalance (step up)",
+        expect_ok(h.crank(&keys)).compute_units_consumed,
+    ));
+    h.move_price(ENTRY * 1.025);
+    let close = expect_ok(h.send(vec![h.close_policy_ix(&keys, 200)], seed));
+    out.push(("close_policy", close.compute_units_consumed));
+    for (name, units) in &out {
+        eprintln!(
+            "compute ({}): {name}: {units}",
+            if flight { "flight" } else { "direct" }
+        );
+        assert!(*units < 700_000, "{name} used {units} units");
+    }
+    out
+}
+
+#[test]
+fn every_instruction_fits_one_transaction_with_room_to_spare() {
+    let direct = measure(false);
+    let routed = measure(true);
+    if direct.is_empty() {
+        return;
+    }
+    // Routing through Flight costs more but stays within the same budget.
+    assert!(routed[1].1 > direct[1].1);
+}
