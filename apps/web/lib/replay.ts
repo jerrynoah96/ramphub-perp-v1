@@ -25,7 +25,13 @@ import {
 import type { Candle } from "./candles";
 import { lotNotional, marketRisk, quoteToUsd, usdToQuote, usdToTicks, ticksToUsd } from "./market";
 import type { Market } from "./market";
-import { buildPreset, maxSafeStart, snapMultiplier, type PresetStyle } from "./presets";
+import {
+  buildPreset,
+  maxSafeStart,
+  snapMultiplier,
+  type PresetStyle,
+  type TradeInputs as PresetInputs,
+} from "./presets";
 import { liquidatable, pathBetween } from "./projection";
 
 export type ReplayMarket = Pick<
@@ -43,6 +49,8 @@ export interface ReplaySettings {
   /** Take-profit distance as a fraction, or `null` for none. */
   takeProfitPct: number | null;
   collateralUsd: number;
+  /** The trader's own curve instead of `style`'s preset, built at the entry. */
+  custom?: (inputs: PresetInputs) => CurveParams;
 }
 
 export type AccountId = "normal" | "protected" | "pullback";
@@ -124,8 +132,10 @@ export function replayCurves(
     startMultiplier: Math.min(settings.leverage, risk.maxMultiplier),
     risk,
   };
-  let preset = buildPreset(settings.style, inputs);
-  if (preset.safeStartMultiplier !== null) {
+  let preset = settings.custom
+    ? { params: settings.custom(inputs), safeStartMultiplier: null }
+    : buildPreset(settings.style, inputs);
+  if (!settings.custom && preset.safeStartMultiplier !== null) {
     const safe = maxSafeStart(settings.style, inputs);
     preset = buildPreset(settings.style, {
       ...inputs,
