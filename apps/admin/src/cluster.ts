@@ -9,6 +9,7 @@ import { readFile } from "node:fs/promises";
 import { address, type Address } from "@solana/kit";
 import {
   MAX_FLIGHT_FEE_BPS,
+  type CollateralKeys,
   type Config,
   type InitializeConfigParams,
   type UpdateConfigParams,
@@ -34,12 +35,15 @@ export interface ClusterFile {
   };
   /** Created with `create-lookup-table`; `null` until then. */
   lookupTable: string | null;
+  /** Ember and its USDC mint; mainnet's when absent (a local exchange has its own). */
+  collateral?: { usdcMint: string; emberState: string; emberVault: string };
 }
 
 export interface Cluster {
   file: ClusterFile;
   programId: Address;
   lookupTable: Address | null;
+  collateral: CollateralKeys | null;
   update: UpdateConfigParams;
 }
 
@@ -86,6 +90,13 @@ export function parseCluster(file: ClusterFile): Cluster {
     file,
     programId,
     lookupTable: optionalAddress(file.lookupTable, "lookupTable"),
+    collateral: file.collateral
+      ? {
+          usdcMint: optionalAddress(file.collateral.usdcMint, "collateral.usdcMint")!,
+          emberState: optionalAddress(file.collateral.emberState, "collateral.emberState")!,
+          emberVault: optionalAddress(file.collateral.emberVault, "collateral.emberVault")!,
+        }
+      : null,
     update: {
       maxPriceAgeSlots: BigInt(c.maxPriceAgeSlots),
       flightFeeBps: c.flightFeeBps,

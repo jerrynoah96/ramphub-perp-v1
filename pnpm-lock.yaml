@@ -38,6 +38,9 @@ importers:
 
   apps/admin:
     dependencies:
+      '@ramphub-perp/curve-math':
+        specifier: workspace:*
+        version: link:../../packages/curve-math-ts
       '@ramphub-perp/sdk':
         specifier: workspace:*
         version: link:../../packages/sdk

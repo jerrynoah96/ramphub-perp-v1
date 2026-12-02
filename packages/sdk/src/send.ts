@@ -8,6 +8,7 @@ import {
   addSignersToTransactionMessage,
   appendTransactionMessageInstructions,
   assertIsTransactionWithBlockhashLifetime,
+  compressTransactionMessageUsingAddressLookupTables,
   createTransactionMessage,
   getBase64EncodedWireTransaction,
   getSignatureFromTransaction,
@@ -15,6 +16,7 @@ import {
   setTransactionMessageFeePayerSigner,
   setTransactionMessageLifetimeUsingBlockhash,
   signTransactionMessageWithSigners,
+  type AddressesByLookupTableAddress,
   type Commitment,
   type Instruction,
   type Rpc,
@@ -29,6 +31,8 @@ import { transactionFailure } from "./errors";
 
 export interface ConfirmOptions {
   commitment?: Commitment;
+  /** Compress with these address lookup tables (Phoenix transactions need one). */
+  lookupTables?: AddressesByLookupTableAddress;
   /** Give up after this long even if the blockhash is still valid. */
   timeoutMs?: number;
   /** Delay between status polls; every fourth poll rebroadcasts. */
@@ -91,6 +95,7 @@ async function signedTransaction(
   feePayer: TransactionSigner,
   instructions: Instruction[],
   signers: TransactionSigner[],
+  lookupTables: AddressesByLookupTableAddress = {},
 ) {
   const { value: blockhash } = await rpc.getLatestBlockhash({ commitment: "confirmed" }).send();
   const message = pipe(
@@ -99,6 +104,7 @@ async function signedTransaction(
     (m) => setTransactionMessageLifetimeUsingBlockhash(blockhash, m),
     (m) => appendTransactionMessageInstructions(instructions, m),
     (m) => addSignersToTransactionMessage(signers, m),
+    (m) => compressTransactionMessageUsingAddressLookupTables(m, lookupTables),
   );
   const transaction = await signTransactionMessageWithSigners(message);
   assertIsTransactionWithBlockhashLifetime(transaction);
@@ -117,7 +123,13 @@ export async function sendInstructions(
   signers: TransactionSigner[] = [],
   options: ConfirmOptions = {},
 ): Promise<Signature> {
-  const transaction = await signedTransaction(rpc, feePayer, instructions, signers);
+  const transaction = await signedTransaction(
+    rpc,
+    feePayer,
+    instructions,
+    signers,
+    options.lookupTables,
+  );
   const result = await sendAndConfirm(rpc, transaction, options);
   if (result.status === "confirmed") return result.signature;
   if (result.status === "expired") {
@@ -147,8 +159,9 @@ export async function simulateInstructions(
   feePayer: TransactionSigner,
   instructions: Instruction[],
   signers: TransactionSigner[] = [],
+  lookupTables: AddressesByLookupTableAddress = {},
 ): Promise<Simulation> {
-  const transaction = await signedTransaction(rpc, feePayer, instructions, signers);
+  const transaction = await signedTransaction(rpc, feePayer, instructions, signers, lookupTables);
   const { value } = await rpc
     .simulateTransaction(getBase64EncodedWireTransaction(transaction), {
       commitment: "confirmed",

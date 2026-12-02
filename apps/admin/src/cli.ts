@@ -17,6 +17,7 @@ import {
 import {
   createKeyPairSignerFromBytes,
   createSolanaRpc,
+  fetchAddressesForLookupTables,
   type Address,
   type Instruction,
   type KeyPairSigner,
@@ -24,6 +25,8 @@ import {
   type SolanaRpcApi,
 } from "@solana/kit";
 import {
+  MAINNET_COLLATERAL,
+  Onboarding,
   decodeConfig,
   decodeGlobalKeys,
   exchangeKeysFromView,
@@ -45,6 +48,7 @@ import {
 } from "@ramphub-perp/sdk";
 
 import { configDiff, initializeParams, loadCluster, type Cluster } from "./cluster.js";
+import { runSmoke } from "./smoke.js";
 
 const USAGE = `ramphub-admin <command> --config config/<cluster>.json [--keypair <path>] [--send]
 
@@ -54,6 +58,10 @@ const USAGE = `ramphub-admin <command> --config config/<cluster>.json [--keypair
   set-onboarder         let the program's onboarder PDA co-sign Flight onboarding
                         (keypair: the Flight builder authority)
   create-lookup-table   create the cluster's address lookup table (keypair pays and owns it)
+  smoke                 one small protected trade through open, step down, step up and close
+                        (keypair: the trader; --usd <=20, default 10; --market SOL;
+                        --onboarding delegated|flight|none; on mainnet --send also needs
+                        --approve-usd <same amount>)
 
 Without --send a command only simulates its transactions and prints the result.
 `;
@@ -129,6 +137,10 @@ async function main(argv: string[]) {
       config: { type: "string" },
       keypair: { type: "string" },
       send: { type: "boolean", default: false },
+      usd: { type: "string", default: "10" },
+      market: { type: "string", default: "SOL" },
+      onboarding: { type: "string", default: "delegated" },
+      "approve-usd": { type: "string" },
     },
   });
   const command = positionals[0];
@@ -184,6 +196,34 @@ async function main(argv: string[]) {
         signer: onboarder,
       });
       return submit(rpc, signer, [ix], values.send);
+    }
+    case "smoke": {
+      const owner = await loadKeypair(values.keypair);
+      const onboarding = {
+        delegated: Onboarding.Delegated,
+        flight: Onboarding.Flight,
+        none: Onboarding.None,
+      }[values.onboarding ?? "delegated"];
+      if (onboarding === undefined) throw new Error("--onboarding is delegated, flight or none");
+      const exchange = await exchangeKeys(cluster, rpc);
+      const lookupTables = cluster.lookupTable
+        ? await fetchAddressesForLookupTables([cluster.lookupTable], rpc)
+        : {};
+      return runSmoke({
+        rpc,
+        cluster: cluster.file.cluster,
+        programId: cluster.programId,
+        owner,
+        exchange,
+        collateral: cluster.collateral ?? MAINNET_COLLATERAL,
+        symbol: values.market ?? "SOL",
+        usd: Number(values.usd),
+        onboarding,
+        lookupTables,
+        send: values.send,
+        approvedUsd: values["approve-usd"] === undefined ? null : Number(values["approve-usd"]),
+        print,
+      });
     }
     case "create-lookup-table": {
       const signer = await loadKeypair(values.keypair);

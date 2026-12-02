@@ -48,6 +48,8 @@ const DEPLOYMENT_PATH = join(STATE_DIR, "deployment.json");
 const PHOENIX_DIR = join(STATE_DIR, "phoenix");
 /** Phoenix exchange keys in the API's shape, for the crank (`--exchange`). */
 const EXCHANGE_PATH = join(STATE_DIR, "exchange.json");
+/** `ramphub-admin` cluster file for the local Phoenix exchange. */
+const CLUSTER_PATH = join(STATE_DIR, "cluster.json");
 
 const USAGE = `ramphub-localnet <command> [options]
 
@@ -176,7 +178,13 @@ async function upPhoenix(values: {
   const keep = Boolean(values.keep) && existsSync(join(PHOENIX_DIR, "manifest.json"));
   await mkdir(STATE_DIR, { recursive: true });
   if (!keep) {
-    for (const path of [join(STATE_DIR, "ledger"), ADMIN_PATH, DEPLOYMENT_PATH, EXCHANGE_PATH]) {
+    for (const path of [
+      join(STATE_DIR, "ledger"),
+      ADMIN_PATH,
+      DEPLOYMENT_PATH,
+      EXCHANGE_PATH,
+      CLUSTER_PATH,
+    ]) {
       await rm(path, { recursive: true, force: true });
     }
     log({ event: "snapshot", dir: PHOENIX_DIR });
@@ -200,6 +208,31 @@ async function upPhoenix(values: {
   deployment.lookupTable = await createVenueLookupTable(rpc, admin, deployment);
   await writeFile(DEPLOYMENT_PATH, `${JSON.stringify(deployment, null, 2)}\n`);
   await writeFile(EXCHANGE_PATH, `${JSON.stringify(deployment.exchange, null, 2)}\n`);
+  // The admin tooling's cluster file, so `ramphub-admin smoke` can rehearse here.
+  await writeFile(
+    CLUSTER_PATH,
+    `${JSON.stringify(
+      {
+        cluster: "localnet",
+        rpcUrl: validator.rpcUrl,
+        programId: deployment.programId,
+        phoenixExchangeKeys: EXCHANGE_PATH,
+        markets: deployment.markets.map((m) => m.symbol),
+        config: {
+          maxPriceAgeSlots: Number(deployment.maxPriceAgeSlots),
+          flightEnabled: false,
+          flightFeeBps: 0,
+          flightBuilderAuthority: null,
+          flightBuilderTraderAccount: null,
+          newPoliciesPaused: false,
+        },
+        lookupTable: deployment.lookupTable,
+        collateral: deployment.collateral,
+      },
+      null,
+      2,
+    )}\n`,
+  );
   log({
     event: "deployment",
     path: DEPLOYMENT_PATH,
