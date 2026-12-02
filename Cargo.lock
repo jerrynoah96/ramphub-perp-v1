@@ -2995,6 +2995,7 @@ dependencies = [
  "pinocchio-pubkey",
  "pinocchio-system",
  "pinocchio-token",
+ "proptest",
  "ramphub-curve-math",
  "serde_json",
  "sha2-const-stable",
