@@ -9,3 +9,4 @@ v0.7-usability	3b84ae8c87afb61bcef2d73143f0fd7a601fc0bf	Milestone 9: usability a
 v0.8-replay	e7245af7da665e94b9a2fffea9ce9aca92aa3e75	Milestone 8: replay page on real Phoenix price history
 v0.9-security	82d7f32f91aa5b522eaa2d21f280bd6f52d55289	Milestone 10: threat model, property tests on instruction sequences, security checklist
 v0.10-smoke	21b54424597f26ecc1ba445eec4ec89ac33f82c1	Milestone 11: mainnet smoke-test script, rehearsed on the local Phoenix exchange
+v0.11-readme	20fc45d0000181c7d33af1fd34e0ad71a7293457	Milestone 12: README with architecture, curve, trust model, roadmap and demo script
