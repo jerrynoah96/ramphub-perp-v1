@@ -59,6 +59,14 @@ for (const theme of ["dark", "light"] as const) {
       await audit(page);
     });
 
+    test("replay", async ({ page }) => {
+      await page.goto("/replay");
+      await expect(page.getByText("Normal perp", { exact: true }).last()).toBeVisible({
+        timeout: 20_000,
+      });
+      await audit(page);
+    });
+
     test("positions", async ({ page }) => {
       await page.goto("/positions");
       await expect(page.getByRole("heading", { name: "Your positions" })).toBeVisible();

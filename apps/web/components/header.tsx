@@ -15,6 +15,7 @@ import { WalletButton } from "./wallet-button";
 const NAV = [
   { href: "/trade", label: "Trade" },
   { href: "/positions", label: "Positions" },
+  { href: "/replay", label: "Replay" },
 ];
 
 export function Header() {
