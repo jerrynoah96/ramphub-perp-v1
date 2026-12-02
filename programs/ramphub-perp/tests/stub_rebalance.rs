@@ -312,3 +312,47 @@ fn rebalance_closes_past_the_take_profit_when_it_did_not_fire() {
     assert_eq!(trader.base_lots, 0);
     assert_eq!(trader.floor_active, 0, "floor cancelled");
 }
+
+#[test]
+fn record_only_keeps_the_peak_and_leaves_the_resize_due() {
+    // Phoenix refused the step up (REVIEW.md L-4): record-only still saves
+    // the peak and arming, trades nothing, pays nothing, and the step up
+    // remains due.
+    let mut curve = fixture_curve();
+    curve.pullback = Some(pullback(1.0, 500));
+    let (mut h, _owner, keys, crank) = setup(curve);
+    let vault = h.lamports(&keys.tip_vault);
+    h.advance_slots(1);
+    h.set_price(ticks(103.0));
+    let record = h.record_ix(&crank.pubkey(), &keys);
+    let events = step_events(&expect_ok(h.send(&[record], &[&crank])));
+    assert_eq!(events.len(), 1);
+    let event = events[0];
+    assert_eq!(event.action, StepAction::PeakUpdate as u8);
+    assert_eq!(event.tip_paid, 0);
+    assert_eq!(event.multiplier_after, 1000);
+    assert_eq!(event.base_lots_after, event.base_lots_before);
+    assert_eq!(h.lamports(&keys.tip_vault), vault);
+    let policy = h.policy(&keys.policy);
+    assert_eq!(policy.peak_price, ticks(103.0));
+    assert_eq!(policy.armed, 1);
+    assert_eq!(policy.up_level, 1);
+    assert_eq!(policy.effective_multiplier, 1000);
+    assert_eq!(policy.position_base_lots, 1000);
+    assert_eq!(h.stub_trader(&keys.trader).floor_size_lots, 1000);
+
+    // Nothing new to record: refused, so record-only cannot be used to grief.
+    let again = h.record_ix(&crank.pubkey(), &keys);
+    expect_error(
+        h.send(&[again], &[&crank]),
+        RamphubError::NothingToDo as u32,
+    );
+
+    // The step up is still due, in the same slot.
+    let meta = expect_ok(h.rebalance(&crank, &keys));
+    let event = step_events(&meta)[0];
+    assert_eq!(event.action, StepAction::StepUp as u8);
+    assert_eq!(event.multiplier_after, 1200);
+    assert_eq!(event.base_lots_after, 1514);
+    assert_eq!(event.tip_paid, TIP);
+}

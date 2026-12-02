@@ -643,6 +643,26 @@ impl PhoenixHarness {
         keys: &PolicyKeys,
         venue: VenueParams,
     ) -> Instruction {
+        self.rebalance_ix_mode(caller, keys, venue, false)
+    }
+
+    /// `rebalance` with `record_only` (REVIEW.md L-4).
+    pub fn record_ix_with(
+        &self,
+        caller: &Pubkey,
+        keys: &PolicyKeys,
+        venue: VenueParams,
+    ) -> Instruction {
+        self.rebalance_ix_mode(caller, keys, venue, true)
+    }
+
+    fn rebalance_ix_mode(
+        &self,
+        caller: &Pubkey,
+        keys: &PolicyKeys,
+        venue: VenueParams,
+        record_only: bool,
+    ) -> Instruction {
         let mut accounts = vec![
             AccountMeta::new(*caller, true),
             AccountMeta::new_readonly(config_address(), false),
@@ -657,7 +677,10 @@ impl PhoenixHarness {
         Instruction {
             program_id: PROGRAM_ID,
             accounts,
-            data: ix_data(instruction::REBALANCE, &RebalanceParams { venue }),
+            data: ix_data(
+                instruction::REBALANCE,
+                &RebalanceParams { venue, record_only },
+            ),
         }
     }
 

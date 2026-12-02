@@ -1,7 +1,7 @@
 //! One curve step against the venue. Shared by `rebalance` (permissionless)
 //! and `update_curve` (owner).
 
-use curve_math::eval::{Evaluation, evaluate, flags};
+use curve_math::eval::{CurveState, Evaluation, evaluate, flags};
 use curve_math::rebalance::{ResizeInputs, plan_resize};
 use curve_math::types::Side;
 use pinocchio::account_info::AccountInfo;
@@ -23,6 +23,10 @@ pub enum StepMode {
     Permissionless,
     /// The owner after editing the curve; always persists.
     Owner,
+    /// Anyone, without trading: records the observed state when Phoenix
+    /// refuses the resize, keeping the multiplier on record so the resize
+    /// stays due (REVIEW.md L-4). A call that records nothing is an error.
+    RecordOnly,
 }
 
 pub struct StepContext<'a, 'b> {
@@ -141,6 +145,9 @@ pub fn step(
     if (side == Side::Long) != (lots_before > 0) {
         return Err(RamphubError::InvalidVenueAccounts.into());
     }
+    if mode == StepMode::RecordOnly {
+        return record_only(policy, &market, &state, position.equity, ctx.clock, event);
+    }
 
     // At or past the stop with the position still open: the native floor did
     // not fill (a gap past its execution bound, or no executor). Close it here
@@ -258,7 +265,9 @@ pub fn step(
 
     let action = match mode {
         StepMode::Owner => StepAction::CurveUpdate,
-        StepMode::Permissionless => classify(&evaluation, state.effective_multiplier, resized),
+        StepMode::Permissionless | StepMode::RecordOnly => {
+            classify(&evaluation, state.effective_multiplier, resized)
+        }
     };
     event.action = action as u8;
     event.flags = evaluation.flags;
@@ -267,6 +276,39 @@ pub fn step(
     event.notional_after = notional_u64(notional(event.base_lots_after, price_per_lot));
     event.equity = equity_i64(equity_after);
     finish(policy, event, action, resized, fill_share)
+}
+
+/// Persist what the curve observed at the mark (peak, arming, latch, pullback
+/// and up levels) without trading. The multiplier on record is kept: it is
+/// what the position is sized for, and keeping it leaves the resize due for
+/// the next rebalance.
+fn record_only(
+    policy: &mut Policy,
+    market: &MarketSnapshot,
+    state: &CurveState,
+    equity: i128,
+    clock: &Clock,
+    mut event: StepEvent,
+) -> Result<StepOutcome, ProgramError> {
+    let curve = policy.curve().map_err(curve_error)?;
+    let max_multiplier = market.max_multiplier.min(policy.max_multiplier);
+    let evaluation = evaluate(&curve, state, market.mark_price, max_multiplier);
+    let mut next_state = evaluation.state;
+    next_state.effective_multiplier = state.effective_multiplier;
+    if next_state == *state {
+        return Err(RamphubError::NothingToDo.into());
+    }
+    policy.set_curve_state(&next_state);
+    policy.last_equity = equity_i64(equity);
+    policy.last_price = market.mark_price;
+    policy.last_update_slot = clock.slot;
+    event.action = StepAction::PeakUpdate as u8;
+    event.flags = evaluation.flags;
+    event.multiplier_after = state.effective_multiplier;
+    event.base_lots_after = event.base_lots_before;
+    event.notional_after = event.notional_before;
+    event.equity = equity_i64(equity);
+    finish(policy, event, StepAction::PeakUpdate, false, (0, 0))
 }
 
 /// Close the whole position with a reduce-only order, past the stop or the

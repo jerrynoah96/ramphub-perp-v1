@@ -235,7 +235,14 @@ describe("instruction parameters", () => {
   });
 
   it("rebalance, update_curve, close_policy, top_up_tips", () => {
-    expect(hex(encodeRebalance({ venue: venue(p.rebalance.value.venue) }))).toBe(p.rebalance.hex);
+    expect(
+      hex(
+        encodeRebalance({
+          venue: venue(p.rebalance.value.venue),
+          recordOnly: p.rebalance.value.recordOnly,
+        }),
+      ),
+    ).toBe(p.rebalance.hex);
     const u = p.updateCurve.value;
     expect(
       hex(
@@ -280,7 +287,9 @@ describe("instruction parameters", () => {
   });
 
   it("stub venue parameters encode to nothing", () => {
-    expect(encodeRebalance({ venue: null }).length).toBe(0);
+    // Only the record-only flag.
+    expect(hex(encodeRebalance({ venue: null }))).toBe("00");
+    expect(hex(encodeRebalance({ venue: null, recordOnly: true }))).toBe("01");
   });
 });
 

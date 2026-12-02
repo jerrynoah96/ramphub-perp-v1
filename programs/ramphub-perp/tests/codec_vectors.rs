@@ -157,8 +157,8 @@ fn params() -> Value {
             "hex": hex(&borsh::to_vec(&create).unwrap()),
         },
         "rebalance": {
-            "value": { "venue": venue_json(&venue()) },
-            "hex": hex(&borsh::to_vec(&RebalanceParams { venue: venue() }).unwrap()),
+            "value": { "venue": venue_json(&venue()), "recordOnly": true },
+            "hex": hex(&borsh::to_vec(&RebalanceParams { venue: venue(), record_only: true }).unwrap()),
         },
         "updateCurve": {
             "value": {

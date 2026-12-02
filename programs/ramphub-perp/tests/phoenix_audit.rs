@@ -193,9 +193,28 @@ fn a_broken_flight_builder_never_stops_a_step_down() {
     // A step up adds risk: without Flight it is refused.
     h.move_price(ENTRY * 1.025);
     expect_error(
-        h.send(vec![h.rebalance_ix_with(&crank, &keys, native)], "crank"),
+        h.send(
+            vec![h.rebalance_ix_with(&crank, &keys, native.clone())],
+            "crank",
+        ),
         RamphubError::FlightRequired as u32,
     );
+
+    // REVIEW.md L-4: the refused step up must not lose the new peak. A
+    // record-only call saves it without trading or a tip, and keeps 7x on
+    // record so the step up stays due.
+    let before = h.policy(&keys);
+    let lots = h.child_lots(&keys, before.asset_id);
+    let meta = expect_ok(h.send(vec![h.record_ix_with(&crank, &keys, native)], "crank"));
+    let event = step_events(&meta)[0];
+    assert_eq!(event.action, StepAction::PeakUpdate as u8);
+    assert_eq!(event.tip_paid, 0);
+    let after = h.policy(&keys);
+    assert_eq!(after.peak_price, event.price);
+    assert!(after.peak_price > before.peak_price);
+    assert_eq!((after.latched_level, after.up_level), (0, 1));
+    assert_eq!(after.effective_multiplier, 700);
+    assert_eq!(h.child_lots(&keys, before.asset_id), lots);
 }
 
 /// REVIEW.md M-1: the staleness limit cannot be set below Phoenix's own

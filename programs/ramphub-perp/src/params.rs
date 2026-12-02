@@ -123,6 +123,10 @@ pub struct CreatePolicyParams {
 #[derive(Clone, Debug, PartialEq, Eq, BorshSerialize, BorshDeserialize)]
 pub struct RebalanceParams {
     pub venue: VenueParams,
+    /// Record the peak, arming, latch and pullback state at the mark without
+    /// trading, for when Phoenix refuses the resize (REVIEW.md L-4). The
+    /// multiplier on record is left as it is, so the resize stays due.
+    pub record_only: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, BorshSerialize, BorshDeserialize)]

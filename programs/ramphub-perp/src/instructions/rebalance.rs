@@ -3,6 +3,8 @@
 //! the band rules require it. A resize pays the caller the policy's fixed tip;
 //! a state-only update succeeds without a tip; a call that changes nothing
 //! fails with `NothingToDo`. At most one resize per policy per slot.
+//! `record_only` persists the state without trading, for when Phoenix refuses
+//! the resize; it never changes the multiplier on record.
 //!
 //! Accounts:
 //!
@@ -96,7 +98,12 @@ pub fn process(accounts: &[AccountInfo], data: &[u8]) -> ProgramResult {
         clock: &clock,
         max_price_age_slots,
     };
-    let mut outcome = step(&mut policy, &ctx, StepMode::Permissionless)?;
+    let mode = if params.record_only {
+        StepMode::RecordOnly
+    } else {
+        StepMode::Permissionless
+    };
+    let mut outcome = step(&mut policy, &ctx, mode)?;
 
     if outcome.resized {
         // In proportion to the share of the resize that filled.

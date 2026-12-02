@@ -305,8 +305,9 @@
       }
     },
     "rebalance": {
-      "hex": "03020101",
+      "hex": "0302010101",
       "value": {
+        "recordOnly": true,
         "venue": {
           "activeTraderBufferCount": 2,
           "flight": true,

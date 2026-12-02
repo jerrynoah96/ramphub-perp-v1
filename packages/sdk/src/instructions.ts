@@ -122,6 +122,8 @@ export async function rebalanceInstruction(input: {
   authority: Address;
   tipVault: Address;
   venue: VenueAccounts;
+  /** Save the observed state without trading (REVIEW.md L-4). */
+  recordOnly?: boolean;
   programId?: Address;
 }): Promise<Instruction> {
   const programId = input.programId ?? PROGRAM_ID;
@@ -142,7 +144,10 @@ export async function rebalanceInstruction(input: {
       meta(programId, AccountRole.READONLY),
       ...input.venue.tail,
     ],
-    data(INSTRUCTION_DISCRIMINATORS.rebalance, encodeRebalance({ venue: input.venue.params })),
+    data(
+      INSTRUCTION_DISCRIMINATORS.rebalance,
+      encodeRebalance({ venue: input.venue.params, recordOnly: input.recordOnly ?? false }),
+    ),
   );
 }
 

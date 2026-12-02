@@ -32,6 +32,8 @@ enum Op {
     TopUp,
     /// Time passes without a price (can make the mark stale).
     Slots(u64),
+    /// Anyone records the state without trading (REVIEW.md L-4).
+    Record,
 }
 
 fn op() -> impl Strategy<Value = Op> {
@@ -44,6 +46,7 @@ fn op() -> impl Strategy<Value = Op> {
         1 => Just(Op::Attack),
         1 => Just(Op::TopUp),
         1 => (1u64..40).prop_map(Op::Slots),
+        1 => Just(Op::Record),
     ]
 }
 
@@ -151,6 +154,28 @@ impl World {
                 let _ = self.h.send(&[ix], &[&funder]);
             }
             Op::Slots(n) => self.h.advance_slots(n),
+            Op::Record => {
+                // Never trades, pays or changes the multiplier on record.
+                let attacker = self.attacker.keypair.insecure_clone();
+                let before = self.h.policy(&keys.policy);
+                let vault = self.h.lamports(&keys.tip_vault);
+                let lots = self.h.stub_trader(&keys.trader).base_lots;
+                let ix = self.h.record_ix(&attacker.pubkey(), &keys);
+                if let Ok(meta) = self.h.send(&[ix], &[&attacker]) {
+                    assert_eq!(step_events(&meta)[0].tip_paid, 0);
+                }
+                let after = self.h.policy(&keys.policy);
+                assert_eq!(after.effective_multiplier, before.effective_multiplier);
+                // The recorded size only catches up with a venue the native
+                // floor already closed.
+                assert_eq!(self.h.stub_trader(&keys.trader).base_lots, lots);
+                assert!(
+                    after.position_base_lots == before.position_base_lots
+                        || after.position_base_lots == lots && lots == 0,
+                    "record-only changed the position"
+                );
+                assert_eq!(self.h.lamports(&keys.tip_vault), vault);
+            }
         }
         self.check();
     }

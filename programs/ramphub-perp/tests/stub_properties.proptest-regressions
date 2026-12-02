@@ -5,3 +5,4 @@
 # It is recommended to check this file in to source control so that
 # everyone who runs the test benefits from these saved cases.
 cc b35dc73c59aafe6377d4d7be6cfbb453a541f548c8f3f08cf5a2157c02651598 # shrinks to ops = [Price(85.0)]
+cc ee55f699444ef745dd75696ee3676dd7ecbf4b2bb3063090589388c8c1c6d9fb # shrinks to ops = [Price(85.0), Trigger, Record]

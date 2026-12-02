@@ -483,6 +483,20 @@ impl Harness {
     }
 
     pub fn rebalance_ix(&self, caller: &Pubkey, keys: &PolicyKeys) -> Instruction {
+        self.rebalance_ix_mode(caller, keys, false)
+    }
+
+    /// `rebalance` with `record_only` (REVIEW.md L-4).
+    pub fn record_ix(&self, caller: &Pubkey, keys: &PolicyKeys) -> Instruction {
+        self.rebalance_ix_mode(caller, keys, true)
+    }
+
+    fn rebalance_ix_mode(
+        &self,
+        caller: &Pubkey,
+        keys: &PolicyKeys,
+        record_only: bool,
+    ) -> Instruction {
         let mut accounts = vec![
             AccountMeta::new(*caller, true),
             AccountMeta::new_readonly(config_address(), false),
@@ -501,6 +515,7 @@ impl Harness {
                 instruction::REBALANCE,
                 &RebalanceParams {
                     venue: VenueParams::default(),
+                    record_only,
                 },
             ),
         }

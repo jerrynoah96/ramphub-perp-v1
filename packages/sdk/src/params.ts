@@ -70,6 +70,12 @@ export interface CreatePolicyParams {
 
 export interface RebalanceParams {
   venue: VenueParams;
+  /**
+   * Record the peak, arming, latch and pullback state without trading, for
+   * when Phoenix refuses the resize (REVIEW.md L-4). The multiplier on record
+   * is kept, so the resize stays due. No tip.
+   */
+  recordOnly?: boolean;
 }
 
 export interface UpdateCurveParams {
@@ -139,9 +145,13 @@ export function encodeCreatePolicy(
   return writer.toBytes();
 }
 
-export function encodeRebalance(params: { venue: VenueParams | null }): Uint8Array {
+export function encodeRebalance(params: {
+  venue: VenueParams | null;
+  recordOnly?: boolean;
+}): Uint8Array {
   const writer = new BorshWriter();
   writeVenue(writer, params.venue);
+  writer.bool(params.recordOnly ?? false);
   return writer.toBytes();
 }
 
