@@ -24,6 +24,10 @@
 #   7. done       once the multisig has run step 6: authority and admin are
 #                 the vault
 #
+# PHOENIX_ENV=beta targets Phoenix's beta deployment on mainnet: the program
+# is built with --features phoenix-beta and the admin steps use the beta's
+# addresses (D-041). It needs its own program id.
+#
 # The deployer key ends up with no power over the program: it neither
 # upgrades it nor administers the config. Nothing here touches user funds.
 set -euo pipefail
@@ -74,7 +78,16 @@ so="target/deploy/ramphub_perp.so"
 mainnet=0
 [ "$cluster" = "mainnet-beta" ] && mainnet=1 && verifiable=1
 
-say "Preflight ($cluster, $rpc)"
+features=() verify_features=()
+phoenix="production"
+if [ "$(printf '%s' "${PHOENIX_ENV:-}" | tr '[:upper:]' '[:lower:]' | tr -d ' ')" = "beta" ]; then
+  features=(--features phoenix-beta)
+  # solana-verify passes cargo's own arguments after --.
+  verify_features=(-- --features phoenix-beta)
+  phoenix="beta"
+fi
+
+say "Preflight ($cluster, $rpc, Phoenix $phoenix)"
 for tool in solana solana-keygen node pnpm; do
   command -v "$tool" >/dev/null || fail "$tool is not on PATH (scripts/install-solana.sh, pnpm install)"
 done
@@ -128,9 +141,10 @@ if [ "$verifiable" = 1 ]; then
     fail "solana-verify missing: cargo install solana-verify --version 0.5.2 --locked --root .tools/solana-verify"
   verify_bin="$(command -v solana-verify || echo .tools/solana-verify/bin/solana-verify)"
   step "$verify_bin" build --library-name ramphub_perp \
-    --base-image solanafoundation/solana-verifiable-build:4.2.2
+    --base-image solanafoundation/solana-verifiable-build:4.2.2 ${verify_features[@]+"${verify_features[@]}"}
 else
-  step cargo-build-sbf --manifest-path programs/ramphub-perp/Cargo.toml --sbf-out-dir target/deploy
+  step cargo-build-sbf --manifest-path programs/ramphub-perp/Cargo.toml --sbf-out-dir target/deploy \
+    ${features[@]+"${features[@]}"}
 fi
 local_hash=""
 if [ -f "$so" ]; then
