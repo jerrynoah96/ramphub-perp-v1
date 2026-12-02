@@ -48,7 +48,9 @@ export interface LocalDeployment {
   /** Local Phoenix only. */
   exchange?: ExchangeKeysView;
   collateral?: { usdcMint: string; emberState: string; emberVault: string };
-  onboarding?: "delegated" | "flight";
+  onboarding?: "api" | "delegated" | "flight" | "none";
+  /** Phoenix's builder onboarding API, played by the control API. */
+  onboardingApiUrl?: string | null;
   lookupTable?: string | null;
   markets: {
     symbol: string;

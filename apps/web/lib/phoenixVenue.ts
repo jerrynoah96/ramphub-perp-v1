@@ -8,7 +8,7 @@
  * B-003; the local deployment says which permission it holds).
  */
 
-import type { Address } from "@solana/kit";
+import type { Address, Signature, TransactionSigner } from "@solana/kit";
 import {
   MAINNET_COLLATERAL,
   Onboarding,
@@ -17,6 +17,8 @@ import {
   exchangeKeysFromView,
   findConfigAddress,
   findPolicyVenueAddresses,
+  onboardThroughApi,
+  phoenixTraderAddress,
   splineAddress,
   venueParams,
   venueTail,
@@ -57,21 +59,78 @@ function exchangeKeys(): Promise<PhoenixExchangeKeys> {
   return exchange;
 }
 
-const ONBOARDING: Record<string, Onboarding> = {
+/**
+ * How a new policy's Phoenix trader gets its trading rights on the gated
+ * exchange: `api`, Phoenix's public builder onboarding API before the open
+ * (the default, needs nothing from Ellipsis Labs, DECISIONS.md D-037);
+ * `delegated` or `flight`, inside the open, once Phoenix grants the program a
+ * permission (BLOCKERS.md B-003); `none`, the trader is already enabled.
+ */
+export type OnboardingMode = "api" | "delegated" | "flight" | "none";
+
+const ONBOARDING: Record<OnboardingMode, Onboarding> = {
+  api: Onboarding.None,
   delegated: Onboarding.Delegated,
   flight: Onboarding.Flight,
+  none: Onboarding.None,
 };
+
+export async function onboardingMode(): Promise<OnboardingMode> {
+  const name =
+    config.cluster === "localnet"
+      ? (await localDeployment()).onboarding
+      : process.env.NEXT_PUBLIC_ONBOARDING;
+  return name === "delegated" || name === "flight" || name === "none" ? name : "api";
+}
+
+/** Where Phoenix's builder onboarding API lives on this cluster. */
+async function onboardingApiUrl(): Promise<string> {
+  if (config.cluster !== "localnet") return config.phoenixApiUrl;
+  const url = (await localDeployment()).onboardingApiUrl ?? config.controlUrl;
+  if (!url) throw new Error("the local cluster has no onboarding API");
+  return url;
+}
+
+/**
+ * Before opening on Phoenix in `api` mode: have Phoenix's onboarding API
+ * register and enable the policy's parent trader, unless it already exists.
+ * The wallet signs (but does not send) a transaction the SDK has checked.
+ * Returns the onboarding signature, or `null` when nothing was needed.
+ */
+export async function onboardForPolicy(input: {
+  market: Market;
+  authority: Address;
+  signer: TransactionSigner;
+}): Promise<string | null> {
+  if (input.market.venue !== "phoenix" || (await onboardingMode()) !== "api") return null;
+  const rpc = getRpc();
+  const parent = await phoenixTraderAddress(input.authority, 0);
+  const existing = await rpc.getAccountInfo(parent, { encoding: "base64" }).send();
+  if (existing.value) return null;
+  const sent = await onboardThroughApi({
+    rpc,
+    apiUrl: await onboardingApiUrl(),
+    traderAuthority: input.authority,
+    feePayer: input.signer,
+  });
+  for (let i = 0; i < 150; i++) {
+    const { value } = await rpc.getSignatureStatuses([sent.signature as Signature]).send();
+    const status = value[0];
+    if (status?.err) throw new Error("Phoenix could not set up the trading account.");
+    if (status?.confirmationStatus === "confirmed" || status?.confirmationStatus === "finalized") {
+      return sent.signature;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 400));
+  }
+  throw new Error("Setting up the trading account is taking too long; try again.");
+}
 
 async function collateralKeys() {
   return config.cluster === "localnet" ? localCollateral() : MAINNET_COLLATERAL;
 }
 
 async function onboardingPath(): Promise<Onboarding> {
-  const name =
-    config.cluster === "localnet"
-      ? (await localDeployment()).onboarding
-      : process.env.NEXT_PUBLIC_ONBOARDING;
-  return ONBOARDING[name ?? ""] ?? Onboarding.None;
+  return ONBOARDING[await onboardingMode()];
 }
 
 export async function phoenixVenue(input: {

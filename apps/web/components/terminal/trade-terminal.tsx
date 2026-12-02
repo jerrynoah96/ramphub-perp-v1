@@ -1,12 +1,15 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { toast } from "sonner";
 
 import { openTradeInstructions } from "@/lib/actions";
 import { TIMEFRAMES } from "@/lib/candles";
 import { formatLeverage, formatUsd, priceInputValue } from "@/lib/format";
 import { priceDecimals } from "@/lib/market";
+import { onboardForPolicy, onboardingMode } from "@/lib/phoenixVenue";
+import { isRejection } from "@/lib/send";
 import { curveOverlay } from "@/lib/overlay";
 import { deriveTrade, parseUsd, suggestStopUsd, type Draft } from "@/lib/trade";
 
@@ -31,9 +34,22 @@ const GRID =
 export function TradeTerminal() {
   const router = useRouter();
   const { venue, error, refresh } = useVenue();
-  const { address } = useSession();
+  const { address, signer } = useSession();
   const balances = useBalances(address, venue?.collateral.mint);
   const { run, pending } = useAction();
+  const [settingUp, setSettingUp] = useState(false);
+  const [apiOnboarding, setApiOnboarding] = useState(false);
+  useEffect(() => {
+    let cancelled = false;
+    onboardingMode().then(
+      (mode) => !cancelled && setApiOnboarding(mode === "api"),
+      () => undefined,
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+  const busy = pending || settingUp;
 
   const [inputs, setInputs] = useState<TicketInputs>({
     symbol: "SOL",
@@ -129,6 +145,31 @@ export function TradeTerminal() {
       params: view.params,
       amount: view.collateral,
     });
+    // Phoenix's onboarding API sets up this trade's own trading account first.
+    if (signer) {
+      setSettingUp(true);
+      const id = toast.loading("Setting up your Phoenix trading account", {
+        description: "Confirm in your wallet.",
+      });
+      try {
+        const signature = await onboardForPolicy({ market, authority: built.authority, signer });
+        if (signature) toast.success("Trading account ready", { id, description: "Now opening." });
+        else toast.dismiss(id);
+      } catch (error) {
+        if (isRejection(error)) {
+          toast.message("Cancelled", { id, description: "Nothing was sent." });
+        } else {
+          toast.error("Couldn't set up your Phoenix trading account", {
+            id,
+            description: error instanceof Error ? error.message : String(error),
+            duration: 12_000,
+          });
+        }
+        return;
+      } finally {
+        setSettingUp(false);
+      }
+    }
     const sent = await run(async () => built.instructions, {
       pending: "Opening your protected trade",
       success: "Trade opened",
@@ -190,7 +231,7 @@ export function TradeTerminal() {
           stopText={stopText}
           usdcBalance={balances.usdc}
           connected={Boolean(address)}
-          busy={pending}
+          busy={busy}
           onCustomize={() => setEditorOpen((n) => n + 1)}
           onReview={() => setReviewOpen(true)}
           onTour={tour.replay}
@@ -227,8 +268,9 @@ export function TradeTerminal() {
         market={market}
         amountUsd={amountUsd}
         connected={Boolean(address)}
-        busy={pending}
+        busy={busy}
         onConfirm={openTrade}
+        setsUpAccount={apiOnboarding && market.venue === "phoenix"}
       />
       {/* Phones: the worst case stays in view while scrolling the chart and ticket. */}
       <div

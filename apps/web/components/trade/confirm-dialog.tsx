@@ -71,6 +71,7 @@ export function ConfirmDialog({
   connected,
   busy,
   onConfirm,
+  setsUpAccount = false,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -80,6 +81,8 @@ export function ConfirmDialog({
   connected: boolean;
   busy: boolean;
   onConfirm: () => void;
+  /** Phoenix sets up a trading account for this trade first (API onboarding). */
+  setsUpAccount?: boolean;
 }) {
   const rent = useRent(POLICY_SIZE);
   const summary = tradeSummary(view, market, amountUsd);
@@ -146,7 +149,10 @@ export function ConfirmDialog({
             {connected ? "Open protected trade" : "Connect a wallet to open"}
           </Button>
           <p className="text-center text-xs text-muted-foreground">
-            Your wallet will ask you to approve. Your collateral only ever goes back to this wallet.
+            {setsUpAccount
+              ? "Your wallet will ask twice: once so Phoenix can set up this trade's own trading account, then to open the trade. "
+              : "Your wallet will ask you to approve. "}
+            Your collateral only ever goes back to this wallet.
           </p>
         </div>
       </DialogContent>

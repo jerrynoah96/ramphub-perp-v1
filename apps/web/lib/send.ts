@@ -75,7 +75,7 @@ export function explainFailure(err: unknown, logs: readonly string[]): string {
   return `The transaction failed: ${failure.message}`;
 }
 
-function isRejection(error: unknown): boolean {
+export function isRejection(error: unknown): boolean {
   const text = String((error as { message?: string })?.message ?? error);
   const code = (error as { code?: number })?.code;
   return code === 4001 || /reject|denied|cancel/i.test(text);

@@ -4,8 +4,9 @@ import {
   SelectedWalletAccountContextProvider,
   useSelectedWalletAccount,
   useWalletAccountTransactionSendingSigner,
+  useWalletAccountTransactionSigner,
 } from "@solana/react";
-import type { Address, Instruction } from "@solana/kit";
+import type { Address, Instruction, TransactionSigner } from "@solana/kit";
 import type { UiWalletAccount } from "@wallet-standard/react";
 import {
   createContext,
@@ -74,9 +75,16 @@ export interface Session {
   account: UiWalletAccount | null;
   address: Address | null;
   send: ((instructions: Instruction[], onStage?: (stage: Stage) => void) => Promise<Sent>) | null;
+  /** Signs without sending (for transactions another party completes and sends). */
+  signer: TransactionSigner | null;
 }
 
-const SessionContext = createContext<Session>({ account: null, address: null, send: null });
+const SessionContext = createContext<Session>({
+  account: null,
+  address: null,
+  send: null,
+  signer: null,
+});
 export const useSession = () => useContext(SessionContext);
 
 function ConnectedSession({
@@ -86,15 +94,16 @@ function ConnectedSession({
   account: UiWalletAccount;
   children: React.ReactNode;
 }) {
-  const signer = useWalletAccountTransactionSendingSigner(account, config.chain);
+  const sendingSigner = useWalletAccountTransactionSendingSigner(account, config.chain);
+  const signer = useWalletAccountTransactionSigner(account, config.chain);
   const send = useCallback(
     (instructions: Instruction[], onStage?: (stage: Stage) => void) =>
-      sendWithWallet(signer, instructions, onStage),
-    [signer],
+      sendWithWallet(sendingSigner, instructions, onStage),
+    [sendingSigner],
   );
   const value = useMemo(
-    () => ({ account, address: account.address as Address, send }),
-    [account, send],
+    () => ({ account, address: account.address as Address, send, signer }),
+    [account, send, signer],
   );
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;
 }
@@ -105,7 +114,7 @@ function SessionProvider({ children }: { children: React.ReactNode }) {
     return <ConnectedSession account={account}>{children}</ConnectedSession>;
   }
   return (
-    <SessionContext.Provider value={{ account: null, address: null, send: null }}>
+    <SessionContext.Provider value={{ account: null, address: null, send: null, signer: null }}>
       {children}
     </SessionContext.Provider>
   );

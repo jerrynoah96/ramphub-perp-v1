@@ -112,7 +112,11 @@ export async function openTradeInstructions(input: OpenTrade) {
     venue: await venue(input.market, keys.authority, true),
     programId: config.programId,
   });
-  return { policy: keys.policy, instructions: [computeUnitLimit(COMPUTE_UNITS), instruction] };
+  return {
+    policy: keys.policy,
+    authority: keys.authority,
+    instructions: [computeUnitLimit(COMPUTE_UNITS), instruction],
+  };
 }
 
 export interface PolicyRef {
