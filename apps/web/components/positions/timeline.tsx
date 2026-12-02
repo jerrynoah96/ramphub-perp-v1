@@ -124,6 +124,27 @@ export function describeStep(
         title: "Collected",
         detail: `${formatUsd(quoteToUsd(step.equity))} returned to your wallet`,
       };
+    case StepAction.LimitPlaced:
+      return {
+        tone: "neutral",
+        icon: Flag,
+        title: "Limit placed",
+        detail: `${formatUsd(quoteToUsd(step.equity))} in, waiting for its price (it was ${price})`,
+      };
+    case StepAction.PartialClose: {
+      const before = size(step.baseLotsBefore);
+      // Selling half of an odd number of lots rounds down: show the nearest percent.
+      const share =
+        before > 0n
+          ? Math.round((Number(before - size(step.baseLotsAfter)) * 100) / Number(before))
+          : 0;
+      return {
+        tone: "neutral",
+        icon: Wallet,
+        title: `Took out ${share}%`,
+        detail: `${formatUsd(quoteToUsd(step.equity))} to your wallet${resized}`,
+      };
+    }
     default:
       return { tone: "neutral", icon: Square, title: "Step", detail: price };
   }

@@ -124,3 +124,33 @@ describe("deriveTrade", () => {
     expect(up.protected.equityUsd).toBeGreaterThan(up.normal.equityUsd);
   });
 });
+
+describe("limit orders (D-052)", () => {
+  it("anchor the curve, the liquidation and the worst case at the limit", () => {
+    const market = deriveTrade(draft({ stop: "110" }), SOL);
+    const limit = deriveTrade(draft({ stop: "110", orderType: "limit", limit: "118" }), SOL);
+    expect(limit.issues).toEqual([]);
+    expect(limit.entryUsd).toBeCloseTo(118, 6);
+    expect(limit.limit).toBe(limit.entry);
+    expect(limit.params?.entryPrice).toBe(limit.entry);
+    // Opened closer to its stop, the same trade loses less on the way there
+    // and its liquidation sits lower.
+    expect(limit.liquidationUsd!).toBeLessThan(market.liquidationUsd!);
+    expect(limit.worstCaseUsd!).toBeGreaterThan(market.worstCaseUsd!);
+    // The same money buys more of the coin at the lower price.
+    expect(limit.positionUnits).toBeGreaterThan(market.positionUnits);
+  });
+
+  it("explain a limit the price has already passed, or none at all", () => {
+    const above = deriveTrade(draft({ orderType: "limit", limit: "125" }), SOL);
+    expect(above.issues[0]).toMatchObject({ field: "limit" });
+    expect(above.params).toBeNull();
+    const missing = deriveTrade(draft({ orderType: "limit", limit: "" }), SOL);
+    expect(missing.issues[0]).toMatchObject({ field: "limit", fix: { label: "Suggest one" } });
+    const short = deriveTrade(
+      draft({ side: "short", stop: "130", orderType: "limit", limit: "119" }),
+      SOL,
+    );
+    expect(short.issues[0]).toMatchObject({ field: "limit" });
+  });
+});

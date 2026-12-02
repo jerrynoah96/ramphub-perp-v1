@@ -16,7 +16,7 @@ import {
 import { curveSteps, fundingPerDayUsd } from "@/lib/insights";
 import { marketRisk, markPriceUsd, priceDecimals, type Market } from "@/lib/market";
 import { PRESET_LABELS, PRESET_SHAPES, PRESET_STYLES, type PresetStyle } from "@/lib/presets";
-import { parseUsd, type DraftIssue, type TradeView } from "@/lib/trade";
+import { parseUsd, suggestLimitUsd, type DraftIssue, type TradeView } from "@/lib/trade";
 
 import { CurveChart } from "../charts/curve-chart";
 import { WalletButton } from "../wallet-button";
@@ -37,6 +37,10 @@ export interface TicketInputs {
   custom: CurveParams | null;
   /** Price protection on the opening and every resize, in bps (at most 3%). */
   slippageBps: number;
+  /** `limit`: wait for a better price (D-052). */
+  orderType: "market" | "limit";
+  /** The limit price as typed. */
+  limit: string;
 }
 
 /** The slippage choices; the program caps a trade's at 3% (D-049). */
@@ -180,6 +184,11 @@ export function OrderTicket({
   const tpIssue = issue("takeProfit");
   const leverageIssue = issue("leverage");
   const curveIssue = issue("curve");
+  const limitIssue = issue("limit");
+  const isLimit = inputs.orderType === "limit";
+  const limitDistance = isLimit
+    ? ((view.entryUsd - markPriceUsd(market)) / markPriceUsd(market)) * 100
+    : null;
   const amountUsd = parseUsd(inputs.amount) ?? 0;
   const priceUsd = markPriceUsd(market);
   const decimals = priceDecimals(market);
@@ -198,7 +207,8 @@ export function OrderTicket({
       ? amountIssue.message
       : short
         ? "More than your USDC balance"
-        : (stopIssue?.field === "stop" && stopIssue.message) ||
+        : (limitIssue?.field === "limit" && limitIssue.message) ||
+          (stopIssue?.field === "stop" && stopIssue.message) ||
           (tpIssue?.field === "takeProfit" && tpIssue.message) ||
           (leverageIssue?.field === "leverage" && leverageIssue.message) ||
           (curveIssue?.field === "curve" &&
@@ -226,6 +236,10 @@ export function OrderTicket({
                 side,
                 stop: null,
                 takeProfit: "",
+                limit:
+                  inputs.orderType === "limit"
+                    ? priceInputValue(suggestLimitUsd(side, market), decimals)
+                    : "",
                 custom: null,
                 style: inputs.style === "custom" ? "balanced" : inputs.style,
               })
@@ -244,6 +258,67 @@ export function OrderTicket({
           </button>
         ))}
       </div>
+
+      <div
+        role="radiogroup"
+        aria-label="Order type"
+        className="grid grid-cols-2 gap-1 rounded-md bg-background p-1"
+      >
+        {(["market", "limit"] as const).map((type) => (
+          <button
+            key={type}
+            type="button"
+            role="radio"
+            aria-checked={inputs.orderType === type}
+            onClick={() =>
+              set({
+                orderType: type,
+                stop: null,
+                // A first limit 1% better than the price now.
+                ...(type === "limit" && !inputs.limit
+                  ? { limit: priceInputValue(suggestLimitUsd(inputs.side, market), decimals) }
+                  : {}),
+              })
+            }
+            className={cn(
+              "h-8 rounded text-[12px] font-medium transition-colors duration-150",
+              focusRing,
+              inputs.orderType === type
+                ? "bg-accent text-foreground shadow-[inset_0_0_0_1px_var(--border)]"
+                : "text-muted-foreground hover:text-foreground",
+            )}
+          >
+            {type === "market" ? "Market" : "Limit"}
+          </button>
+        ))}
+      </div>
+
+      {isLimit && (
+        <TicketField
+          label="Limit price"
+          info={`The trade waits until ${market.symbol} ${long ? "falls" : "rises"} to this price, then opens with your curve, never at a worse price. Your money goes in now; cancel any time to get it back.`}
+          value={inputs.limit}
+          onChange={(limit) => set({ limit, stop: null })}
+          placeholder="Price"
+          hint={
+            limitDistance !== null && view.limit !== null ? (
+              <span className="text-muted-foreground">
+                {formatPercent(limitDistance, { sign: "always" })} from now
+              </span>
+            ) : undefined
+          }
+          error={inputs.limit && limitIssue?.field === "limit" ? limitIssue.message : undefined}
+          fix={
+            limitIssue?.field === "limit" && limitIssue.fix
+              ? {
+                  label: `Use ${formatPrice(limitIssue.fix.usd)}`,
+                  apply: () =>
+                    set({ limit: priceInputValue(limitIssue.fix!.usd, decimals), stop: null }),
+                }
+              : undefined
+          }
+        />
+      )}
 
       <Row
         label="Available"
@@ -548,9 +623,19 @@ export function OrderTicket({
           }
         />
         <Row
-          label="Entry"
-          value={`≈ ${formatUsd(priceUsd)}`}
-          info={`Fills near the current price, or not at all if price moves more than ${formatPercent(inputs.slippageBps / 100, { decimals: 1 })} first.`}
+          label={isLimit ? "Opens at" : "Entry"}
+          value={
+            isLimit
+              ? view.limit !== null
+                ? formatUsd(view.entryUsd)
+                : "--"
+              : `≈ ${formatUsd(priceUsd)}`
+          }
+          info={
+            isLimit
+              ? "Your limit price. It opens no worse than this, and only when someone sells (or buys, for a short) at it."
+              : `Fills near the current price, or not at all if price moves more than ${formatPercent(inputs.slippageBps / 100, { decimals: 1 })} first.`
+          }
         />
         <Row
           label="Liquidation"
@@ -640,7 +725,11 @@ export function OrderTicket({
               : "bg-short text-background hover:bg-short/90",
           )}
         >
-          {inputs.amount ? `${long ? "Long" : "Short"} ${market.symbol}` : "Enter a size"}
+          {!inputs.amount
+            ? "Enter a size"
+            : isLimit
+              ? `Place limit ${long ? "long" : "short"}`
+              : `${long ? "Long" : "Short"} ${market.symbol}`}
         </Button>
       ) : (
         <WalletButton className="h-11 w-full text-[14px]" />

@@ -11,6 +11,7 @@ import { toast } from "sonner";
 
 import {
   closeInstructions,
+  partialCloseInstructions,
   topUpTipsInstructions,
   updateCurveInstructions,
   withdrawTipsInstructions,
@@ -235,7 +236,9 @@ function PositionBody({
   const candles = useCandles(market.symbol, timeframe);
   const ref = { address, policy, market };
   const open = policy.status === PolicyStatus.Active;
+  const waiting = policy.status === PolicyStatus.Pending;
   const side = policy.side === 0 ? "Long" : "Short";
+  const [closeShare, setCloseShare] = useState(100);
 
   const report = !open
     ? savingsReport(
@@ -252,12 +255,37 @@ function PositionBody({
 
   const close = async () => {
     const sent = await run(() => closeInstructions(ref, venue!.collateral), {
-      pending: closedBySomething ? "Withdrawing your money" : "Closing your position",
-      success: closedBySomething ? "Withdrawn to your wallet" : "Position closed",
-      failure: "Couldn't close",
+      pending: closedBySomething
+        ? "Withdrawing your money"
+        : waiting
+          ? "Cancelling your limit"
+          : "Closing your position",
+      success: closedBySomething
+        ? "Withdrawn to your wallet"
+        : waiting
+          ? "Limit cancelled, money returned"
+          : "Position closed",
+      failure: waiting ? "Couldn't cancel" : "Couldn't close",
     });
     if (sent) {
       setCloseOpen(false);
+      onChanged();
+    }
+  };
+
+  // Take part of the trade out: that share sold and withdrawn (D-053).
+  const closePart = async () => {
+    const sent = await run(
+      () => partialCloseInstructions(ref, venue!.collateral, closeShare * 100),
+      {
+        pending: `Taking out ${closeShare}%`,
+        success: `${closeShare}% back in your wallet`,
+        failure: "Couldn't take it out",
+      },
+    );
+    if (sent) {
+      setCloseOpen(false);
+      setCloseShare(100);
       onChanged();
     }
   };
@@ -501,6 +529,34 @@ function PositionBody({
           </div>
         )}
 
+        {waiting && (
+          <div
+            role="status"
+            data-testid="limit-waiting"
+            className="flex flex-col gap-3 rounded-md border border-protect/40 bg-protect-soft p-3"
+          >
+            <p className="text-sm">
+              Waiting to open at{" "}
+              <span className="font-mono font-semibold tabular-nums">
+                {formatTicks(policy.entryPrice, market)}
+              </span>{" "}
+              (
+              {Math.abs(
+                ((ticksToUsd(policy.entryPrice, market) - markPriceUsd(market)) /
+                  markPriceUsd(market)) *
+                  100,
+              ).toFixed(1)}
+              % away). Your money is in; it opens with your curve once {market.symbol}{" "}
+              {policy.side === 0 ? "falls" : "rises"} there.
+            </p>
+            {isOwner && (
+              <Button variant="outline" onClick={close} loading={pending}>
+                Cancel limit
+              </Button>
+            )}
+          </div>
+        )}
+
         {isOwner && open && (
           <div className="flex flex-col gap-2">
             <Button
@@ -711,15 +767,53 @@ function PositionBody({
           description="The position is sold at the market, the stop order is cancelled and every dollar goes back to your wallet."
         >
           <div className="flex flex-col gap-4">
+            <div
+              role="radiogroup"
+              aria-label="How much to close"
+              className="grid grid-cols-4 gap-2"
+            >
+              {[25, 50, 75, 100].map((share) => (
+                <button
+                  key={share}
+                  type="button"
+                  role="radio"
+                  aria-checked={closeShare === share}
+                  onClick={() => setCloseShare(share)}
+                  className={cn(
+                    "h-10 rounded-md border font-mono text-sm tabular-nums",
+                    focusRing,
+                    closeShare === share
+                      ? "border-ring bg-accent font-semibold"
+                      : "border-input hover:bg-accent",
+                  )}
+                >
+                  {share === 100 ? "All" : `${share}%`}
+                </button>
+              ))}
+            </div>
             <div className="flex items-baseline justify-between rounded-lg bg-muted p-4">
               <span className="text-sm text-muted-foreground">You get back about</span>
               <span className="font-mono text-2xl font-semibold tabular-nums">
-                {formatUsd(live.equityUsd - live.notionalUsd * (market.takerFeePpm / 1e6))}
+                {formatUsd(
+                  ((live.equityUsd - live.notionalUsd * (market.takerFeePpm / 1e6)) * closeShare) /
+                    100,
+                )}
               </span>
             </div>
-            <Button size="lg" variant="danger" onClick={close} loading={pending}>
-              Close and withdraw
-            </Button>
+            {closeShare < 100 && (
+              <p className="text-xs text-muted-foreground">
+                The rest keeps running at the same leverage, with your curve and stop.
+              </p>
+            )}
+            {closeShare === 100 ? (
+              <Button size="lg" variant="danger" onClick={close} loading={pending}>
+                Close and withdraw
+              </Button>
+            ) : (
+              <Button size="lg" variant="danger" onClick={closePart} loading={pending}>
+                Take out {closeShare}%
+              </Button>
+            )}
           </div>
         </DialogContent>
       </Dialog>

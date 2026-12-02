@@ -120,4 +120,6 @@ export function stubEquity(trader: StubTrader, markPriceTicks: bigint, tickSize:
   return trader.collateral + trader.baseLots * markPriceTicks * tickSize - trader.costBasis;
 }
 
-export const isOpen = (policy: Policy) => policy.status === PolicyStatus.Active;
+/** Open, or a limit entry still waiting to open. */
+export const isOpen = (policy: Policy) =>
+  policy.status === PolicyStatus.Active || policy.status === PolicyStatus.Pending;

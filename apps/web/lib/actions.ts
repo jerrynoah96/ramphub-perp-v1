@@ -9,6 +9,7 @@ import {
   CHILD_SUBACCOUNT_INDEX,
   associatedTokenAddress,
   closePolicyInstruction,
+  partialCloseInstruction,
   computeUnitLimit,
   createPolicyInstruction,
   findPolicyAddresses,
@@ -97,6 +98,8 @@ export interface OpenTrade {
   tipDeposit?: bigint;
   /** Distinct per owner; a timestamp is fine. */
   policyId?: bigint;
+  /** A limit entry's price in ticks (D-052); absent opens at the market. */
+  limitPrice?: bigint;
 }
 
 export async function openTradeInstructions(input: OpenTrade) {
@@ -122,6 +125,7 @@ export async function openTradeInstructions(input: OpenTrade) {
       minEntryPrice,
       maxEntryPrice,
       childSubaccount,
+      limitPrice: input.limitPrice ?? 0n,
     },
     venue: await venue(input.market, keys.authority, true, undefined, childSubaccount),
     programId: config.programId,
@@ -180,6 +184,29 @@ export async function closeInstructions(
       policy: ref.address,
       authority: keys.authority,
       ownerCollateral: await associatedTokenAddress(ref.policy.owner, collateral.mint),
+      maxSlippageBps: slippageBps,
+      venue: await venue(ref.market, keys.authority, true, ref.policy),
+      programId: config.programId,
+    }),
+  ];
+}
+
+/** Take out `shareBps` of an open trade: sold, and that share of the money withdrawn (D-053). */
+export async function partialCloseInstructions(
+  ref: PolicyRef,
+  collateral: Collateral,
+  shareBps: number,
+  slippageBps = DEFAULT_SLIPPAGE_BPS,
+): Promise<Instruction[]> {
+  const keys = await authorityOf(ref);
+  return [
+    computeUnitLimit(COMPUTE_UNITS),
+    await partialCloseInstruction({
+      owner: ref.policy.owner,
+      policy: ref.address,
+      authority: keys.authority,
+      ownerCollateral: await associatedTokenAddress(ref.policy.owner, collateral.mint),
+      shareBps,
       maxSlippageBps: slippageBps,
       venue: await venue(ref.market, keys.authority, true, ref.policy),
       programId: config.programId,

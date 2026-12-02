@@ -38,6 +38,10 @@ export interface Draft {
   style: PresetStyle | "custom";
   /** The trader's own curve once they customise. */
   custom: CurveParams | null;
+  /** `limit`: wait for `limit` (D-052); the curve is anchored there. */
+  orderType?: "market" | "limit";
+  /** The limit price as typed, for a limit order. */
+  limit?: string;
 }
 
 export const MIN_COLLATERAL_USD = 10;
@@ -83,14 +87,18 @@ export function parseUsd(text: string): number | null {
 
 export type DraftIssue =
   | { field: "amount"; message: string; fix?: { label: string; usd: number } }
+  | { field: "limit"; message: string; fix?: { label: string; usd: number } }
   | { field: "stop"; message: string; fix?: { label: string; usd: number } }
   | { field: "takeProfit"; message: string; fix?: { label: string; usd: number | null } }
   | { field: "leverage"; message: string; fix?: { label: string; leverage: number } }
   | { field: "curve"; error: CurveError };
 
 export interface TradeView {
+  /** Where the trade opens: the mark, or the limit for a limit order. */
   entry: bigint;
   entryUsd: number;
+  /** The limit price in ticks, for a limit order that is valid. */
+  limit: bigint | null;
   collateral: bigint;
   params: CurveParams | null;
   curve: Curve | null;
@@ -115,18 +123,48 @@ function curveIssues(params: CurveParams, market: Market): DraftIssue[] {
   return result.ok ? [] : [{ field: "curve", error: result.error }];
 }
 
+/** A limit a little better than the price now: 1% below for a long, above for a short. */
+export function suggestLimitUsd(side: Side, market: Market): number {
+  const priceUsd = ticksToUsd(market.markPriceTicks, market);
+  return side === "long" ? priceUsd * 0.99 : priceUsd * 1.01;
+}
+
 export function deriveTrade(draft: Draft, market: Market): TradeView {
   const risk = marketRisk(market);
-  const entry = market.markPriceTicks;
+  const markUsd = ticksToUsd(market.markPriceTicks, market);
+  // A limit order opens at its price, so everything is measured from there.
+  const limitIssues: DraftIssue[] = [];
+  let limit: bigint | null = null;
+  if (draft.orderType === "limit" && market.markPriceTicks > 0n) {
+    const limitUsd = parseUsd(draft.limit ?? "");
+    const suggestion = suggestLimitUsd(draft.side, market);
+    if (limitUsd === null) {
+      limitIssues.push({
+        field: "limit",
+        message: "Enter the price to open at.",
+        fix: { label: "Suggest one", usd: suggestion },
+      });
+    } else if (draft.side === "long" ? limitUsd >= markUsd : limitUsd <= markUsd) {
+      limitIssues.push({
+        field: "limit",
+        message: `A limit ${draft.side} waits for a ${draft.side === "long" ? "lower" : "higher"} price; at this price it would open now. Use a market order, or move it.`,
+        fix: { label: "Suggest one", usd: suggestion },
+      });
+    } else {
+      limit = usdToTicks(limitUsd, market);
+    }
+  }
+  const entry = limit ?? market.markPriceTicks;
   const entryUsd = ticksToUsd(entry, market);
   const amount = parseUsd(draft.amount);
   const collateral = amount ? usdToQuote(amount) : 0n;
-  const issues: DraftIssue[] = [];
+  const issues: DraftIssue[] = [...limitIssues];
   const positionUsd = amount ? (amount * draft.leverage) / 100 : 0;
   const openFeeUsd = positionUsd * (market.takerFeePpm / 1e6);
   const base: TradeView = {
     entry,
     entryUsd,
+    limit,
     collateral,
     params: null,
     curve: null,
@@ -158,10 +196,14 @@ export function deriveTrade(draft: Draft, market: Market): TradeView {
       fix: { label: `Use ${market.maxLeverage}x`, leverage: risk.maxMultiplier },
     });
   }
-  if (entry === 0n) return base;
+  if (entry === 0n || limitIssues.length > 0) return base;
 
   const stopUsd = parseUsd(draft.stop);
-  const suggestion = suggestStopUsd(draft.side, market, draft.leverage);
+  const suggestion = suggestStopUsd(
+    draft.side,
+    { ...market, markPriceTicks: entry },
+    draft.leverage,
+  );
   if (stopUsd === null) {
     issues.push({
       field: "stop",
@@ -174,7 +216,7 @@ export function deriveTrade(draft: Draft, market: Market): TradeView {
   if (wrongSide) {
     issues.push({
       field: "stop",
-      message: `For a ${draft.side}, the stop goes ${draft.side === "long" ? "below" : "above"} the current price.`,
+      message: `For a ${draft.side}, the stop goes ${draft.side === "long" ? "below" : "above"} ${limit ? "the limit" : "the current"} price.`,
       fix: { label: "Suggest one", usd: suggestion },
     });
     return base;
@@ -193,7 +235,7 @@ export function deriveTrade(draft: Draft, market: Market): TradeView {
     if (wrong) {
       issues.push({
         field: "takeProfit",
-        message: `For a ${draft.side}, the take-profit goes ${draft.side === "long" ? "above" : "below"} the current price.`,
+        message: `For a ${draft.side}, the take-profit goes ${draft.side === "long" ? "above" : "below"} ${limit ? "the limit" : "the current"} price.`,
         fix: { label: "Remove it", usd: null },
       });
       return base;

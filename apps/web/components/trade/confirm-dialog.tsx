@@ -27,9 +27,15 @@ export function tradeSummary(view: TradeView, market: Market, amountUsd: number)
   if (!params) return [];
   const curve = newCurve(params);
   const side = params.side;
-  const lines = [
-    `You're going ${side} ${market.symbol} with ${formatUsd(amountUsd)} at ${formatLeverage(params.startMultiplier)}.`,
-  ];
+  const lines =
+    view.limit !== null
+      ? [
+          `You're placing a limit ${side} on ${market.symbol} with ${formatUsd(amountUsd)} at ${formatLeverage(params.startMultiplier)}.`,
+          `It waits until ${market.symbol} ${side === "long" ? "falls" : "rises"} to ${formatTicks(view.limit, market)}, then opens. Cancel any time before that for all your money back.`,
+        ]
+      : [
+          `You're going ${side} ${market.symbol} with ${formatUsd(amountUsd)} at ${formatLeverage(params.startMultiplier)}.`,
+        ];
   if (curve.ok) {
     const first = curve.value.adverse[0];
     if (first) {
@@ -122,14 +128,16 @@ export function ConfirmDialog({
               {formatAssetAmount(view.positionUnits, market.symbol, view.entryUsd, "compact")}
             </dd>
             <dt className="flex items-center gap-1 text-muted-foreground">
-              Entry price
+              {view.limit !== null ? "Opens at" : "Entry price"}
               <Info label="Entry price">
-                The order fills near the current price. If price moves more than {slippage} before
-                it lands, nothing happens and you can try again.
+                {view.limit !== null
+                  ? "Your limit price: it opens no worse than this, once someone trades at it."
+                  : `The order fills near the current price. If price moves more than ${slippage} before it lands, nothing happens and you can try again.`}
               </Info>
             </dt>
             <dd className="text-right font-mono tabular-nums">
-              about {formatTicks(view.entry, market)}
+              {view.limit !== null ? "" : "about "}
+              {formatTicks(view.entry, market)}
             </dd>
             <dt className="flex items-center gap-1 text-muted-foreground">
               Liquidation
@@ -179,7 +187,11 @@ export function ConfirmDialog({
             </dd>
           </dl>
           <Button size="lg" onClick={onConfirm} loading={busy} disabled={!connected || busy}>
-            {connected ? "Open protected trade" : "Connect a wallet to open"}
+            {!connected
+              ? "Connect a wallet to open"
+              : view.limit !== null
+                ? "Place limit order"
+                : "Open protected trade"}
           </Button>
           <p className="text-center text-xs text-muted-foreground">
             {setsUpAccount

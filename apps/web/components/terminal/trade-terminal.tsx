@@ -62,6 +62,8 @@ export function TradeTerminal() {
     style: "balanced",
     custom: null,
     slippageBps: DEFAULT_SLIPPAGE_BPS,
+    orderType: "market",
+    limit: "",
   });
   const [timeframe, setTimeframe] = useState<number>(3_600);
   const [editorOpen, setEditorOpen] = useState(0);
@@ -125,6 +127,15 @@ export function TradeTerminal() {
   let lines: ChartLine[];
   if (overlay) {
     lines = overlay.lines.map((l) => ({ ...l, onDrag: drag[l.id] }));
+    if (view.limit !== null) {
+      lines.push({
+        id: "limit",
+        price: view.entryUsd,
+        kind: "entry",
+        title: "Limit",
+        onDrag: (usd) => set({ limit: priceInputValue(usd, decimals), stop: null }),
+      });
+    }
   } else {
     lines = [];
     const stopUsd = parseUsd(stopText);
@@ -150,6 +161,7 @@ export function TradeTerminal() {
       params: view.params,
       amount: view.collateral,
       slippageBps: inputs.slippageBps,
+      ...(view.limit !== null ? { limitPrice: view.limit } : {}),
     });
     // Phoenix's onboarding API sets up this trade's own trading account first.
     if (signer) {
