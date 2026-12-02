@@ -224,6 +224,50 @@ export interface ExchangeKeysView {
   withdrawQueue: string;
 }
 
+/**
+ * `num_arenas` in a multi-arena header account: the 48-byte header, then the
+ * superblock's `u32` size (Rise `multi_arena.rs`). It counts the accounts to
+ * pass, the header included.
+ */
+const MULTI_ARENA_NUM_ARENAS = 52;
+
+/**
+ * The API's exchange-keys view rebuilt from the chain: the global
+ * configuration's keys plus its two arena headers. Phoenix's beta has no
+ * API, so this is how its keys are obtained (D-041). The global configuration
+ * names only each arena's header, so this refuses an exchange with more than
+ * one arena per header (both deployments have one).
+ */
+export function exchangeKeysViewFromChain(
+  globalConfig: Address,
+  keys: PhoenixGlobalKeys,
+  headers: { globalTraderIndex: Uint8Array; activeTraderBuffer: Uint8Array },
+): ExchangeKeysView {
+  for (const [name, data] of Object.entries(headers)) {
+    if (data.length < MULTI_ARENA_NUM_ARENAS + 2) throw new Error(`${name} header too short`);
+    const arenas = new DataView(data.buffer, data.byteOffset).getUint16(
+      MULTI_ARENA_NUM_ARENAS,
+      true,
+    );
+    if (arenas !== 1) {
+      throw new Error(`${name} has ${arenas} arenas; only its header is known on chain`);
+    }
+  }
+  return {
+    globalConfig,
+    currentAuthorities: {
+      riskAuthority: keys.riskAuthority,
+      marketAuthority: keys.marketAuthority,
+    },
+    canonicalMint: keys.canonicalMint,
+    globalVault: keys.globalVault,
+    perpAssetMap: keys.perpAssetMap,
+    globalTraderIndex: [keys.globalTraderIndexHeader],
+    activeTraderBuffer: [keys.activeTraderBufferHeader],
+    withdrawQueue: keys.withdrawQueue,
+  };
+}
+
 /** Exchange keys from the Phoenix API's view (or a saved copy of it). */
 export function exchangeKeysFromView(view: ExchangeKeysView): PhoenixExchangeKeys {
   return {

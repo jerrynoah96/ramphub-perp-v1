@@ -31,6 +31,10 @@ import {
   decodeConfig,
   decodeGlobalKeys,
   exchangeKeysFromView,
+  exchangeKeysViewFromChain,
+  PHOENIX_ENV,
+  PHOENIX_GLOBAL_CONFIG,
+  PHOENIX_PROGRAM_ID,
   findConfigAddress,
   findOnboarderAddress,
   findProgramDataAddress,
@@ -64,6 +68,8 @@ const USAGE = `ramphub-admin <command> --config config/<cluster>.json [--keypair
   simulates the transaction with the vault signing and prints it for Squads
   (Transaction Builder, "Import base58 encoded tx"). It never signs or sends.
   create-lookup-table   create the cluster's address lookup table (keypair pays and owns it)
+  exchange-keys         print the Phoenix exchange keys read from the chain, in the API's shape
+                        (PHOENIX_ENV=beta for Phoenix's beta, which has no API)
   smoke                 one small protected trade through open, step down, step up and close
                         (keypair: the trader; --usd <=20, default 10; --market SOL;
                         --onboarding api|delegated|flight|none, default api (Phoenix's
@@ -271,6 +277,21 @@ async function main(argv: string[]) {
         approvedUsd: values["approve-usd"] === undefined ? null : Number(values["approve-usd"]),
         print,
       });
+    }
+    case "exchange-keys": {
+      const read = async (a: Address) => {
+        const { value } = await rpc.getAccountInfo(a, { encoding: "base64" }).send();
+        if (!value) throw new Error(`${a} not found on this cluster`);
+        return new Uint8Array(Buffer.from(value.data[0], "base64"));
+      };
+      const keys = decodeGlobalKeys(await read(PHOENIX_GLOBAL_CONFIG));
+      const view = exchangeKeysViewFromChain(PHOENIX_GLOBAL_CONFIG, keys, {
+        globalTraderIndex: await read(keys.globalTraderIndexHeader),
+        activeTraderBuffer: await read(keys.activeTraderBufferHeader),
+      });
+      process.stderr.write(`Phoenix ${PHOENIX_ENV} (${PHOENIX_PROGRAM_ID})\n`);
+      print(view);
+      return;
     }
     case "create-lookup-table": {
       const signer = await loadKeypair(values.keypair);

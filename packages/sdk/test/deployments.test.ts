@@ -14,6 +14,8 @@ import {
   PHOENIX_PROGRAM_ID,
   TOKEN_PROGRAM_ID,
   USDC_MINT,
+  exchangeKeysFromView,
+  exchangeKeysViewFromChain,
   resolvePhoenixEnv,
 } from "../src/index";
 
@@ -76,5 +78,59 @@ describe("Phoenix deployments", () => {
       seeds: ["trader", getAddressEncoder().encode(authority), Uint8Array.from([0, 0])],
     });
     expect(await beta.phoenixTraderAddress(authority, 0)).toBe(expected);
+  });
+});
+
+describe("exchange keys from the chain", () => {
+  const keys = {
+    rootAuthority: address("11111111111111111111111111111111"),
+    riskAuthority: address("GhcyhaiSvr6Sd9FDp5Bpe4LT4ny4WqZfwZEvnFxAgMgE"),
+    marketAuthority: address("GhcyhaiSvr6Sd9FDp5Bpe4LT4ny4WqZfwZEvnFxAgMgE"),
+    canonicalMint: address("pHUSDSe4QXzGZGFSCv4LhMk7TH4cgTsMeHsNENMxDXU"),
+    globalVault: address("2NxL3gohDuGJQp1K9eDAFsZ7cQNKvUTGF5Wmm8kEyuH6"),
+    perpAssetMap: address("7irxv1nFj31uL1uoZjFLdkQjk9641wzB3vBuxYyjD7Uy"),
+    globalTraderIndexHeader: address("FM1vMCjYY2zRgqc7DMQFastpjQfaaJEDmoCEhYh8roZx"),
+    activeTraderBufferHeader: address("xtJ6kdUf6N9SqLztv3zdwgn4htaiiseiEJMseikotXF"),
+    withdrawQueue: address("8UogYpjS6Hv3sFvD56o742F76oDbPZS9xCU3FiK6EiUv"),
+  };
+  /** A multi-arena header prefix with `num_arenas` at byte 52. */
+  const header = (arenas: number) => {
+    const data = new Uint8Array(80);
+    new DataView(data.buffer).setUint16(52, arenas, true);
+    return data;
+  };
+  const config = address("3CkM38UaZW6nyTJku4ABE5jjS5AComQErrkd55LGTfxa");
+
+  it("rebuilds the API's view, which exchangeKeysFromView reads back", () => {
+    const view = exchangeKeysViewFromChain(config, keys, {
+      globalTraderIndex: header(1),
+      activeTraderBuffer: header(1),
+    });
+    expect(exchangeKeysFromView(view)).toEqual({
+      globalConfig: config,
+      perpAssetMap: keys.perpAssetMap,
+      globalTraderIndex: [keys.globalTraderIndexHeader],
+      activeTraderBuffer: [keys.activeTraderBufferHeader],
+      canonicalMint: keys.canonicalMint,
+      globalVault: keys.globalVault,
+      withdrawQueue: keys.withdrawQueue,
+      riskAuthority: keys.riskAuthority,
+      marketAuthority: keys.marketAuthority,
+    });
+  });
+
+  it("refuses an exchange whose arenas the chain does not name", () => {
+    expect(() =>
+      exchangeKeysViewFromChain(config, keys, {
+        globalTraderIndex: header(2),
+        activeTraderBuffer: header(1),
+      }),
+    ).toThrow(/globalTraderIndex has 2 arenas/);
+    expect(() =>
+      exchangeKeysViewFromChain(config, keys, {
+        globalTraderIndex: header(1),
+        activeTraderBuffer: new Uint8Array(10),
+      }),
+    ).toThrow(/too short/);
   });
 });
