@@ -42,7 +42,7 @@ Rehearse it on a local validator first:
 ```sh
 solana-test-validator --reset --clone-feature-set --url devnet
 solana airdrop 10 "$(solana-keygen pubkey keys/devnet/deployer.json)" --url http://127.0.0.1:8899
-deploy/devnet/setup.sh --rpc http://127.0.0.1:8899 --out /tmp/devnet-demo.json
+deploy/devnet/setup.sh --rpc http://127.0.0.1:8899 --use-rpc --out /tmp/devnet-demo.json
 ```
 
 ## Host it on Railway

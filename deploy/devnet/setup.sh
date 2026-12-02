@@ -4,7 +4,7 @@
 # config, test USDC and stub markets, written to config/devnet-demo.json.
 #
 #   deploy/devnet/setup.sh                      # devnet
-#   deploy/devnet/setup.sh --rpc http://127.0.0.1:8899 --out <file>   # rehearsal
+#   deploy/devnet/setup.sh --rpc http://127.0.0.1:8899 --use-rpc --out <file>   # rehearsal
 #
 # Keys (throwaway, git-ignored) in keys/devnet/: deployer.json (pays, upgrade
 # authority, config admin), operator.json (sets prices, mints test USDC, funds
@@ -21,12 +21,14 @@ rpc="https://api.devnet.solana.com"
 out="config/devnet-demo.json"
 operator_sol="2"
 crank_sol="0.3"
+use_rpc=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --rpc) rpc="$2"; shift 2 ;;
     --out) out="$2"; shift 2 ;;
     --operator-sol) operator_sol="$2"; shift 2 ;;
     --crank-sol) crank_sol="$2"; shift 2 ;;
+    --use-rpc) use_rpc=1; shift ;;
     -h | --help) sed -n '2,14p' "$0"; exit 0 ;;
     *) echo "unknown option $1" >&2; exit 2 ;;
   esac
@@ -54,8 +56,15 @@ cargo-build-sbf --manifest-path programs/ramphub-perp/Cargo.toml \
 so="target/deploy-devnet/ramphub_perp.so"
 
 echo "== deploy $program_id"
-sol program deploy "$so" --program-id "$keys/program.json" \
-  --upgrade-authority "$keys/deployer.json" --max-sign-attempts 50 --use-rpc
+# The upload goes through a buffer with a saved keypair, so an interrupted run
+# resumes it on the next run instead of starting over. Writes go straight to
+# the validators by default: the public devnet RPC rate-limits sends so
+# hard that sending through it (--use-rpc, for a local validator) takes hours.
+[ -f "$keys/buffer.json" ] || solana-keygen new --no-bip39-passphrase --silent -o "$keys/buffer.json" >/dev/null
+sol program deploy "$so" --program-id "$keys/program.json" --buffer "$keys/buffer.json" \
+  --upgrade-authority "$keys/deployer.json" --max-sign-attempts 50 ${use_rpc:+--use-rpc}
+# A finished deploy closes the buffer; a fresh key next time.
+rm -f "$keys/buffer.json"
 
 top_up() {
   local who="$1" want="$2" have
