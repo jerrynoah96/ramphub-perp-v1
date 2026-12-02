@@ -1,8 +1,9 @@
 /**
  * A Wallet Standard wallet for browser tests on the local network. A fresh
  * Ed25519 key is made for each test on the Node side; the page signs with it
- * through WebCrypto and sends to the local RPC. Nothing here is used outside
- * tests, and the key only ever controls local test funds.
+ * through WebCrypto and sends to the local RPC (or LOCALNET_RPC_URL, devnet for
+ * the hosted demo). Nothing here is used outside tests, and the key only ever
+ * controls test funds.
  */
 
 import { generateKeyPairSync } from "node:crypto";
@@ -21,7 +22,9 @@ const ICON =
     '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="8" fill="#7c3aed"/></svg>',
   ).toString("base64");
 
-export function testWallet(rpcUrl = "http://127.0.0.1:8899"): TestWallet {
+export function testWallet(
+  rpcUrl = process.env.LOCALNET_RPC_URL ?? "http://127.0.0.1:8899",
+): TestWallet {
   const { privateKey, publicKey } = generateKeyPairSync("ed25519");
   const pkcs8 = [...privateKey.export({ format: "der", type: "pkcs8" })];
   const raw = publicKey.export({ format: "der", type: "spki" }).subarray(-32);
