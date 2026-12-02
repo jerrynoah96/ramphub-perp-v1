@@ -1,7 +1,9 @@
 //! `create_policy`: validate the curve, create the policy, fund the tip vault,
 //! set up the policy's trader on the venue, deposit collateral, open the
 //! starting position and place the native floor and take-profit, all in one
-//! instruction so a position never exists without its floor.
+//! instruction so a position never exists without its floor. With a limit
+//! price the policy waits instead (`Pending`) and `rebalance` opens it, with
+//! its floor, once the mark reaches the limit (D-052).
 //!
 //! Accounts:
 //!
@@ -26,6 +28,7 @@ use pinocchio::ProgramResult;
 use pinocchio::account_info::AccountInfo;
 use pinocchio::instruction::{Seed, Signer};
 use pinocchio::msg;
+use pinocchio::program_error::ProgramError;
 use pinocchio::sysvars::Sysvar;
 use pinocchio::sysvars::clock::Clock;
 
@@ -46,7 +49,7 @@ use crate::pda::{AUTHORITY_SEED, CONFIG_SEED, POLICY_SEED, TIP_VAULT_SEED};
 use crate::state::config::Config;
 use crate::state::policy::{POLICY_VERSION, Policy, PolicyStatus};
 use crate::state::{init_mut, load};
-use crate::venue::{FloorRequest, OrderRequest, Venue, VenueMode};
+use crate::venue::{FloorRequest, MarketSnapshot, OrderRequest, Venue, VenueMode};
 
 /// Upper bound on the slippage an owner may accept on their own close (10%).
 pub const MAX_SLIPPAGE_BPS: u16 = 1_000;
@@ -125,7 +128,22 @@ pub fn process(accounts: &[AccountInfo], data: &[u8]) -> ProgramResult {
     {
         return Err(RamphubError::EntryPriceOutOfBounds.into());
     }
-    let curve_params = params.curve.to_params(mark)?;
+    // A limit entry waits for the mark to reach its price, where the curve is
+    // anchored; a price the mark has already passed would just fill now
+    // (D-052).
+    let limit = params.limit_price;
+    if limit != 0 {
+        let better = if params.curve.side == Side::Long as u8 {
+            limit < mark
+        } else {
+            limit > mark
+        };
+        if !better {
+            return Err(RamphubError::InvalidLimitPrice.into());
+        }
+    }
+    let pending = limit != 0;
+    let curve_params = params.curve.to_params(if pending { limit } else { mark })?;
     let risk = MarketRisk {
         max_multiplier: market.max_multiplier,
         maintenance_factor_bps: market.maintenance_factor_bps,
@@ -146,7 +164,6 @@ pub fn process(accounts: &[AccountInfo], data: &[u8]) -> ProgramResult {
             return Err(curve_error(error));
         }
     };
-    let side = curve.side;
 
     // Policy account.
     let policy_bump_seed = [policy_bump];
@@ -199,45 +216,16 @@ pub fn process(accounts: &[AccountInfo], data: &[u8]) -> ProgramResult {
         params.collateral,
     )?;
 
-    let position = venue.position(&market)?;
     let state = initial_state(&curve, market.max_multiplier);
     let price_per_lot = market.price_per_lot();
-    let lots = cap_position_lots(
-        lots_for_notional(
-            target_notional(position.equity, state.effective_multiplier),
-            price_per_lot,
-        )?,
-        market.max_position_lots,
-    );
-    if lots == 0 {
-        return Err(RamphubError::InvalidAmount.into());
-    }
-    let buy = side == Side::Long;
-    let fill = venue.place_order(
-        authority,
-        &signer,
-        OrderRequest {
-            buy,
-            base_lots: lots,
-            limit_price: slippage_limit(mark, buy, params.max_slippage_bps),
-            reduce_only: false,
-        },
-    )?;
-    if fill.base_lots == 0 {
-        return Err(RamphubError::OrderNotFilled.into());
-    }
-    venue.set_floor(
-        owner,
-        authority,
-        &signer,
-        FloorRequest::new(&curve, &risk, fill.base_lots, params.max_slippage_bps)?,
-    )?;
-    let equity = venue.position(&market)?.equity;
-
-    let signed_lots = if buy {
-        fill.base_lots as i64
+    // A limit entry stops here: the money is in, the position opens when the
+    // mark reaches the limit (`rebalance`), and its floor with it.
+    let (signed_lots, equity) = if pending {
+        (0, venue.position(&market)?.equity)
     } else {
-        -(fill.base_lots as i64)
+        open_now(
+            &venue, &market, &curve, &risk, &params, &state, owner, authority, &signer,
+        )?
     };
     let event = {
         let mut policy = init_mut::<Policy>(policy_info, &ID, &account::POLICY)?;
@@ -250,7 +238,7 @@ pub fn process(accounts: &[AccountInfo], data: &[u8]) -> ProgramResult {
         policy.policy_id = params.policy_id;
         policy.tip_lamports = params.tip_lamports;
         policy.step_counter = 1;
-        policy.last_resize_slot = clock.slot;
+        policy.last_resize_slot = if pending { 0 } else { clock.slot };
         policy.last_update_slot = clock.slot;
         policy.created_at = clock.unix_timestamp;
         policy.collateral_deposited = params.collateral;
@@ -267,7 +255,11 @@ pub fn process(accounts: &[AccountInfo], data: &[u8]) -> ProgramResult {
         policy.bump = policy_bump;
         policy.authority_bump = authority_bump;
         policy.tip_vault_bump = tip_vault_bump;
-        policy.status = PolicyStatus::Active as u8;
+        policy.status = if pending {
+            PolicyStatus::Pending
+        } else {
+            PolicyStatus::Active
+        } as u8;
         StepEvent {
             policy: *policy_info.key(),
             step_index: 1,
@@ -283,9 +275,70 @@ pub fn process(accounts: &[AccountInfo], data: &[u8]) -> ProgramResult {
             multiplier_before: 0,
             multiplier_after: state.effective_multiplier,
             flags: 0,
-            action: StepAction::Open as u8,
+            action: if pending {
+                StepAction::LimitPlaced
+            } else {
+                StepAction::Open
+            } as u8,
             _padding: [0; 5],
         }
     };
     emit(event_authority, self_program, event_authority_bump, &event)
+}
+
+/// Open the starting position at the market and place its floor; returns the
+/// signed lots filled and the equity after.
+#[allow(clippy::too_many_arguments)]
+fn open_now(
+    venue: &Venue<'_>,
+    market: &MarketSnapshot,
+    curve: &curve_math::Curve,
+    risk: &MarketRisk,
+    params: &CreatePolicyParams,
+    state: &curve_math::CurveState,
+    owner: &AccountInfo,
+    authority: &AccountInfo,
+    signer: &[Signer],
+) -> Result<(i64, i128), ProgramError> {
+    let mark = market.mark_price;
+    let position = venue.position(market)?;
+    let price_per_lot = market.price_per_lot();
+    let lots = cap_position_lots(
+        lots_for_notional(
+            target_notional(position.equity, state.effective_multiplier),
+            price_per_lot,
+        )?,
+        market.max_position_lots,
+    );
+    if lots == 0 {
+        return Err(RamphubError::InvalidAmount.into());
+    }
+    let buy = curve.side == Side::Long;
+    let fill = venue.place_order(
+        authority,
+        signer,
+        OrderRequest {
+            buy,
+            base_lots: lots,
+            limit_price: slippage_limit(mark, buy, params.max_slippage_bps),
+            reduce_only: false,
+        },
+    )?;
+    if fill.base_lots == 0 {
+        return Err(RamphubError::OrderNotFilled.into());
+    }
+    venue.set_floor(
+        owner,
+        authority,
+        signer,
+        FloorRequest::new(curve, risk, fill.base_lots, params.max_slippage_bps)?,
+    )?;
+    let equity = venue.position(market)?.equity;
+
+    let signed_lots = if buy {
+        fill.base_lots as i64
+    } else {
+        -(fill.base_lots as i64)
+    };
+    Ok((signed_lots, equity))
 }

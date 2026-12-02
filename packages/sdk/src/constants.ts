@@ -65,6 +65,8 @@ export enum PolicyStatus {
   Active = 0,
   Closing = 1,
   Closed = 2,
+  /** A limit entry waiting for its price (D-052). */
+  Pending = 3,
 }
 
 export enum StepAction {
@@ -80,6 +82,8 @@ export enum StepAction {
   Close = 9,
   CurveUpdate = 10,
   Withdraw = 11,
+  LimitPlaced = 12,
+  PartialClose = 13,
 }
 
 export const STEP_ACTION_LABELS: Record<StepAction, string> = {
@@ -95,6 +99,8 @@ export const STEP_ACTION_LABELS: Record<StepAction, string> = {
   [StepAction.Close]: "Closed",
   [StepAction.CurveUpdate]: "Curve edited",
   [StepAction.Withdraw]: "Late withdrawal",
+  [StepAction.LimitPlaced]: "Limit placed",
+  [StepAction.PartialClose]: "Took out part",
 };
 
 /** Program error codes (`6000..`) with a short explanation for people. */
@@ -160,6 +166,11 @@ export const PROGRAM_ERRORS = {
   BandNotSupported: {
     code: 6033,
     message: "Leverage changes only at your price marks, so the rebalancing band must be 0.",
+  },
+  InvalidLimitPrice: {
+    code: 6034,
+    message:
+      "A limit price must be below the current price for a long and above it for a short; otherwise open at the market.",
   },
 } as const;
 

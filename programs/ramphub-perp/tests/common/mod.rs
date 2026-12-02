@@ -697,6 +697,7 @@ pub fn create_params(policy_id: u64, collateral: u64, curve: CurveSettings) -> C
         max_entry_price: 0,
         venue: VenueParams::default(),
         child_subaccount: 1,
+        limit_price: 0,
     }
 }
 

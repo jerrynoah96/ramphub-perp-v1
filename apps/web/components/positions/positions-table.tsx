@@ -14,6 +14,7 @@ const STATUS: Record<PolicyStatus, { label: string; className: string }> = {
   [PolicyStatus.Active]: { label: "Open", className: "text-long" },
   [PolicyStatus.Closing]: { label: "Stopped · collect", className: "text-floor" },
   [PolicyStatus.Closed]: { label: "Closed", className: "text-muted-foreground" },
+  [PolicyStatus.Pending]: { label: "Limit · waiting", className: "text-protect" },
 };
 
 const th = "h-8 px-3 text-left font-normal whitespace-nowrap";

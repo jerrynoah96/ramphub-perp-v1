@@ -36,6 +36,8 @@ import {
   stepEventsFromRpcTransaction,
   type CurveSettings,
   type VenueParams,
+  PolicyStatus,
+  StepAction,
 } from "../src/index";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -135,6 +137,21 @@ describe("program identity", () => {
       Object.entries(PROGRAM_ERRORS).map(([name, { code }]) => [name, code]),
     );
     expect(ours).toEqual(vectors.errors);
+  });
+});
+
+describe("enums", () => {
+  it("step actions and policy statuses match the program", () => {
+    for (const [name, value] of Object.entries(vectors.enums.stepAction)) {
+      expect(StepAction[name as keyof typeof StepAction]).toBe(value);
+    }
+    for (const [name, value] of Object.entries(vectors.enums.policyStatus)) {
+      expect(PolicyStatus[name as keyof typeof PolicyStatus]).toBe(value);
+    }
+    // And nothing the program lacks.
+    expect(Object.keys(vectors.enums.stepAction).length).toBe(
+      Object.values(StepAction).filter((v) => typeof v === "number").length,
+    );
   });
 });
 
@@ -239,6 +256,7 @@ describe("instruction parameters", () => {
       maxEntryPrice: big(v.maxEntryPrice),
       venue: venue(v.venue),
       childSubaccount: v.childSubaccount,
+      limitPrice: big(v.limitPrice),
     });
     expect(hex(bytes)).toBe(p.createPolicy.hex);
   });

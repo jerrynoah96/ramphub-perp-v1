@@ -119,6 +119,11 @@ pub struct CreatePolicyParams {
     /// random by the client so the child's address is not known before the
     /// transaction lands (REVIEW.md H-2). Ignored by the simulated venue.
     pub child_subaccount: u8,
+    /// `0`: open now at the market. Otherwise a limit entry: the curve is
+    /// anchored at this price (ticks), which must be below the mark for a long
+    /// and above it for a short, and the trade opens once the mark reaches it,
+    /// filling no worse than it (D-052).
+    pub limit_price: u64,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, BorshSerialize, BorshDeserialize)]

@@ -102,6 +102,14 @@ pub fn step(
     ctx: &StepContext<'_, '_>,
     mode: StepMode,
 ) -> Result<StepOutcome, ProgramError> {
+    if policy.status() == Some(PolicyStatus::Pending) {
+        return match mode {
+            StepMode::Permissionless => open_at_limit(policy, ctx),
+            // Nothing to record before it opens; edits wait until then.
+            StepMode::RecordOnly => Err(RamphubError::NothingToDo.into()),
+            StepMode::Owner => Err(RamphubError::PolicyNotActive.into()),
+        };
+    }
     if policy.status() != Some(PolicyStatus::Active) {
         return Err(RamphubError::PolicyNotActive.into());
     }
@@ -301,6 +309,109 @@ pub fn step(
     event.notional_after = notional_u64(notional(event.base_lots_after, price_per_lot));
     event.equity = equity_i64(equity_after);
     finish(policy, event, action, resized, fill_share)
+}
+
+/// A limit entry (D-052): once the mark reaches the limit price (the policy's
+/// entry), open the position with the leverage the curve gives there, no worse
+/// than the limit and within the policy's slippage, place its floor and make
+/// the policy active. Before that, or past the stop (the owner should cancel),
+/// there is nothing to do.
+fn open_at_limit(
+    policy: &mut Policy,
+    ctx: &StepContext<'_, '_>,
+) -> Result<StepOutcome, ProgramError> {
+    let side = policy.side().ok_or(RamphubError::InvalidSide)?;
+    let market = fresh_market(ctx.venue, ctx.clock, ctx.max_price_age_slots)?;
+    let mark = market.mark_price;
+    let limit = policy.entry_price;
+    let reached = match side {
+        Side::Long => mark <= limit,
+        Side::Short => mark >= limit,
+    };
+    if !reached || side.adverse_reached(mark, policy.stop_price) {
+        return Err(RamphubError::NothingToDo.into());
+    }
+    let position = ctx.venue.position(&market)?;
+    if position.base_lots != 0 {
+        return Err(RamphubError::InvalidVenueAccounts.into());
+    }
+    let curve = policy.curve().map_err(curve_error)?;
+    let risk = policy.market_risk();
+    let state = policy.curve_state();
+    let max_multiplier = market.max_multiplier.min(policy.max_multiplier);
+    let evaluation = evaluate(&curve, &state, mark, max_multiplier);
+    let safe = safe_multiplier_at(
+        &curve,
+        &risk,
+        &evaluation.state,
+        mark,
+        evaluation.multiplier,
+    )
+    .map_err(curve_error)?;
+    let price_per_lot = market.price_per_lot();
+    let lots = cap_position_lots(
+        lots_for_notional(target_notional(position.equity, safe), price_per_lot)?,
+        market.max_position_lots,
+    );
+    if lots == 0 {
+        return Err(RamphubError::InvalidAmount.into());
+    }
+    let buy = side == Side::Long;
+    // No worse than the limit, nor than the slippage allows from the mark.
+    let bound = slippage_limit(mark, buy, policy.max_slippage_bps);
+    let limit_price = if buy {
+        bound.min(limit)
+    } else {
+        bound.max(limit)
+    };
+    let fill = ctx.venue.place_order(
+        ctx.authority,
+        ctx.signer,
+        OrderRequest {
+            buy,
+            base_lots: lots,
+            limit_price,
+            reduce_only: false,
+        },
+    )?;
+    if fill.base_lots == 0 {
+        return Err(RamphubError::OrderNotFilled.into());
+    }
+    ctx.venue.set_floor(
+        ctx.payer,
+        ctx.authority,
+        ctx.signer,
+        FloorRequest::new(&curve, &risk, fill.base_lots, policy.max_slippage_bps)?,
+    )?;
+    let equity = ctx.venue.position(&market)?.equity;
+    let signed = signed_lots(side, fill.base_lots);
+    policy.set_curve_state(&evaluation.state);
+    policy.status = PolicyStatus::Active as u8;
+    policy.position_base_lots = signed;
+    policy.last_equity = equity_i64(equity);
+    policy.last_price = mark;
+    policy.last_update_slot = ctx.clock.slot;
+    policy.last_resize_slot = ctx.clock.slot;
+    let event = StepEvent {
+        policy: *ctx.policy_key,
+        price: mark,
+        notional_after: notional_u64(notional(signed, price_per_lot)),
+        base_lots_after: signed,
+        multiplier_after: evaluation.multiplier,
+        equity: equity_i64(equity),
+        flags: evaluation.flags,
+        action: StepAction::Open as u8,
+        slot: ctx.clock.slot,
+        timestamp: ctx.clock.unix_timestamp,
+        ..StepEvent::default()
+    };
+    finish(
+        policy,
+        event,
+        StepAction::Open,
+        true,
+        (fill.base_lots, lots),
+    )
 }
 
 /// Persist what the curve observed at the mark (peak, arming, latch, pullback

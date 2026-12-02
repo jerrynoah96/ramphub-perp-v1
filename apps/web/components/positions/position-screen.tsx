@@ -63,6 +63,7 @@ const STATUS: Record<PolicyStatus, { label: string; tone: "gain" | "floor" | "ne
   [PolicyStatus.Active]: { label: "Open", tone: "gain" },
   [PolicyStatus.Closing]: { label: "Closed by the exchange", tone: "floor" },
   [PolicyStatus.Closed]: { label: "Closed", tone: "neutral" },
+  [PolicyStatus.Pending]: { label: "Waiting for price", tone: "neutral" },
 };
 
 const MARKER_TONE: Partial<Record<StepAction, ChartMarker["tone"]>> = {

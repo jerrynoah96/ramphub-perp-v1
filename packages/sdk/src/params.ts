@@ -66,6 +66,12 @@ export interface CreatePolicyParams {
    * transaction lands (REVIEW.md H-2). Ignored by the simulated venue.
    */
   childSubaccount: number;
+  /**
+   * A limit entry's price in ticks: below the mark for a long, above it for a
+   * short. The trade opens once the mark reaches it (D-052). `0n` or absent:
+   * open now at the market.
+   */
+  limitPrice?: bigint;
 }
 
 export interface RebalanceParams {
@@ -142,6 +148,7 @@ export function encodeCreatePolicy(
     .u64(params.maxEntryPrice);
   writeVenue(writer, params.venue);
   writer.u8(params.childSubaccount);
+  writer.u64(params.limitPrice ?? 0n);
   return writer.toBytes();
 }
 

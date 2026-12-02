@@ -55,6 +55,9 @@ pub enum RamphubError {
     /// Leverage changes only at the owner's marks, so the rebalancing band
     /// must be 0 (D-051).
     BandNotSupported = 6033,
+    /// A limit entry's price must be below the mark for a long and above it
+    /// for a short (otherwise it would fill now: open at the market).
+    InvalidLimitPrice = 6034,
 }
 
 impl From<RamphubError> for ProgramError {

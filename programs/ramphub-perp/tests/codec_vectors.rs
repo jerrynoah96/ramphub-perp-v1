@@ -115,6 +115,7 @@ fn params() -> Value {
         max_entry_price: 101_000,
         venue: venue(),
         child_subaccount: 173,
+        limit_price: 98_500,
     };
     let mut no_pullback = curve();
     no_pullback.pullback = None;
@@ -153,6 +154,7 @@ fn params() -> Value {
                 "maxEntryPrice": "101000",
                 "venue": venue_json(&create.venue),
                 "childSubaccount": 173,
+                "limitPrice": "98500",
             },
             "hex": hex(&borsh::to_vec(&create).unwrap()),
         },
@@ -424,6 +426,7 @@ fn errors() -> Value {
         ("WithdrawalPending", WithdrawalPending),
         ("ChildTraderUnusable", ChildTraderUnusable),
         ("BandNotSupported", BandNotSupported),
+        ("InvalidLimitPrice", InvalidLimitPrice),
     ];
     // Every code from 6000 up to the last one is listed exactly once.
     for (index, (_, error)) in all.iter().enumerate() {
@@ -573,6 +576,30 @@ fn vectors() -> Value {
             "event": { "step": hex(&event::STEP) },
         },
         "errors": errors(),
+        "enums": {
+            "stepAction": {
+                "Open": StepAction::Open as u8,
+                "StepDown": StepAction::StepDown as u8,
+                "StepUp": StepAction::StepUp as u8,
+                "BandRebalance": StepAction::BandRebalance as u8,
+                "PullbackCap": StepAction::PullbackCap as u8,
+                "PullbackRelease": StepAction::PullbackRelease as u8,
+                "PeakUpdate": StepAction::PeakUpdate as u8,
+                "FloorHit": StepAction::FloorHit as u8,
+                "TakeProfitHit": StepAction::TakeProfitHit as u8,
+                "Close": StepAction::Close as u8,
+                "CurveUpdate": StepAction::CurveUpdate as u8,
+                "Withdraw": StepAction::Withdraw as u8,
+                "LimitPlaced": StepAction::LimitPlaced as u8,
+                "PartialClose": StepAction::PartialClose as u8,
+            },
+            "policyStatus": {
+                "Active": ramphub_perp::state::policy::PolicyStatus::Active as u8,
+                "Closing": ramphub_perp::state::policy::PolicyStatus::Closing as u8,
+                "Closed": ramphub_perp::state::policy::PolicyStatus::Closed as u8,
+                "Pending": ramphub_perp::state::policy::PolicyStatus::Pending as u8,
+            },
+        },
         "limits": {
             "maxSlippageBps": ramphub_perp::instructions::create_policy::MAX_SLIPPAGE_BPS,
             "maxPolicySlippageBps":

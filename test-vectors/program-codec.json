@@ -26,6 +26,30 @@
       "withdrawTips": "6bc0e444a578a417"
     }
   },
+  "enums": {
+    "policyStatus": {
+      "Active": 0,
+      "Closed": 2,
+      "Closing": 1,
+      "Pending": 3
+    },
+    "stepAction": {
+      "BandRebalance": 3,
+      "Close": 9,
+      "CurveUpdate": 10,
+      "FloorHit": 7,
+      "LimitPlaced": 12,
+      "Open": 0,
+      "PartialClose": 13,
+      "PeakUpdate": 6,
+      "PullbackCap": 4,
+      "PullbackRelease": 5,
+      "StepDown": 1,
+      "StepUp": 2,
+      "TakeProfitHit": 8,
+      "Withdraw": 11
+    }
+  },
   "errors": {
     "AlreadyResizedThisSlot": 6011,
     "BandNotSupported": 6033,
@@ -42,6 +66,7 @@
     "InvalidConfig": 6017,
     "InvalidEventAuthority": 6029,
     "InvalidInstruction": 6000,
+    "InvalidLimitPrice": 6034,
     "InvalidSide": 6019,
     "InvalidVenueAccounts": 6025,
     "MarginExceeded": 6028,
@@ -258,7 +283,7 @@
       }
     },
     "createPolicy": {
-      "hex": "070000000000000080b2e60e0000000001e8030000b0ad010000000000905f010000000000020000005892010000000000bc020000e87a010000000000b00400003200e803c80001016400000000000000f40100006400881300000000000080f0fa0200000000b882010000000000888a01000000000003020101ad",
+      "hex": "070000000000000080b2e60e0000000001e8030000b0ad010000000000905f010000000000020000005892010000000000bc020000e87a010000000000b00400003200e803c80001016400000000000000f40100006400881300000000000080f0fa0200000000b882010000000000888a01000000000003020101adc480010000000000",
       "value": {
         "childSubaccount": 173,
         "collateral": "250000000",
@@ -286,6 +311,7 @@
           "stopPrice": "110000",
           "takeProfitPrice": "90000"
         },
+        "limitPrice": "98500",
         "maxEntryPrice": "101000",
         "maxSlippageBps": 100,
         "minEntryPrice": "99000",

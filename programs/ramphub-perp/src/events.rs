@@ -36,6 +36,11 @@ pub enum StepAction {
     CurveUpdate = 10,
     /// Collateral collected after close (a queued Phoenix withdrawal).
     Withdraw = 11,
+    /// A limit entry placed: collateral deposited, no position yet (D-052).
+    LimitPlaced = 12,
+    /// The owner took out part of the trade: `equity` is what was withdrawn
+    /// to their wallet (D-053).
+    PartialClose = 13,
 }
 
 #[repr(C)]

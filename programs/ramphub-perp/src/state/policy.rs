@@ -23,6 +23,10 @@ pub enum PolicyStatus {
     Closing = 1,
     /// Collateral returned to the owner.
     Closed = 2,
+    /// A limit entry: collateral deposited, waiting for the mark to reach the
+    /// limit price (the policy's entry price); anyone may then open it with
+    /// `rebalance` (D-052). The owner can cancel with `close_policy`.
+    Pending = 3,
 }
 
 impl PolicyStatus {
@@ -31,6 +35,7 @@ impl PolicyStatus {
             0 => Some(Self::Active),
             1 => Some(Self::Closing),
             2 => Some(Self::Closed),
+            3 => Some(Self::Pending),
             _ => None,
         }
     }
