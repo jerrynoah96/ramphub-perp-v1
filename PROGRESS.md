@@ -159,6 +159,10 @@ floor resized each time, close, money back, savings report) is covered by
   onboarding API is the default in the app and the smoke test, with the API's
   answer checked before the wallet signs; played locally by the control API.
   Smoke test and all 48 browser runs pass with it on the local exchange.
+- CI (D-038): `.github/workflows/ci.yml` runs every check and suite except
+  the browser one on each push, the real-Phoenix suite included, with the
+  e2e suites required. Every step passes locally; GitHub does not start
+  runs on the owner's personal private repositories yet (B-008).
 
 - M12 (done): README.md with the curve rules and fixture tables, an
   architecture diagram, the trust model, setup, the local Phoenix stack,
@@ -176,13 +180,13 @@ floor resized each time, close, money back, savings report) is covered by
 | Mainnet smoke-test script ready, run with approval or listed in BLOCKERS.md                                                                                                     | Ready, listed as B-007 (rehearsed locally)                                                                                    |
 | No instruction lets anyone but the owner withdraw; THREAT_MODEL.md documents every trust assumption                                                                             | Done                                                                                                                          |
 | Frequent, well-described commits, all by jerrynoah96, no attribution trailers                                                                                                   | Done (checked before every push)                                                                                              |
-| PROGRESS.md complete; BLOCKERS.md lists what needs the owner; DECISIONS.md explains the tradeoffs                                                                               | Done (D-001 to D-036)                                                                                                         |
+| PROGRESS.md complete; BLOCKERS.md lists what needs the owner; DECISIONS.md explains the tradeoffs                                                                               | Done (D-001 to D-038)                                                                                                         |
 
 ## Next
 
 - The owner's items in BLOCKERS.md: B-005 (deploy keypair, upgrade
   authority) and B-007 (the mainnet smoke test, with approval); optionally
-  B-003 and B-006.
+  B-003 and B-006; B-008 so CI can run on GitHub.
 
 ## Known issues
 

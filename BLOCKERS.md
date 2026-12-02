@@ -155,3 +155,25 @@ the program pointed at the beta addresses could run the same smoke test for
 SOL fees only (D-036). Ask them alongside B-003.
 The script prints each step's signature, leverage and equity, and at the end
 the USDC and SOL spent.
+
+## B-008 GitHub Actions does not start on your personal private repositories
+
+**Status:** open (2026-10-06). CI is written and passes locally (D-038); its
+first run on GitHub waits on this.
+
+The first CI run (run 37476284816, commit 52af28b) ended in
+`startup_failure` with zero jobs and the placeholder workflow `BuildFailed`,
+before any step ran. Your other personal private repository
+`jerrynoah96/bep20-token` has failed the same way since 2026-09-26, while
+the CredFluid organisation's repositories run normally, so the cause is the
+personal account, not the workflow file (actionlint and shellcheck pass).
+That pattern is commonly a billing state: private-repository minutes used up,
+a spending limit of 0, or a failed payment.
+
+**What I need:** check https://github.com/settings/billing (Actions usage,
+spending limit and payment method) and fix whichever applies. Alternatives:
+transfer the repository to the CredFluid organisation, or make it public.
+
+**Then:** re-run the workflow from the Actions tab, or push any commit.
+Nothing in the code changes. To use your own RPC for the real-Phoenix job,
+add the repository secret `PHOENIX_MAINNET_RPC_URL`.
