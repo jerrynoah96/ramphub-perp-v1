@@ -184,6 +184,11 @@ _Residual:_ during an outage nothing can resize, stop or close a position,
 as for any Phoenix position. Phoenix may also refuse withdrawals until the
 mark is fresh, so a close can fail until it recovers.
 
+_Market closed by Phoenix (REVIEW.md M-3, D-046):_ once Phoenix has settled
+the policy's position and tombstoned the market, `close_policy` still
+returns the collateral to the owner. Trading on the closed market stays
+refused, and while a position remains, closing waits for the settlement.
+
 ### Partial fills
 
 _Risk:_ a thin book fills only part of an order.

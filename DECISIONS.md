@@ -1054,3 +1054,29 @@ refer to the old checkpoints.
 **Effect:** the brief's fixtures A to G are unchanged (their buffer is 0).
 11 of the 250 random simulations changed, none with more resizes. The new
 shared vector "Up level buffer" pins the behaviour in Rust and TypeScript.
+
+## D-046 Closing works on a market Phoenix has closed
+
+Every instruction, `close_policy` included, required the market to be an
+active perp in Phoenix's perp asset map. After Phoenix closes and tombstones a
+market, the policy's collateral could not leave without a program upgrade
+(REVIEW.md M-3, reproduced on Phoenix's binaries).
+
+**Decision:**
+
+- In funding mode (closing), a market that isn't an active perp is accepted.
+  The orderbook account is then checked only by key, against the policy's
+  market, since Phoenix may delete it.
+- Every venue method that reads the market (snapshot, position, orders, the
+  floor) refuses on an inactive market. Trading and creating can't run on
+  one, and nothing reads another market's entry by mistake.
+- `close_policy` on a closed market skips the order and the floor cancel. It
+  withdraws everything to the owner if the child holds no position in any
+  asset, and fails with `PositionStillOpen` otherwise. Phoenix settles
+  positions before tombstoning a market, so the owner may need to wait for
+  that. As on an active market, the first close marks the policy Closed and
+  a re-run collects anything Phoenix's cooldown held back.
+
+**Rejected:** letting trading instructions run on an inactive market (they
+need its price and book); an admin escape hatch (D-015: no admin path to
+funds).

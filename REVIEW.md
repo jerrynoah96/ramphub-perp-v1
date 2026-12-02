@@ -33,7 +33,7 @@ and economic leaks.
 | H-2  | High     | Anyone can register a trade's isolated Phoenix account first                 | **Fixed**         |
 | M-1  | Medium   | Admin config (or a Flight outage) stops every protective resize              | **Fixed**         |
 | M-2  | Medium   | Up levels have no recovery buffer: price jitter resizes on every crossing    | **Fixed**         |
-| M-3  | Medium   | A delisted (tombstoned) market locks the trade's collateral                  | Reproduced        |
+| M-3  | Medium   | A delisted (tombstoned) market locks the trade's collateral                  | **Fixed**         |
 | M-4  | Medium   | The native stop can fill up to 50% past its trigger if sandwiched            | Plausible         |
 | L-1  | Low      | Sending SOL to the config (or a policy) address first blocks creating it     | Confirmed in code |
 | L-2  | Low      | A full tip is paid for any partial fill; band 0 is allowed                   | Confirmed in code |
@@ -204,6 +204,17 @@ the withdrawal.
 
 **Fix:** in `close_policy`, when the market isn't found and the trade holds
 no position, skip the trading part and withdraw.
+
+**Fixed (D-046):**
+
+- In funding mode a market that isn't an active perp is accepted, but every
+  method that reads the market refuses then.
+- `close_policy` withdraws to the owner when the child holds no position in
+  any asset, and fails with `PositionStillOpen` otherwise.
+- Tests on Phoenix's binaries:
+  - the collateral comes back and the policy ends Closed;
+  - a remaining position waits for settlement;
+  - trading on the closed market is refused.
 
 ### M-4. The native stop can fill up to 50% past its trigger if sandwiched
 

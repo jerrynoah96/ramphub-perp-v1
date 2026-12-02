@@ -129,8 +129,11 @@ and/or against Phoenix's real binaries (real).
     _Where:_ `market_order` in `venue/phoenix.rs`. _Tests:_
     `a_broken_flight_builder_never_stops_a_step_down` (real).
 12. **Closing always works for the owner.** Neither a crank nor a pause is
-    needed; it is re-runnable until everything is withdrawn. _Tests:_ close
-    tests on both venues, including within Phoenix's deposit cooldown.
+    needed; it is re-runnable until everything is withdrawn, and it still
+    works when Phoenix has closed and tombstoned the market, once the
+    position is settled (D-046). _Tests:_ close tests on both venues,
+    including within Phoenix's deposit cooldown;
+    `a_tombstoned_market_does_not_lock_the_collateral` (real).
 
 ## Where to look hardest
 
