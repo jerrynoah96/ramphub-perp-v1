@@ -68,7 +68,12 @@ export function usePosition(address: Address, markets: Market[] | undefined): Po
 
   useEffect(() => {
     let cancelled = false;
+    // One read at a time: on a slow or rate-limited RPC, reads that pile up
+    // only make the next ones slower.
+    let busy = false;
     const load = async () => {
+      if (busy) return;
+      busy = true;
       try {
         const next = await loadPolicy(address);
         if (cancelled) return;
@@ -90,6 +95,8 @@ export function usePosition(address: Address, markets: Market[] | undefined): Po
           setLoaded(true);
           setError((reason as Error).message);
         }
+      } finally {
+        busy = false;
       }
     };
     void load();

@@ -3,7 +3,7 @@
  * straight from the chain (slower, needs only the RPC endpoint).
  */
 
-import { address, type Address } from "@solana/kit";
+import { address, type Address, type Signature } from "@solana/kit";
 import {
   PolicyStatus,
   decodePolicy,
@@ -58,6 +58,12 @@ export interface PolicyDetail extends PolicyEntry {
   source: Source;
 }
 
+/**
+ * Transactions already read, by signature: a confirmed transaction never
+ * changes, so a position page polling the chain fetches only new ones.
+ */
+const transactions = new Map<Signature, RecordedStep[]>();
+
 async function fromChain(policyAddress: Address): Promise<PolicyDetail | null> {
   const rpc = getRpc();
   const { value } = await rpc
@@ -70,6 +76,7 @@ async function fromChain(policyAddress: Address): Promise<PolicyDetail | null> {
   for (let page = 0; page < 5; page++) {
     const result = await fetchPolicyHistory(rpc, policyAddress, {
       programId: config.programId,
+      cache: transactions,
       ...(before ? { before } : {}),
     });
     steps.push(...result.steps);
