@@ -1386,6 +1386,12 @@ change, and closes and withdrawals still go only to it.
   "Export wallet key" opens Privy's own window, for moving to another wallet.
 - Off unless `NEXT_PUBLIC_PRIVY_APP_ID` is set; the content security policy
   adds Privy's hosts only then (`next.config.ts`).
+- Signing in is never silent (found 2026-11-08: a Google sign-in left the
+  header showing "Log in"). While the user is signed in but the wallet isn't
+  usable, the header shows "Finishing sign-in..." with their email; a wallet
+  that can't be created shows Privy's reason with "Try again" and "Log out".
+  A failure finishing the sign-in after Google is reported from the hook's
+  state, because Privy does not call the error callback for it.
 
 **Rejected:** Privy's login window for everything, browser wallets included
 (a second wallet list beside the app's, and the e2e wallet would depend on

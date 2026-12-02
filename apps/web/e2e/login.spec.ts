@@ -46,3 +46,21 @@ test("Continue with Google goes to Google's sign-in", async ({ page }) => {
   test.skip(outcome === "off", "Google login is not enabled for this Privy app");
   expect(outcome).toBe("google");
 });
+
+test("a Google sign-in that can't finish says so", async ({ page }) => {
+  // Start a real sign-in, stop at Google, then come back with a code Privy
+  // will refuse: the app must explain it rather than look signed out.
+  await page.route("https://accounts.google.com/**", (route) =>
+    route.fulfill({ contentType: "text/html", body: "<p>Google stand-in</p>" }),
+  );
+  await page.getByRole("button", { name: "Log in or connect wallet" }).first().click();
+  await page.getByRole("menuitem", { name: "Continue with Google" }).click();
+  await page.waitForURL(/accounts\.google\.com/, { timeout: 30_000 });
+  await page.goto("/trade");
+  const state = await page.evaluate(() => JSON.parse(localStorage.getItem("privy:state_code")!));
+  await page.goto(
+    `/trade?privy_oauth_state=${encodeURIComponent(state)}&privy_oauth_provider=google&privy_oauth_code=expired`,
+  );
+  await expect(page.getByText("The sign-in didn't finish")).toBeVisible({ timeout: 30_000 });
+  await expect(page).toHaveURL(/\/trade$/);
+});

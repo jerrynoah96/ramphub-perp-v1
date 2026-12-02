@@ -3,7 +3,18 @@
 import * as Menu from "@radix-ui/react-dropdown-menu";
 import { useSelectedWalletAccount } from "@solana/react";
 import { useConnect, useDisconnect, useWallets, type UiWallet } from "@wallet-standard/react";
-import { Check, Copy, ExternalLink, KeyRound, LogOut, PlusCircle, Wallet } from "lucide-react";
+import {
+  AlertTriangle,
+  Check,
+  Copy,
+  ExternalLink,
+  KeyRound,
+  Loader2,
+  LogOut,
+  PlusCircle,
+  RotateCcw,
+  Wallet,
+} from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 
@@ -269,6 +280,50 @@ export function WalletButton({ className }: { className?: string }) {
         </Menu.Root>
         <AddFundsDialog address={address} open={funding} onOpenChange={setFunding} />
       </>
+    );
+  }
+
+  // Signed in with Google, wallet not usable yet: never look signed out.
+  if (social.authenticated && !selected) {
+    const failed = social.walletStatus === "failed";
+    return (
+      <Menu.Root>
+        <Menu.Trigger asChild>
+          <Button variant="outline" className={cn("whitespace-nowrap", className)}>
+            {failed ? (
+              <AlertTriangle className="h-4 w-4 text-destructive" aria-hidden />
+            ) : (
+              <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" aria-hidden />
+            )}
+            {failed ? "Wallet not set up" : "Finishing sign-in..."}
+          </Button>
+        </Menu.Trigger>
+        <Menu.Portal>
+          <Menu.Content align="end" sideOffset={6} className={content}>
+            {social.email && (
+              <Menu.Label className="truncate px-2 py-1.5 text-xs text-muted-foreground">
+                Signed in as {social.email}
+              </Menu.Label>
+            )}
+            <p className="max-w-64 px-2 pb-2 text-xs text-muted-foreground">
+              {failed
+                ? `Your Solana wallet couldn't be set up: ${social.walletError}`
+                : "Setting up your Solana wallet. This takes a few seconds."}
+            </p>
+            {failed && (
+              <Menu.Item className={itemClass} onSelect={() => social.retryWallet()}>
+                <RotateCcw className="h-4 w-4" aria-hidden />
+                Try again
+              </Menu.Item>
+            )}
+            <Menu.Separator className="my-1 h-px bg-border" />
+            <Menu.Item className={itemClass} onSelect={() => void social.logout()}>
+              <LogOut className="h-4 w-4" aria-hidden />
+              Log out
+            </Menu.Item>
+          </Menu.Content>
+        </Menu.Portal>
+      </Menu.Root>
     );
   }
 

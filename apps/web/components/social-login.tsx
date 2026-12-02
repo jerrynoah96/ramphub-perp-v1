@@ -24,7 +24,7 @@ import {
   type TransactionPartialSigner,
   type TransactionSendingSigner,
 } from "@solana/kit";
-import { createContext, useContext, useEffect, useMemo, useRef } from "react";
+import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { config } from "@/lib/config";
@@ -38,6 +38,13 @@ export interface SocialLogin {
   ready: boolean;
   /** Redirecting to Google, or coming back from it. */
   pending: boolean;
+  /** Signed in with Google, whether or not the wallet is ready yet. */
+  authenticated: boolean;
+  /** Signed in but the wallet isn't usable yet: being set up, or why it failed. */
+  walletStatus: "none" | "setting-up" | "ready" | "failed";
+  walletError: string | null;
+  /** Tries setting up the wallet again. */
+  retryWallet: () => void;
   email: string | null;
   address: Address | null;
   sendingSigner: TransactionSendingSigner | null;
@@ -52,6 +59,10 @@ const OFF: SocialLogin = {
   enabled: false,
   ready: true,
   pending: false,
+  authenticated: false,
+  walletStatus: "none",
+  walletError: null,
+  retryWallet: () => undefined,
   email: null,
   address: null,
   sendingSigner: null,
@@ -83,37 +94,88 @@ export function loginFailure(error: unknown): string | null {
     return "Google sign-in isn't turned on for this app yet. Connect a wallet instead.";
   }
   if (/origin/i.test(text)) return "This site isn't allowed to sign in with Google yet.";
+  if (/invalid code|invalid_credentials|state/i.test(text)) {
+    return "The sign-in didn't finish (the link from Google expired or was already used). Try again.";
+  }
   return text;
 }
 
 function reportLoginFailure(error: unknown) {
   const description = loginFailure(error);
   // One toast per failure, whether it comes back here or through Privy's callback.
-  if (description) toast.error("Couldn't sign in with Google", { id: "google-login", description });
+  if (description) {
+    toast.error("Couldn't sign in with Google", {
+      id: "google-login",
+      description,
+      duration: 12_000,
+    });
+  }
+}
+
+/** The Solana wallet Privy holds for this user, from their account, if any. */
+function linkedSolanaWallet(user: ReturnType<typeof usePrivy>["user"]): string | null {
+  const found = user?.linkedAccounts.find(
+    (a) =>
+      a.type === "wallet" &&
+      (a as { chainType?: string }).chainType === "solana" &&
+      /^privy/.test((a as { walletClientType?: string }).walletClientType ?? ""),
+  );
+  return (found as { address?: string } | undefined)?.address ?? null;
 }
 
 function SocialBridge({ children }: { children: React.ReactNode }) {
   const { ready, authenticated, user, logout } = usePrivy();
-  const { initOAuth, loading } = useLoginWithOAuth({ onError: reportLoginFailure });
+  const { initOAuth, loading, state } = useLoginWithOAuth({ onError: reportLoginFailure });
   const { wallets, ready: walletsReady } = useWallets();
   const { createWallet } = useCreateWallet();
   const { signTransaction } = useSignTransaction();
   const { exportWallet } = useExportWallet();
+  const [walletError, setWalletError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
 
   const wallet = authenticated ? embedded(wallets) : null;
+  const linked = authenticated ? linkedSolanaWallet(user) : null;
 
-  // Privy creates the wallet on first sign-in; this covers a sign-in that
-  // was interrupted before it did.
+  // A failure finishing the sign-in after Google sends the user back.
+  useEffect(() => {
+    if (state.status === "error") reportLoginFailure(state.error);
+  }, [state]);
+
+  // Signed in: the address no longer needs Privy's return parameters.
+  useEffect(() => {
+    if (!authenticated) return;
+    const url = new URL(window.location.href);
+    if (!url.searchParams.has("privy_oauth_code")) return;
+    for (const key of ["privy_oauth_code", "privy_oauth_state", "privy_oauth_provider"]) {
+      url.searchParams.delete(key);
+    }
+    window.history.replaceState(window.history.state, "", url);
+  }, [authenticated]);
+
+  // Privy creates the wallet on first sign-in; this covers one that didn't
+  // (interrupted, or created later), and says why when it can't.
   const creating = useRef(false);
   useEffect(() => {
-    if (!ready || !authenticated || !walletsReady || wallet || creating.current) return;
+    if (!ready || !authenticated || !walletsReady || wallet || linked || creating.current) return;
     creating.current = true;
     createWallet()
-      .catch(() => undefined)
+      .then(() => setWalletError(null))
+      .catch((error: unknown) => {
+        const text = String((error as { message?: string })?.message ?? error);
+        // Another part of Privy got there first: it will appear shortly.
+        if (/already has/i.test(text)) return;
+        console.error("[ramphub] Couldn't create the Solana wallet:", error);
+        setWalletError(text);
+        toast.error("Couldn't set up your wallet", {
+          id: "privy-wallet",
+          description: `${text}. Try again from the account menu.`,
+          duration: 12_000,
+        });
+      })
       .finally(() => {
         creating.current = false;
       });
-  }, [ready, authenticated, walletsReady, wallet, createWallet]);
+  }, [ready, authenticated, walletsReady, wallet, linked, createWallet, attempt]);
 
   const value = useMemo<SocialLogin>(() => {
     const owner = wallet ? address(wallet.address) : null;
@@ -126,6 +188,19 @@ function SocialBridge({ children }: { children: React.ReactNode }) {
       enabled: true,
       ready,
       pending: loading,
+      authenticated,
+      walletStatus: !authenticated
+        ? "none"
+        : owner
+          ? "ready"
+          : walletError
+            ? "failed"
+            : "setting-up",
+      walletError,
+      retryWallet: () => {
+        setWalletError(null);
+        setAttempt((n) => n + 1);
+      },
       email: user?.google?.email ?? user?.email?.address ?? null,
       address: owner,
       sendingSigner: owner && sign ? sendingSigner(owner, sign, getRpc()) : null,
@@ -134,7 +209,18 @@ function SocialBridge({ children }: { children: React.ReactNode }) {
       logout,
       exportKey: () => exportWallet(owner ? { address: owner } : undefined),
     };
-  }, [wallet, signTransaction, ready, loading, user, initOAuth, logout, exportWallet]);
+  }, [
+    wallet,
+    signTransaction,
+    ready,
+    loading,
+    authenticated,
+    walletError,
+    user,
+    initOAuth,
+    logout,
+    exportWallet,
+  ]);
 
   return <SocialContext.Provider value={value}>{children}</SocialContext.Provider>;
 }
