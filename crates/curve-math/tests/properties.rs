@@ -2,7 +2,7 @@
 
 use curve_math::curve::{Checkpoint, Curve, CurveParams, PullbackConfig, PullbackTrigger};
 use curve_math::eval::{CurveState, curve_multiplier, evaluate, favourable_level, initial_state};
-use curve_math::rebalance::{ResizeInputs, plan_resize, within_band};
+use curve_math::rebalance::{ResizeInputs, ResizeRule, plan_resize, within_band};
 use curve_math::safety::{
     MarketRisk, liquidation_price, stop_execution_bound, suggest_multiplier, validate_safety,
     zone_safe, zones,
@@ -394,7 +394,14 @@ proptest! {
         let mut full_path = vec![ENTRY];
         full_path.extend(path);
         let result = simulate(
-            &SimParams { curve, risk, collateral: 100_000_000, fee_ppm: fee, min_order_notional: 0 },
+            &SimParams {
+                curve,
+                risk,
+                collateral: 100_000_000,
+                fee_ppm: fee,
+                min_order_notional: 0,
+                rule: ResizeRule::Band,
+            },
             &full_path,
         );
         for step in &result.steps {
@@ -406,6 +413,44 @@ proptest! {
                     * step.multiplier as u128 / MULTIPLIER_SCALE as u128 + 1;
                 prop_assert!(notional <= bound, "notional {} bound {}", notional, bound);
             }
+        }
+    }
+
+    /// The program's rule (D-051): the position changes only when a mark
+    /// fires, and a curve without marks is never resized.
+    #[test]
+    fn at_marks_the_position_changes_only_when_a_mark_fires(
+        curve in curve_strategy(false),
+        path in path_strategy(),
+        fee in 0u32..=1_000,
+    ) {
+        let risk = MarketRisk { max_multiplier: 2_000, maintenance_factor_bps: 0 };
+        let mut full_path = vec![ENTRY];
+        full_path.extend(path);
+        let result = simulate(
+            &SimParams {
+                curve,
+                risk,
+                collateral: 100_000_000,
+                fee_ppm: fee,
+                min_order_notional: 0,
+                rule: ResizeRule::Marks,
+            },
+            &full_path,
+        );
+        for pair in result.steps.windows(2) {
+            let (before, step) = (&pair[0], &pair[1]);
+            if step.outcome.is_some() {
+                break;
+            }
+            if step.resized {
+                prop_assert_ne!(step.multiplier, before.multiplier);
+            } else {
+                prop_assert_eq!(step.size, before.size);
+            }
+        }
+        if curve.adverse_len == 0 && curve.favourable_len == 0 {
+            prop_assert_eq!(result.resize_count, 0);
         }
     }
 }

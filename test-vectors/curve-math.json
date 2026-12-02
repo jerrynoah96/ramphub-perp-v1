@@ -142,6 +142,18 @@
       "bandBps": 0,
       "safetyMarginBps": 200,
       "pullback": null
+    },
+    "no-marks": {
+      "side": "long",
+      "entry": "100",
+      "start": "10",
+      "checkpoints": [],
+      "stop": "90",
+      "takeProfit": "110",
+      "recoveryBufferBps": 0,
+      "bandBps": 0,
+      "safetyMarginBps": 200,
+      "pullback": null
     }
   },
   "simulations": [
@@ -463,6 +475,249 @@
       "path": ["100", "100.5", "101", "101.2", "101.3", "101.35"],
       "expected": {
         "resizedAt": [4],
+        "outcome": null
+      }
+    },
+    {
+      "name": "A at marks only (D-051)",
+      "curve": "fixture",
+      "market": "fixture",
+      "collateral": "100",
+      "feePpm": 0,
+      "minOrderNotional": "0",
+      "path": ["100", "99", "98", "97", "96", "95", "94", "93", "92", "91", "90"],
+      "expected": {
+        "equity": [
+          "90.00",
+          "80.00",
+          "70.00",
+          "64.95",
+          "59.90",
+          "56.74",
+          "53.59",
+          "50.44",
+          "48.79",
+          "47.15"
+        ],
+        "resizedAt": [3, 5, 8],
+        "tolerance": "0.01",
+        "outcome": "stop",
+        "unprotectedFinal": "0"
+      },
+      "resize": "marks"
+    },
+    {
+      "name": "B at marks only (D-051)",
+      "curve": "fixture",
+      "market": "fixture",
+      "collateral": "100",
+      "feePpm": 0,
+      "minOrderNotional": "0",
+      "path": ["100", "101", "102", "103", "104", "105", "106", "107", "108", "109", "110"],
+      "expected": {
+        "equity": [
+          "110.00",
+          "120.00",
+          "130.00",
+          "145.15",
+          "160.29",
+          "175.44",
+          "200.26",
+          "225.09",
+          "249.91",
+          "274.74"
+        ],
+        "resizedAt": [3, 6],
+        "tolerance": "0.01",
+        "outcome": "takeProfit",
+        "unprotectedFinal": "200"
+      },
+      "resize": "marks"
+    },
+    {
+      "name": "C at marks only (D-051)",
+      "curve": "fixture",
+      "market": "fixture",
+      "collateral": "100",
+      "feePpm": 0,
+      "minOrderNotional": "0",
+      "path": ["100", "99", "98", "97", "96", "95", "96", "97", "98", "99", "100"],
+      "expected": {
+        "final": "86.99",
+        "resizedAt": [3, 5, 6, 8],
+        "tolerance": "0.01",
+        "outcome": null,
+        "unprotectedFinal": "100"
+      },
+      "resize": "marks"
+    },
+    {
+      "name": "D at marks only (D-051)",
+      "curve": "fixture",
+      "market": "fixture",
+      "collateral": "100",
+      "feePpm": 0,
+      "minOrderNotional": "0",
+      "path": [
+        "100",
+        "101",
+        "102",
+        "103",
+        "104",
+        "105",
+        "106",
+        "107",
+        "108",
+        "107",
+        "106",
+        "105",
+        "104",
+        "103",
+        "102",
+        "101",
+        "100"
+      ],
+      "expected": {
+        "peakEquity": "225.09",
+        "final": "79.57",
+        "resizedAt": [3, 6, 11, 14],
+        "tolerance": "0.01",
+        "outcome": null
+      },
+      "resize": "marks"
+    },
+    {
+      "name": "E at marks only (D-051)",
+      "curve": "fixture",
+      "overrides": {
+        "pullback": {
+          "triggerKind": "absolute",
+          "trigger": "1",
+          "multiplier": "5"
+        }
+      },
+      "market": "fixture",
+      "collateral": "100",
+      "feePpm": 0,
+      "minOrderNotional": "0",
+      "path": [
+        "100",
+        "101",
+        "102",
+        "103",
+        "104",
+        "105",
+        "106",
+        "107",
+        "108",
+        "107",
+        "106",
+        "105",
+        "104",
+        "103",
+        "102",
+        "101",
+        "100"
+      ],
+      "expected": {
+        "peakEquity": "225.09",
+        "final": "134.76",
+        "resizedAt": [3, 6, 9],
+        "tolerance": "0.01",
+        "outcome": null
+      },
+      "resize": "marks"
+    },
+    {
+      "name": "F at marks only, pullback on (D-051)",
+      "curve": "fixture",
+      "overrides": {
+        "pullback": {
+          "triggerKind": "absolute",
+          "trigger": "1",
+          "multiplier": "5"
+        }
+      },
+      "market": "fixture",
+      "collateral": "100",
+      "feePpm": 0,
+      "minOrderNotional": "0",
+      "path": [
+        "100",
+        "101",
+        "102",
+        "103",
+        "104",
+        "105",
+        "106",
+        "107",
+        "108",
+        "107",
+        "106",
+        "105",
+        "104",
+        "105",
+        "106",
+        "107",
+        "108",
+        "109",
+        "110"
+      ],
+      "expected": {
+        "final": "249.11",
+        "tolerance": "0.01",
+        "outcome": "takeProfit"
+      },
+      "resize": "marks"
+    },
+    {
+      "name": "F at marks only, pullback off (D-051)",
+      "curve": "fixture",
+      "market": "fixture",
+      "collateral": "100",
+      "feePpm": 0,
+      "minOrderNotional": "0",
+      "path": [
+        "100",
+        "101",
+        "102",
+        "103",
+        "104",
+        "105",
+        "106",
+        "107",
+        "108",
+        "107",
+        "106",
+        "105",
+        "104",
+        "105",
+        "106",
+        "107",
+        "108",
+        "109",
+        "110"
+      ],
+      "expected": {
+        "final": "262.82",
+        "tolerance": "0.01",
+        "outcome": "takeProfit"
+      },
+      "resize": "marks"
+    },
+    {
+      "name": "No marks: a normal trade, never resized (D-051)",
+      "curve": "no-marks",
+      "resize": "marks",
+      "market": "fixture",
+      "collateral": "100",
+      "feePpm": 0,
+      "minOrderNotional": "0",
+      "path": ["100", "99.5", "98", "97", "95", "104"],
+      "expected": {
+        "equity": ["95.00", "80.00", "70.00", "50.00", "140.00"],
+        "resizedAt": [],
+        "tolerance": "0.01",
         "outcome": null
       }
     }

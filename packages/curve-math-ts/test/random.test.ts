@@ -25,6 +25,9 @@ describe("random differential cases", () => {
   for (const testCase of doc.cases as Json[]) {
     it(testCase.name, () => {
       expect(simulationExact(runSimulation(doc, testCase))).toEqual(testCase.exact.simulation);
+      expect(simulationExact(runSimulation(doc, { ...testCase, resize: "marks" }))).toEqual(
+        testCase.exact.simulationMarks,
+      );
       expect(safetyExact(runSafety(doc, testCase))).toEqual(testCase.exact.safety);
     });
   }

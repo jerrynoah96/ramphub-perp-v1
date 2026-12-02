@@ -62,9 +62,18 @@ fn main() {
         let mut vector = case.clone();
         vector["curve"] = json!(curve_name);
         let simulation = support::simulation_exact(&support::run_simulation(&wrapped, &vector));
+        // The same path under the program's rule (D-051).
+        let mut at_marks = vector.clone();
+        at_marks["resize"] = json!("marks");
+        let simulation_marks =
+            support::simulation_exact(&support::run_simulation(&wrapped, &at_marks));
         let safety = support::safety_exact(&support::run_safety(&wrapped, &vector));
         let mut entry = case;
-        entry["exact"] = json!({ "simulation": simulation, "safety": safety });
+        entry["exact"] = json!({
+            "simulation": simulation,
+            "simulationMarks": simulation_marks,
+            "safety": safety,
+        });
         random.push(entry);
     }
     let random_doc = json!({

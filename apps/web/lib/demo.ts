@@ -107,6 +107,7 @@ export function playDemo(scenario: DemoScenario): DemoFrame[] {
       collateral: usd(100),
       feePpm: 0,
       minOrderNotional: 0n,
+      rule: "band",
     },
     scenario.path.map(usd),
   );

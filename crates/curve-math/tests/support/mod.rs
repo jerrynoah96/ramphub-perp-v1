@@ -10,6 +10,7 @@ use std::path::PathBuf;
 use curve_math::curve::{Checkpoint, Curve, CurveParams, PullbackConfig, PullbackTrigger};
 use curve_math::error::CurveError;
 use curve_math::eval::{CurveState, evaluate, initial_state};
+use curve_math::rebalance::ResizeRule;
 use curve_math::safety::{MarketRisk, ZoneKind, validate_safety};
 use curve_math::sim::{Outcome, SimParams, SimResult, simulate};
 use curve_math::types::Side;
@@ -175,9 +176,20 @@ pub fn run_simulation(vectors: &Value, vector: &Value) -> SimResult {
             collateral: money(&vector["collateral"]),
             fee_ppm: vector["feePpm"].as_u64().expect("feePpm") as u32,
             min_order_notional: money(&vector["minOrderNotional"]) as u128,
+            rule: resize_rule(vector),
         },
         &path,
     )
+}
+
+/// `"resize": "marks"` for the program's rule (D-051); the brief's fixtures
+/// leave it out and use the band rule.
+pub fn resize_rule(vector: &Value) -> ResizeRule {
+    match vector["resize"].as_str() {
+        None | Some("band") => ResizeRule::Band,
+        Some("marks") => ResizeRule::Marks,
+        Some(other) => panic!("unknown resize rule {other}"),
+    }
 }
 
 pub fn simulation_exact(result: &SimResult) -> Value {

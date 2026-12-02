@@ -228,6 +228,13 @@ fn random_differential_cases_match() {
             case["exact"]["simulation"],
             "{name}"
         );
+        let mut at_marks = vector.clone();
+        at_marks["resize"] = serde_json::json!("marks");
+        assert_eq!(
+            simulation_exact(&run_simulation(&wrapped, &at_marks)),
+            case["exact"]["simulationMarks"],
+            "{name} at marks"
+        );
         assert_eq!(
             safety_exact(&run_safety(&wrapped, &vector)),
             case["exact"]["safety"],

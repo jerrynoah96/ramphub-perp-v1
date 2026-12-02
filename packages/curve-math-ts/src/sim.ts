@@ -4,7 +4,7 @@
 
 import type { Curve } from "./curve";
 import { evaluate, initialState, type CurveState } from "./eval";
-import { planResize, targetNotional } from "./rebalance";
+import { plan, targetNotional, type ResizeRule } from "./rebalance";
 import type { MarketRisk } from "./safety";
 import {
   BPS_SCALE,
@@ -29,6 +29,8 @@ export interface SimParams {
   /** Taker fee in parts per million (Phoenix `takerFeeMicro`). */
   feePpm: number;
   minOrderNotional: bigint;
+  /** `"marks"` for what the program does (D-051); `"band"` for the brief's fixtures. */
+  rule: ResizeRule;
 }
 
 export interface SimStep {
@@ -172,7 +174,7 @@ export function simulate(params: SimParams, path: bigint[]): SimResult {
     }
 
     const evaluation = evaluate(curve, state, price, max);
-    const plan = planResize({
+    const resize = plan(params.rule, {
       previousMultiplier: state.effectiveMultiplier,
       multiplier: evaluation.multiplier,
       equity,
@@ -182,8 +184,8 @@ export function simulate(params: SimParams, path: bigint[]): SimResult {
     });
     let fee = 0n;
     let resized = false;
-    if (plan) {
-      const newSize = sizeForNotional(plan.targetNotional, price);
+    if (resize) {
+      const newSize = sizeForNotional(resize.targetNotional, price);
       fee = feeFor(absDiff(newSize, size), price, params.feePpm);
       equity -= fee;
       totalFees += fee;

@@ -207,6 +207,7 @@ export function runReplay(
         collateral,
         feePpm: market.takerFeePpm,
         minOrderNotional: lotNotional(entry, market),
+        rule: "band",
       },
       path,
     );

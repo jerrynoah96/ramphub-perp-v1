@@ -88,6 +88,7 @@ export function runSimulation(vectors: Json, vector: Json): SimResult {
       collateral: money(vector.collateral),
       feePpm: vector.feePpm,
       minOrderNotional: money(vector.minOrderNotional),
+      rule: vector.resize === "marks" ? "marks" : "band",
     },
     vector.path.map(price),
   );

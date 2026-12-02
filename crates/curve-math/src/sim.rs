@@ -2,8 +2,8 @@
 //!
 //! Replays a path of observed prices through the curve the same way the
 //! program and crank do: mark-to-market, check the native stop and
-//! take-profit, evaluate the multiplier, then resize when the band rules say
-//! so. All values are integers so Rust and TypeScript produce identical
+//! take-profit, evaluate the multiplier, then resize when the chosen
+//! [`ResizeRule`] says so. All values are integers so Rust and TypeScript produce identical
 //! results:
 //!
 //! * prices and money share one unit (micro-USD in the test vectors),
@@ -14,7 +14,7 @@ use alloc::vec::Vec;
 
 use crate::curve::Curve;
 use crate::eval::{CurveState, evaluate, initial_state};
-use crate::rebalance::{ResizeInputs, plan_resize, target_notional};
+use crate::rebalance::{ResizeInputs, ResizeRule, plan, target_notional};
 use crate::safety::MarketRisk;
 use crate::types::{BPS_SCALE, MULTIPLIER_SCALE, Side};
 
@@ -42,6 +42,9 @@ pub struct SimParams {
     pub fee_ppm: u32,
     /// Smallest adjustment worth placing, in money units.
     pub min_order_notional: u128,
+    /// When to resize: only at the owner's marks (the program), or also on
+    /// band drift (the brief's fixtures).
+    pub rule: ResizeRule,
 }
 
 /// State after one observed price.
@@ -215,14 +218,17 @@ pub fn simulate(params: &SimParams, path: &[u64]) -> SimResult {
         }
 
         let evaluation = evaluate(curve, &state, price, max);
-        let plan = plan_resize(&ResizeInputs {
-            previous_multiplier: state.effective_multiplier,
-            multiplier: evaluation.multiplier,
-            equity,
-            current_notional: notional_now,
-            band_bps: curve.band_bps,
-            min_order_notional: params.min_order_notional,
-        });
+        let plan = plan(
+            params.rule,
+            &ResizeInputs {
+                previous_multiplier: state.effective_multiplier,
+                multiplier: evaluation.multiplier,
+                equity,
+                current_notional: notional_now,
+                band_bps: curve.band_bps,
+                min_order_notional: params.min_order_notional,
+            },
+        );
         let mut fee = 0u128;
         let resized = if let Some(plan) = plan {
             let new_size = size_for_notional(plan.target_notional, price);

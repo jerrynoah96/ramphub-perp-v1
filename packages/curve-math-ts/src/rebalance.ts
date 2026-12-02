@@ -1,10 +1,18 @@
 /**
- * Rebalancing band decision. Mirrors `crates/curve-math/src/rebalance.rs`.
+ * When to resize. Mirrors `crates/curve-math/src/rebalance.rs`.
+ *
+ * - `"marks"` (what the program does, D-051): only when the effective
+ *   multiplier changed because one of the owner's marks fired. Between marks
+ *   the position size stays as it is.
+ * - `"band"` (the brief's model, kept for its fixtures): also when leverage
+ *   drifts outside the band.
  */
 
 import { BPS_SCALE, MULTIPLIER_SCALE } from "./types";
 
 export type ResizeReason = "multiplierChanged" | "bandExceeded";
+
+export type ResizeRule = "marks" | "band";
 
 export interface ResizePlan {
   targetNotional: bigint;
@@ -44,6 +52,24 @@ export function withinBand(
   return leverageScaled >= lower && leverageScaled <= upper;
 }
 
+/** Decide whether to resize under `rule`. */
+export function plan(rule: ResizeRule, inputs: ResizeInputs): ResizePlan | null {
+  return rule === "marks" ? planResizeAtMarks(inputs) : planResize(inputs);
+}
+
+/** Resize only when a mark fired (the multiplier changed); drift is ignored. */
+export function planResizeAtMarks(inputs: ResizeInputs): ResizePlan | null {
+  if (inputs.equity <= 0n || inputs.multiplier === inputs.previousMultiplier) return null;
+  const target = targetNotional(inputs.equity, inputs.multiplier);
+  const difference =
+    target > inputs.currentNotional
+      ? target - inputs.currentNotional
+      : inputs.currentNotional - target;
+  if (difference === 0n || difference < inputs.minOrderNotional) return null;
+  return { targetNotional: target, reason: "multiplierChanged" };
+}
+
+/** The band rule (`"band"`). */
 export function planResize(inputs: ResizeInputs): ResizePlan | null {
   if (inputs.equity <= 0n) return null;
   const target = targetNotional(inputs.equity, inputs.multiplier);

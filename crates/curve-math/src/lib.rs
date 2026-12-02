@@ -36,7 +36,10 @@ pub use curve::{
 };
 pub use error::CurveError;
 pub use eval::{CurveState, Evaluation, evaluate, flags, initial_state};
-pub use rebalance::{ResizeInputs, ResizePlan, ResizeReason, plan_resize, target_notional};
+pub use rebalance::{
+    ResizeInputs, ResizePlan, ResizeReason, ResizeRule, plan, plan_resize, plan_resize_at_marks,
+    target_notional,
+};
 pub use safety::{MarketRisk, Zone, ZoneKind, ZoneViolation, validate_safety, zones};
 pub use types::{BPS_SCALE, MAX_CHECKPOINTS, MULTIPLIER_SCALE, Side};
 

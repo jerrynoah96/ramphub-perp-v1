@@ -44,6 +44,7 @@ describe("projection", () => {
           collateral: COLLATERAL,
           feePpm: 350,
           minOrderNotional: input.minOrderNotional,
+          rule: "band",
         },
         PATH,
       );
