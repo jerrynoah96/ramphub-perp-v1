@@ -383,6 +383,28 @@ account and of Privy. Browser-wallet users are unaffected.
 
 _Tests:_ `apps/web/test/privy-signer.test.ts`, `apps/web/e2e/login.spec.ts`.
 
+### Deposits from other chains (Aurora Intents)
+
+_Risk:_ money sent from another chain (D-057) passes through Aurora Intents
+and NEAR Intents before it reaches the user's Solana wallet. A failure there
+can delay it or need a refund; a deposit of the wrong token or on the wrong
+network to the address can be lost; a compromised app could show a deposit
+address that pays someone else.
+
+_Mitigations:_ the program and its funds are not involved: the USDC lands in
+the user's own wallet and only then goes into a trade. The recipient in the
+quote is always the connected wallet, and the address is shown with its
+network, token, exact amount and minimum received, as Aurora asks. Refunds
+go to an address the user enters on the source chain, checked for that
+chain's format. The app keeps no funds and no secret (Aurora's key is
+public).
+
+_Residual:_ the user trusts Aurora and NEAR Intents for the conversion and
+for refunds; this applies only to those who use the tab.
+
+_Tests:_ `apps/web/test/aurora.test.ts`, `apps/web/e2e/deposit.spec.ts`
+(stand-in, and `AURORA_LIVE=1` against the real API).
+
 ### Theft attempts by other users
 
 _Risk:_ someone closes, edits or withdraws another owner's policy, or sends

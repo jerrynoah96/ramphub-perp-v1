@@ -1442,3 +1442,42 @@ placing levels by hand.
 instant, nothing leaves the browser, testable; it can be added later behind
 the same function); a form of drop-downs (the editor already covers
 structured input).
+
+## D-057 Deposits from other chains through Aurora Intents
+
+Traders hold money on many chains; trading here needs USDC on Solana.
+
+**Decision:** "Add funds" gets a "From another chain" tab built on Aurora
+Intents (on NEAR Intents). The user picks a source chain and token (USDC,
+USDT and the main coins on Ethereum, Base, Arbitrum, Optimism, Polygon, BNB
+Chain, Avalanche, Tron, and BTC on Bitcoin), an amount and a refund address
+on that chain; the app asks Aurora for a quote to USDC on Solana
+(`nep141:sol-5ce3bf3a31af18be40ba30f721101b4341690186.omft.near`, mint
+`EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v`) with the user's own Solana
+wallet as the recipient, shows the deposit address with its network, token,
+exact amount and minimum received, and polls Aurora's transactions endpoint
+until it reports an end. `apps/web/lib/aurora.ts`,
+`components/cross-chain-deposit.tsx`.
+
+- The program and the trade flow are unchanged: Aurora settles USDC in the
+  user's wallet, and the trade opens from there as usual. The app never
+  holds the funds; Aurora's deposit addresses do, until delivery or refund.
+- Called from the browser: Aurora allows it (CORS reflects the origin) and
+  says its key is public by design. `NEXT_PUBLIC_AURORA_APP_KEY` turns it on;
+  the content security policy adds `intents-api.aurora.dev` only then. The
+  key lives in the git-ignored `.env.local`, not in the repo.
+- Estimates while typing are "dry" quotes (no address made); until the
+  user's refund address is valid they use well-formed stand-ins, because
+  Aurora rejects a malformed one. The deposit address always uses theirs.
+- Checked against Aurora's live API (2026-11-09): 10 USDC from Base quoted
+  9.987 USDC on Solana in about 32 s; a real quote returned a Base deposit
+  address valid for three days. Aurora's fee on stablecoins is 2 bps; an
+  integrator fee can be set per key in Aurora's client portal (none set).
+- Aurora delivers on mainnet Solana: on the local cluster it cannot reach
+  the local test USDC, which the tab says. The browser test stands in for
+  Aurora by default; `AURORA_LIVE=1` runs it against the real API.
+
+**Rejected:** Aurora's embedded widget (another visual language beside the
+app's, and a frame to allow); a server proxy (not needed for a public key
+and an API that allows browsers); persistent per-user deposit addresses
+(their creation endpoint is not documented; a later step).
