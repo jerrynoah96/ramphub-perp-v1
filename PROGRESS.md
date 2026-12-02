@@ -211,6 +211,19 @@ floor resized each time, close, money back, savings report) is covered by
   (Phoenix copies the parent's preferences onto the child); every suite
   passes on the new binaries; `scripts/phoenix-programs.mjs` and a daily
   workflow flag the next change to Phoenix's programs.
+- Public devnet demo (D-058, 2026-11-11): the program with the simulated
+  venue under its own id (`--features devnet-demo`,
+  `4P8KChwCuzxBiS39RGLYQNtZd3eAGZ4d3Bhp46EqdsrV`) on devnet, deployed by
+  `deploy/devnet/setup.sh`; the control API (`serve --public`: prices that
+  follow Phoenix, a faucet of 0.05 SOL and 1,000 test USDC, price moves held
+  within 1.5x of Phoenix and released after 10 minutes), the crank and the
+  app (`NEXT_PUBLIC_CLUSTER=devnet`) on Railway, in a project of their own
+  (`deploy/devnet/README.md`). Checked on the hosted site: a trade opened
+  from the browser, stepped down and back up by the crank with the floor
+  resized. Fixed on the way: the control API retries the public RPC's 429s,
+  the history reader no longer loses a step an RPC lists before it serves
+  it (the indexer kept its cursor past it), and the position page reads
+  each transaction once.
 - Deposits from other chains (D-057, 2026-11-09): "Add funds" takes USDC,
   USDT or the main coin on nine chains and delivers USDC on Solana to the
   user's wallet through Aurora Intents; estimate while typing, deposit
@@ -253,7 +266,7 @@ floor resized each time, close, money back, savings report) is covered by
 | Mainnet smoke-test script ready, run with approval or listed in BLOCKERS.md                                                                                                     | Ready, listed as B-007 (rehearsed locally)                                                                                                                             |
 | No instruction lets anyone but the owner withdraw; THREAT_MODEL.md documents every trust assumption                                                                             | Done                                                                                                                                                                   |
 | Frequent, well-described commits, all by jerrynoah96, no attribution trailers                                                                                                   | Done (checked before every push)                                                                                                                                       |
-| PROGRESS.md complete; BLOCKERS.md lists what needs the owner; DECISIONS.md explains the tradeoffs                                                                               | Done (D-001 to D-057)                                                                                                                                                  |
+| PROGRESS.md complete; BLOCKERS.md lists what needs the owner; DECISIONS.md explains the tradeoffs                                                                               | Done (D-001 to D-058)                                                                                                                                                  |
 
 ## Next
 
