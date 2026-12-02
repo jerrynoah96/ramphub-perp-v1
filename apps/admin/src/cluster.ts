@@ -63,7 +63,7 @@ function optionalAddress(value: string | null, name: string): Address | null {
 /** Validate a parsed cluster file; every problem is reported by name. */
 export function parseCluster(file: ClusterFile): Cluster {
   const c = file.config;
-  if (!Number.isInteger(c.maxPriceAgeSlots) || c.maxPriceAgeSlots < 1) {
+  if (!Number.isInteger(c.maxPriceAgeSlots) || c.maxPriceAgeSlots < 25) {
     throw new ClusterFileError("config.maxPriceAgeSlots must be a positive whole number");
   }
   if (

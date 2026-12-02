@@ -138,13 +138,13 @@ fn a_squatted_conditional_orders_account_too_small_for_the_floor_is_refused() {
     );
 }
 
-/// Review finding: with Flight enabled, every rebalance must go through the
-/// configured builder. A config pointing at an unregistered builder (or a
-/// Flight outage) stops all protective resizes; only closing still works.
+/// REVIEW.md M-1: with Flight enabled, a config naming an unregistered
+/// builder (or a Flight outage) must not stop orders that reduce risk: they
+/// go straight to Phoenix. Orders that add risk still require Flight.
 #[test]
-#[ignore = "REVIEW.md M-1: fails until fixed"]
-fn a_broken_flight_builder_must_not_stop_protective_step_downs() {
+fn a_broken_flight_builder_never_stops_a_step_down() {
     use ramphub_perp::discriminator::instruction;
+    use ramphub_perp::events::StepAction;
     use ramphub_perp::params::UpdateConfigParams;
     use solana_instruction::Instruction;
     let Some(mut h) = PhoenixHarness::setup("SOL") else {
@@ -176,30 +176,59 @@ fn a_broken_flight_builder_must_not_stop_protective_step_downs() {
     };
     expect_ok(h.send(vec![ix], "ramphub-admin"));
     h.builder = Some(bogus);
-
-    h.move_price(ENTRY * 0.975);
-    let with_flight = h.crank(&keys);
-    eprintln!(
-        "step down through the configured builder: {:?}",
-        custom_error(&with_flight)
-    );
     let crank = h.ctx.add_signer("crank", 10_000_000_000);
     let mut native = h.venue_params();
     native.flight = false;
-    let without = h.send(
+
+    // Through the bogus builder the accounts are refused...
+    h.move_price(ENTRY * 0.975);
+    expect_error(h.crank(&keys), RamphubError::InvalidVenueAccounts as u32);
+    // ...but the step down goes straight to Phoenix.
+    let meta = expect_ok(h.send(
         vec![h.rebalance_ix_with(&crank, &keys, native.clone())],
         "crank",
+    ));
+    assert_eq!(step_events(&meta)[0].action, StepAction::StepDown as u8);
+
+    // A step up adds risk: without Flight it is refused.
+    h.move_price(ENTRY * 1.025);
+    expect_error(
+        h.send(vec![h.rebalance_ix_with(&crank, &keys, native)], "crank"),
+        RamphubError::FlightRequired as u32,
     );
-    eprintln!("step down without Flight: {:?}", custom_error(&without));
-    let close = h.send(
-        vec![h.close_policy_ix_with(&keys, 200, native)],
-        "owner-flight-halt",
-    );
-    eprintln!("close without Flight: ok={}", close.is_ok());
-    assert!(
-        with_flight.is_ok() || without.is_ok(),
-        "the step down must still happen"
-    );
+}
+
+/// REVIEW.md M-1: the staleness limit cannot be set below Phoenix's own
+/// window (25 slots).
+#[test]
+fn the_staleness_limit_cannot_go_below_phoenix_window() {
+    use ramphub_perp::discriminator::instruction;
+    use ramphub_perp::params::UpdateConfigParams;
+    use solana_instruction::Instruction;
+    let Some(mut h) = PhoenixHarness::setup("SOL") else {
+        return;
+    };
+    let update = |slots: u64| Instruction {
+        program_id: PROGRAM_ID,
+        accounts: vec![
+            AccountMeta::new_readonly(h.ctx.signer_pubkey("ramphub-admin"), true),
+            AccountMeta::new(config_address(), false),
+        ],
+        data: ix_data(
+            instruction::UPDATE_CONFIG,
+            &UpdateConfigParams {
+                max_price_age_slots: slots,
+                flight_fee_bps: 0,
+                flight_enabled: false,
+                flight_builder_authority: [0; 32],
+                flight_builder_trader_account: [0; 32],
+                new_policies_paused: false,
+            },
+        ),
+    };
+    let (low, ok) = (update(24), update(25));
+    assert!(h.send(vec![low], "ramphub-admin").is_err());
+    expect_ok(h.send(vec![ok], "ramphub-admin"));
 }
 
 /// Review finding: closing requires the market to be an active perp in the

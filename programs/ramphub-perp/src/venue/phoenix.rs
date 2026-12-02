@@ -260,6 +260,9 @@ pub struct Venue<'a> {
     system_program: &'a AccountInfo,
     funding: Option<Funding<'a>>,
     flight: Option<Flight<'a>>,
+    /// Flight is required for orders that add risk (REVIEW.md M-1): orders
+    /// that only reduce it never depend on Flight or its builder.
+    flight_required: bool,
     onboarding: Onboarding<'a>,
     global_trader_index: &'a [AccountInfo],
     active_trader_buffer: &'a [AccountInfo],
@@ -301,10 +304,8 @@ impl<'a> Venue<'a> {
             VenueMode::Trading => TRADING_ACCOUNTS,
             VenueMode::Funding => FUNDING_ACCOUNTS,
         };
+        let flight_required = matches!(route, FlightRoute::Required(_));
         let settings = match (route, params.flight) {
-            (FlightRoute::Required(_), false) => {
-                return Err(RamphubError::FlightRequired.into());
-            }
             (FlightRoute::Off, true) => return Err(invalid()),
             (FlightRoute::Required(settings) | FlightRoute::Optional(settings), true) => {
                 Some(settings)
@@ -389,6 +390,7 @@ impl<'a> Venue<'a> {
             }),
         };
         let mut venue = Self {
+            flight_required,
             phoenix_program: &accounts[0],
             hawkeye_program: &accounts[1],
             log_authority: &accounts[2],
@@ -1059,6 +1061,13 @@ impl<'a> Venue<'a> {
             // fee is waived until the cooldown ends (D-020).
             Some(flight) if !self.in_deposit_cooldown()? => {
                 self.flight_market_order(flight, authority, authority_signer, request)
+            }
+            // Orders that add risk go through Flight when the config enables
+            // it; orders that only reduce risk may go straight to Phoenix, so
+            // a bad builder setting or a Flight outage can never stop a step
+            // down, a pullback cap or a past-stop close (REVIEW.md M-1).
+            None if self.flight_required && !request.reduce_only => {
+                Err(RamphubError::FlightRequired.into())
             }
             _ => self.native_market_order(authority, authority_signer, request),
         }

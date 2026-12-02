@@ -14,7 +14,10 @@ pub const MAX_FLIGHT_FEE_BPS: u16 = 10;
 /// Default maximum mark price age in slots (about 10 seconds).
 pub const DEFAULT_MAX_PRICE_AGE_SLOTS: u64 = 25;
 /// Bounds for the staleness threshold.
-pub const MIN_MAX_PRICE_AGE_SLOTS: u64 = 1;
+/// Phoenix's own oracle staleness window: a stricter limit would let the
+/// admin make every price Phoenix considers fresh too old to rebalance on
+/// (REVIEW.md M-1).
+pub const MIN_MAX_PRICE_AGE_SLOTS: u64 = 25;
 pub const MAX_MAX_PRICE_AGE_SLOTS: u64 = 1_500;
 pub const CONFIG_VERSION: u8 = 1;
 

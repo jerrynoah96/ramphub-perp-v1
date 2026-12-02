@@ -47,9 +47,11 @@ fn flight_routed_orders_pay_the_configured_builder_fee() {
         builder_before
     );
 
-    // A crank that leaves Flight out is rejected while Flight is enabled.
+    // A crank that leaves Flight out of an order adding risk (a step up) is
+    // rejected while Flight is enabled; orders that reduce risk may skip it
+    // (REVIEW.md M-1, `a_broken_flight_builder_never_stops_a_step_down`).
     h.advance_slots(DEPOSIT_COOLDOWN_SLOTS);
-    h.move_price(ENTRY * 0.975);
+    h.move_price(ENTRY * 1.025);
     let crank = h.ctx.add_signer("crank", 10_000_000_000);
     let mut venue = h.venue_params();
     venue.flight = false;
@@ -58,6 +60,7 @@ fn flight_routed_orders_pay_the_configured_builder_fee() {
         RamphubError::FlightRequired as u32,
     );
     // After the cooldown the step down is routed through Flight and pays.
+    h.move_price(ENTRY * 0.975);
     let meta = expect_ok(h.crank(&keys));
     let event = step_events(&meta)[0];
     assert_eq!(event.action, StepAction::StepDown as u8);
