@@ -54,6 +54,7 @@ import { Info } from "../ui/info";
 import { Badge, Skeleton } from "../ui/misc";
 import { Tabs } from "../ui/tabs";
 import { SavingsReport } from "./savings-report";
+import { ShareButton, type ShareResult } from "./share-card";
 import { describeStep, Timeline } from "./timeline";
 import { usePosition, type VenueState } from "./use-position";
 import { useTipVault } from "./use-tip-vault";
@@ -336,6 +337,39 @@ function PositionBody({
   const funding =
     fundingRate === null ? null : fundingPerDayUsd(live.side, live.notionalUsd, fundingRate);
   const stepsLeft = tipVault === null ? null : tipStepsLeft(BigInt(tipVault), policy.tipLamports);
+  const resizes = steps.filter(
+    (s) =>
+      s.action === StepAction.StepDown ||
+      s.action === StepAction.StepUp ||
+      s.action === StepAction.PullbackCap ||
+      s.action === StepAction.PullbackRelease,
+  ).length;
+  const share: ShareResult | null =
+    open && normal
+      ? {
+          side,
+          symbol: market.symbol,
+          startLeverage: policy.startMultiplier,
+          protectedUsd: live.equityUsd,
+          normalUsd: normal.equityUsd,
+          normalLiquidated: normal.liquidated,
+          depositedUsd: quoteToUsd(policy.collateralDeposited),
+          steps: resizes,
+          closed: false,
+        }
+      : report
+        ? {
+            side,
+            symbol: market.symbol,
+            startLeverage: policy.startMultiplier,
+            protectedUsd: report.returnedUsd,
+            normalUsd: report.normalUsd,
+            normalLiquidated: report.normalLiquidated,
+            depositedUsd: report.depositedUsd,
+            steps: resizes,
+            closed: true,
+          }
+        : null;
   const falls = live.side === "long" ? "falls" : "rises";
   const rises = live.side === "long" ? "rises" : "falls";
 
@@ -623,6 +657,7 @@ function PositionBody({
             )}
           </div>
         )}
+        {share && <ShareButton result={share} />}
         {!isOwner && wallet && (
           <p className="text-xs text-muted-foreground">You're viewing someone else's trade.</p>
         )}
