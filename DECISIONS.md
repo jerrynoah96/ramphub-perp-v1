@@ -220,6 +220,18 @@ the top zone is checked in relative form (a margin-sized gap from any price
 must not liquidate). Multipliers are not required to be monotonic; the
 effective multiplier is always the minimum of all applicable values.
 
+**Update (REVIEW.md H-1):** when the start zone is the top zone (no up
+checkpoint and no take-profit), the relative form never looked at the stop.
+A 15x long with its stop 50% away passed although it liquidates about 3%
+below entry. The start zone is now sized at the entry price when it has no
+far edge, so it is checked against the first down checkpoint or the stop.
+The last up zone keeps the relative form: its adverse boundary is its own
+near edge, where a step up sizes it. Three of the 250 random differential
+cases changed verdict (shorts that liquidated before their first step down).
+The web app's "Use Nx" fix now offers the highest leverage whose rebuilt
+preset passes (`maxSafeStart`). A lower leverage can add boost levels that
+widen the start zone, so the old per-zone hint could take two clicks.
+
 The fixture market is frictionless (no fees, no funding, liquidation at zero
 equity, the brief's fixture world). Under those assumptions the fixture curve
 passes with the default settings (band 10%, buffer 50 bps, margin 2%) and

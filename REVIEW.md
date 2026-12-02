@@ -29,7 +29,7 @@ and economic leaks.
 
 | ID   | Severity | Finding                                                                      | Status            |
 | ---- | -------- | ---------------------------------------------------------------------------- | ----------------- |
-| H-1  | High     | Curves with no take-profit and no up level skip the stop-based safety check  | Reproduced        |
+| H-1  | High     | Curves with no take-profit and no up level skip the stop-based safety check  | **Fixed**         |
 | H-2  | High     | Anyone can register a trade's isolated Phoenix account first                 | Reproduced        |
 | M-1  | Medium   | Admin config (or a Flight outage) stops every protective resize              | Reproduced        |
 | M-2  | Medium   | Up levels have no recovery buffer: price jitter resizes on every crossing    | Reproduced        |
@@ -66,6 +66,19 @@ never open.
 **Fix:** with no favourable edge, size the start zone at the entry price,
 and the last up zone at its own level, and always check against the adverse
 boundary. Mirror it in TypeScript and add vectors.
+
+**Fixed:**
+
+- A start zone with no far edge is now sized at the entry price, in Rust and
+  TypeScript; the regression test passes.
+- The last up zone was already equivalent: its boundary is its own near edge.
+- Three of the 250 random cases changed verdict, all shorts that liquidated
+  before reaching their own first step down.
+- The web app's leverage fix uses `maxSafeStart`, so one click always lands on
+  a passing preset. A new test checks this; it fails on the old suggestion.
+- Residual, documented in `safety.rs`: above where a zone with no ceiling was
+  last sized, the position grows with price, and only band rebalancing bounds
+  it.
 
 ### H-2. Anyone can register a trade's isolated Phoenix account first
 
