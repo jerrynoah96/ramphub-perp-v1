@@ -1,0 +1,304 @@
+# Threat model
+
+Ramphub Perp is a Solana program (`programs/ramphub-perp`) that holds a
+leveraged position on Phoenix Perps for each policy, through a program-owned
+trader, and resizes it along the owner's leverage curve. This document lists
+what is trusted, what the program enforces, the threats the brief names and
+the ones found while building, with each mitigation, what remains, and the
+tests that cover it. Decision numbers (D-0xx) refer to `DECISIONS.md`.
+
+## Assets
+
+- **Collateral:** USDC deposited by each owner, held by Phoenix in the
+  policy's isolated child trader (via Ember's USDC to Phoenix conversion).
+- **Tip balance:** SOL in each policy's tip vault, paid to whoever runs a
+  resize.
+- **The position itself:** its size, and the native stop-loss and
+  take-profit that protect it.
+
+## Actors and what they can do
+
+| Actor                     | Can                                                                                                                                    | Cannot                                                                                              |
+| ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| Owner                     | Create, edit and close their policies; withdraw tips after closing                                                                     | Act on anyone else's policy                                                                         |
+| Anyone (cranks)           | Call `rebalance`, which does only what the curve and the band require; top up tips                                                     | Move collateral; choose the order's size or direction; redirect fees; be paid without a resize      |
+| Config admin              | Set the staleness limit (1 to 1,500 slots), the Flight fee (at most 10 bps) and builder, pause new policies, hand over the admin role  | Touch collateral or tips; pause rebalances, curve edits, closes or tip withdrawals; change a policy |
+| Program upgrade authority | Replace the program                                                                                                                    | Nothing is enforced against it: see [Upgrade authority](#upgrade-authority)                         |
+| Phoenix (Ellipsis Labs)   | Everything an exchange can: hold collateral, match, liquidate, set market parameters, gate traders, run the conditional-order executor | (Out of the program's control)                                                                      |
+
+## Trust model: who enforces what
+
+**Enforced by the program**
+
+- Only the recorded owner can edit, close or withdraw tips, and money leaves
+  only to the owner's own USDC account (`NotOwner`,
+  `InvalidCollateralAccount`).
+- Every account is validated: program ids, Phoenix's global configuration,
+  perp asset map, arenas, mints and vaults against the global configuration
+  and Ember's state, the market by locating it in the perp asset map, the
+  policy's traders against the policy, every PDA by its seeds (D-018).
+- Curves are validated for safety at creation and on every edit, zone by zone
+  (D-014): an unsafe curve is rejected before any money moves.
+- Prices older than the config's limit are rejected (`StalePrice`, D-008).
+- Every order is bounded: trades by the policy's slippage (at most 10%), the
+  native stop by 50% past its trigger (D-028).
+- A rebalance that changes nothing fails (`NothingToDo`); at most one resize
+  per policy per slot (`AlreadyResizedThisSlot`); tips are paid only when an
+  order was placed, from the policy's own vault, never more than its balance.
+- The native floor is replaced in the same instruction as every resize and
+  always covers the whole position (D-016, D-035).
+- Checked arithmetic throughout; equity and sizes round toward the user's
+  safety (`crates/curve-math`, `programs/ramphub-perp/src/math.rs`).
+
+**Enforced by Phoenix**
+
+- Custody of collateral, matching, margin, liquidation, funding.
+- The mark price the program reads (oracle prices blended with the book,
+  clamped, with staleness rules).
+- Executing the native stop and take-profit when the mark crosses them, with
+  no Ramphub Perp involvement.
+- Refusing withdrawals within its deposit cooldown or on a stale mark.
+
+**Off-chain, untrusted**
+
+- The crank, the indexer and the frontend hold no custody and no special
+  permission. The frontend's market data (candles, order book, funding) is
+  display only and never read by the program (D-026, D-031).
+
+## Threats
+
+### Crank griefing
+
+_Risk:_ someone calls `rebalance` repeatedly to drain tips or force needless
+trading.
+
+_Mitigations:_ the order's size and direction come only from the curve, the
+band and the mark price, so a caller cannot choose them. A call that does not
+resize earns nothing, and one that changes no state fails. One resize per
+slot. Tips are fixed per policy (set by the owner) and capped by the vault.
+
+_Residual:_ a caller who can move Phoenix's mark (see
+[price manipulation](#price-manipulation)) could make the curve resize more
+often; each resize is bounded by slippage and pays the taker fee.
+
+_Tests:_ `no_op_rebalance_is_rejected_without_tip`,
+`at_most_one_resize_per_slot`, the property test
+`any_sequence_keeps_the_invariants_and_the_owner_can_always_close` (a tip is
+paid exactly when an order was placed),
+`rebalance_rejects_a_no_op_without_paying_a_tip` (real Phoenix).
+
+### Missed peak updates
+
+_Risk:_ pullback protection measures the dip from the best price recorded.
+If no crank records a new peak, the trigger is measured from a lower peak.
+
+_Mitigations:_ peak-only updates are accepted without a tip (anyone may pay
+the fee to record a peak), and the open-source crank submits them
+(`--state-updates all`).
+
+_Residual:_ fail-safe. A missed peak delays the cap (less protection after a
+run-up), never increases leverage. The cap is removed only by a new peak.
+
+_Tests:_ `peak_only_update_succeeds_without_tip` (stub and real Phoenix),
+`pullback_caps_and_releases_on_new_peak`,
+`pullback_caps_after_a_dip_from_the_peak_and_releases_on_a_new_peak` (real
+Phoenix).
+
+### Price manipulation
+
+_Risk:_ the mark price drives every decision, so moving it could trigger
+steps, a stop or a take-profit.
+
+_Mitigations:_ the program reads Phoenix's own mark, the price Phoenix uses
+for margin and liquidation. It blends oracle prices with a clamped book mid
+under a divergence radius, so moving it means moving the oracles or holding
+the book away from them. Orders are bounded by slippage. The recovery buffer
+stops step-downs and step-ups from flipping on small oscillations.
+
+_Residual:_ a position here is exposed to manipulation of Phoenix's mark
+exactly as any Phoenix position is: a manipulated mark can trigger the stop
+or liquidation for everyone. A resize filled within its slippage bound can
+be sandwiched up to that bound.
+
+### Stale prices
+
+_Risk:_ steps taken on an old price.
+
+_Mitigations:_ `rebalance`, `update_curve` and `create_policy` reject a mark
+older than `max_price_age_slots` (25 slots, about 10 s, on mainnet). Phoenix
+also refuses withdrawals on a stale mark.
+
+_Residual:_ the admin can raise the limit up to 1,500 slots (about 10
+minutes); doing so would let steps run on older prices but cannot move
+funds.
+
+_Tests:_ `stale_price_is_rejected`, `create_rejects_stale_price_and_entry_bounds`,
+`rebalance_rejects_a_stale_mark_price` (real Phoenix).
+
+### Price gaps
+
+_Risk:_ the price jumps past one or more levels, or past the stop, between
+rebalances.
+
+_Mitigations:_
+
+- Each zone is checked so that, sized at its most favourable price with
+  leverage drifted to the band edge, its liquidation price lies a safety
+  margin (default 2%) beyond the next adverse boundary (D-014). A gap
+  smaller than the margin cannot liquidate a position the crank had sized.
+- The native stop rests on Phoenix and is executed by Phoenix's executor
+  without any crank. Its execution bound is 50% past the trigger, because
+  Phoenix executes it as an immediate-or-cancel order that must fill in full
+  within that bound, and a tight bound would leave the position open on a
+  gap (D-028).
+- If the mark is at or past the stop and the position is still open, the
+  next `rebalance` closes it itself within the policy's slippage bound.
+
+_Residual (stated as the brief requires):_ **a price gap larger than the
+safety margin can still cause losses beyond the curve's intent.** The
+position may be larger than the curve wanted when the gap happens, or be
+liquidated by Phoenix before the stop fills. A gap of more than 50% past the
+stop leaves the native floor unfilled; the position then stays open until a
+rebalance closes it within its slippage bound or the owner closes it.
+
+_Tests:_ `native_stop_fills_after_a_gap_past_the_trade_slippage` (real
+Phoenix; fails with the old 1% bound),
+`rebalance_closes_past_the_stop_when_the_floor_did_not_fire` (real Phoenix),
+`rebalance_closes_a_position_past_its_stop_when_the_floor_did_not_fire`
+(stub), `floor_holds_without_crank_then_owner_withdraws` (a gap through
+every level).
+
+### Phoenix outages
+
+_Risk:_ Phoenix halts, its oracle stops updating, or its executor stops.
+
+_Mitigations:_ none can come from this program. Collateral stays in
+Phoenix; when the mark goes stale, rebalances fail rather than act on old
+prices. The native floor needs Phoenix's executor; the rebalance backstop
+needs a fresh mark.
+
+_Residual:_ during an outage nothing can resize, stop or close a position,
+as for any Phoenix position. Phoenix may also refuse withdrawals until the
+mark is fresh, so a close can fail until it recovers.
+
+### Partial fills
+
+_Risk:_ a thin book fills only part of an order.
+
+_Mitigations:_ a resize records the size actually filled, sizes the floor to
+the resulting position, and fails only when nothing fills
+(`OrderNotFilled`); the next rebalance continues. The past-the-stop backstop
+keeps a floor on any remainder. `close_policy` is all-or-nothing
+(`InsufficientLiquidity`), so a close never leaves a partial, unprotected
+position; the owner can retry with a wider slippage bound (up to 10%).
+
+_Tests:_ `partial_fill_is_recorded_and_floor_matches_position`; the property
+test checks after every operation that the recorded position matches the
+venue's and the floor covers exactly the position.
+
+### Compute limits
+
+_Risk:_ a resize, the floor's cancellation and replacement, and the
+take-profit do not fit one transaction, leaving a window without a floor.
+
+_Mitigation:_ measured on the real binaries (D-035). The largest instruction
+(`create_policy` through Flight) uses 330,445 of 1,400,000 units, and a
+resize with its floor replacement 232,352. Everything runs in one
+instruction, so the floor is never missing between transactions. The test
+fails above 700,000 units.
+
+_Residual:_ transactions carry 30+ accounts and need the venue's address
+lookup table on mainnet (`ramphub-admin create-lookup-table`).
+
+### Upgrade authority
+
+_Risk:_ the program is upgradeable. Whoever holds the upgrade authority can
+deploy code that does anything the program's PDAs can do, including moving
+every policy's collateral.
+
+_Mitigation:_ none in code. This is a deployment decision. Before real users
+hold real funds, the upgrade authority should be a multisig with a timelock,
+or the program should be made immutable once audited. The program id in the
+repository comes from a development keypair that must be replaced
+(BLOCKERS.md B-005).
+
+### Admin key
+
+_Risk:_ the config admin is compromised.
+
+_Mitigations:_ the admin can change only the staleness limit (bounded), the
+Flight fee (at most 10 bps) and its builder, and a pause that blocks only new
+policies (D-015, D-019). Exits, rebalances, edits and tip withdrawals cannot
+be paused. Withdrawals go only to the owner.
+
+_Residual:_ a malicious admin could route the (at most 10 bps) Flight fee to
+themselves, or raise the staleness limit.
+
+_Tests:_ `stub_config.rs` (admin bounds, upgrade-authority-only
+initialisation), `flight_accounts_must_match_the_config` (real Phoenix).
+
+### Theft attempts by other users
+
+_Risk:_ someone closes, edits or withdraws another owner's policy, or sends
+the money elsewhere.
+
+_Mitigations:_ owner signature checks on every owner instruction; the
+destination must be the owner's USDC account; policy and authority PDAs are
+derived from the owner; the venue accounts must match the policy.
+
+_Tests:_ `only_the_owner_can_withdraw_and_only_to_their_account` (stub),
+`only_the_owner_can_close_and_only_to_their_own_account` and
+`rebalance_rejects_substituted_venue_accounts` (real Phoenix), and the
+property test's attacker operations after every random state.
+
+### Phoenix onboarding and gating
+
+_Risk:_ mainnet Phoenix is gated, and program-owned traders need Phoenix's
+onboarding permission (BLOCKERS.md B-003).
+
+_Mitigation:_ `create_policy` fails cleanly when the trader cannot be
+onboarded (`create_policy_requires_an_onboarded_trader`). No funds move
+before onboarding succeeds.
+
+### The deposit cooldown
+
+_Risk:_ Phoenix refuses withdrawals within its deposit cooldown.
+
+_Mitigation:_ `close_policy` closes the position and leaves the collateral
+in the parent trader, then forwards it on a later run (`WithdrawalPending`
+until then), only ever to the owner (D-017). The Flight fee is waived while
+the cooldown runs (D-020). Mainnet's cooldown was 0 when measured.
+
+## Off-chain components
+
+- **Crank:** holds only its own SOL for fees. A malicious or buggy crank can
+  only call `rebalance`, which the program constrains as above.
+- **Indexer:** read-only. If it lies or is down, the frontend falls back to
+  reading the chain.
+- **Frontend:** builds transactions that the user's wallet shows and signs.
+  The program, not the frontend, enforces where money can go.
+
+## The local Phoenix exchange (development only)
+
+`phoenix-localnet` (D-027) runs Phoenix's real programs locally with
+development keys. Its exchange authority, oracle, maker and executor keys
+are local and deterministic, and it grants the program's onboarder PDA a
+permission Phoenix has not granted on mainnet. None of this applies to
+mainnet. Nothing in it is used by the program or by a mainnet deployment.
+
+## Security checklist
+
+| Check                                                              | Where                                                                                                      |
+| ------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------- |
+| Every account validated (ids, owners, PDAs, mints, venue accounts) | D-018; `rebalance_rejects_substituted_venue_accounts`, `rebalance_rejects_wrong_venue_accounts`            |
+| Only the owner withdraws, only to their account                    | `close_policy`, `withdraw_tips`; owner-only tests on both venues                                           |
+| No admin path to funds                                             | `UpdateConfigParams` has no funds field; D-015                                                             |
+| Checked arithmetic, rounding toward safety                         | `math.rs`, `crates/curve-math`; curve-math property tests                                                  |
+| Slippage bound on every order                                      | `slippage_limit` on trades, closes and the floor (D-028)                                                   |
+| Stale prices rejected                                              | `fresh_market` in `engine.rs`; stale tests on both venues                                                  |
+| Curve safety on create and edit                                    | `curve-math` `validate`; unsafe-curve tests on both venues                                                 |
+| No-op and repeat-resize griefing blocked                           | `NothingToDo`, `AlreadyResizedThisSlot`                                                                    |
+| Floor present after every step                                     | Same-instruction replacement (D-016, D-035); property test invariant                                       |
+| Fuzz and property tests                                            | `crates/curve-math` (proptest, 250 differential cases), `tests/stub_properties.rs` (instruction sequences) |
+| Secrets                                                            | gitleaks pre-commit hook; keypairs and `.localnet/` git-ignored                                            |
+| Upgrade authority                                                  | Open: multisig or immutable before real funds (see above)                                                  |
