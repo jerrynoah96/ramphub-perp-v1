@@ -118,9 +118,13 @@ pub fn process(accounts: &[AccountInfo], data: &[u8]) -> ProgramResult {
 
     // Carry the curve state across the edit conservatively: keep the peak,
     // keep latched step-downs (the buffer releases them against the new
-    // checkpoints on evaluation) and re-derive arming from the peak.
+    // checkpoints on evaluation) and re-derive arming from the peak. Up levels
+    // refer to the old checkpoints: the new ones start fresh, applied at their
+    // prices on the evaluation that follows.
     let mut state = policy.curve_state();
     state.latched_level = state.latched_level.min(curve.adverse_len);
+    state.up_level = 0;
+    state.up_max = 0;
     state.armed = curve.pullback.is_some() && favourable_level(&curve, state.peak_price) > 0;
     if !state.armed {
         state.pullback_active = false;

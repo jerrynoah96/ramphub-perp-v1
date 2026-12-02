@@ -21,6 +21,10 @@ export interface CurveState {
   /** Best price seen since entry. */
   peakPrice: bigint;
   effectiveMultiplier: number;
+  /** Number of up checkpoints currently applied. */
+  upLevel: number;
+  /** Highest up level applied since entry (or the last curve edit). */
+  upMax: number;
 }
 
 export const FLAGS = {
@@ -64,6 +68,29 @@ export function favourableLevel(curve: Curve, price: bigint): number {
   let level = 0;
   for (const checkpoint of curve.favourable) {
     if (favourableReached(curve.side, price, checkpoint.price)) level++;
+    else break;
+  }
+  return level;
+}
+
+/**
+ * Up levels applied at `price`: levels already applied stay while price is at
+ * or beyond them; a newly reached level applies at its price the first time
+ * and at its buffered threshold when it has applied before (REVIEW.md M-2).
+ */
+export function upLevel(curve: Curve, state: CurveState, price: bigint): number {
+  const reached = favourableLevel(curve, price);
+  const applied = Math.min(state.upLevel, curve.favourable.length);
+  if (reached <= applied) return reached;
+  let level = applied;
+  while (level < reached) {
+    const checkpoint = curve.favourable[level]!;
+    const next = level + 1;
+    const threshold =
+      next <= state.upMax
+        ? releaseThreshold(curve.side, checkpoint.price, curve.recoveryBufferBps)
+        : checkpoint.price;
+    if (favourableReached(curve.side, price, threshold)) level = next;
     else break;
   }
   return level;
@@ -134,9 +161,20 @@ export function evaluate(
   }
   next.latchedLevel = latched;
 
-  // 4. Curve lookup.
+  // 4. Up levels with their recovery buffer, then the curve lookup.
+  const up = upLevel(curve, next, price);
+  next.upLevel = up;
+  next.upMax = Math.max(Math.min(next.upMax, curve.favourable.length), up);
   const lookup = curveMultiplier(curve, price);
-  let multiplier = lookup;
+  const down = adverseLevel(curve, price);
+  const held =
+    down > 0
+      ? curve.adverse[down - 1]!.multiplier
+      : up > 0
+        ? curve.favourable[up - 1]!.multiplier
+        : curve.startMultiplier;
+  // The buffer only ever delays a higher multiplier.
+  let multiplier = Math.min(lookup, held);
   if (latched > 0) multiplier = Math.min(multiplier, curve.adverse[latched - 1]!.multiplier);
 
   // 5. Pullback cap.
@@ -171,6 +209,8 @@ export function initialState(curve: Curve, marketMaxMultiplier: number): CurveSt
     pullbackActive: false,
     peakPrice: curve.entryPrice,
     effectiveMultiplier: 0,
+    upLevel: 0,
+    upMax: 0,
   };
   return evaluate(curve, seed, curve.entryPrice, marketMaxMultiplier).state;
 }

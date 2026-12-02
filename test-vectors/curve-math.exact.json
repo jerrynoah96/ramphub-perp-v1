@@ -66,6 +66,28 @@
         false,
         false,
         false
+      ],
+      "upLevel": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "upMax": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
       ]
     },
     "Market maximum caps every multiplier": {
@@ -104,6 +126,124 @@
         false,
         false,
         false
+      ],
+      "upLevel": [
+        0,
+        1,
+        2,
+        0
+      ],
+      "upMax": [
+        0,
+        1,
+        2,
+        2
+      ]
+    },
+    "Up level buffer (REVIEW.md M-2)": {
+      "armed": [
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false
+      ],
+      "flags": [
+        0,
+        80,
+        64,
+        0,
+        16,
+        16,
+        80,
+        0,
+        64,
+        0,
+        64
+      ],
+      "latchedLevel": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "multiplier": [
+        1000,
+        1200,
+        1000,
+        1000,
+        1000,
+        1000,
+        1200,
+        1200,
+        1000,
+        1000,
+        1200
+      ],
+      "peakPrice": [
+        "100000000",
+        "101500000",
+        "101500000",
+        "101500000",
+        "101900000",
+        "102007499",
+        "102007500",
+        "102007500",
+        "102007500",
+        "102007500",
+        "102007500"
+      ],
+      "pullbackActive": [
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false
+      ],
+      "upLevel": [
+        0,
+        1,
+        0,
+        0,
+        0,
+        0,
+        1,
+        1,
+        0,
+        0,
+        1
+      ],
+      "upMax": [
+        0,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1
       ]
     }
   },

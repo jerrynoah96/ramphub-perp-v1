@@ -265,6 +265,8 @@ fn sample_policy() -> (Policy, Value) {
     policy.pullback_enabled = 1;
     policy.pullback_trigger_kind = 1;
     policy.base_lot_decimals = -2;
+    policy.up_level = 2;
+    policy.up_max = 3;
     let fields = json!({
         "owner": bs58(&policy.owner),
         "market": bs58(&policy.market),
@@ -307,6 +309,8 @@ fn sample_policy() -> (Policy, Value) {
         "status": 1,
         "side": 1,
         "latchedLevel": 1,
+        "upLevel": 2,
+        "upMax": 3,
         "armed": true,
         "pullbackActive": false,
         "pullbackEnabled": true,
@@ -580,7 +584,7 @@ fn vectors() -> Value {
                     recovery_buffer_bps, band_bps, safety_margin_bps, max_slippage_bps,
                     maintenance_factor_bps, version, bump, authority_bump, tip_vault_bump,
                     status, side, checkpoint_count, latched_level, armed, pullback_active,
-                    pullback_enabled, pullback_trigger_kind, base_lot_decimals,
+                    pullback_enabled, pullback_trigger_kind, base_lot_decimals, up_level, up_max,
                 }),
                 "sampleHex": hex(bytemuck::bytes_of(&policy)),
                 "sample": policy_fields,

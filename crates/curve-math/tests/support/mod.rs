@@ -229,6 +229,8 @@ pub fn evaluation_exact(run: &EvaluationRun) -> Value {
         "multiplier": run.multipliers,
         "flags": run.flags,
         "latchedLevel": run.states.iter().map(|s| s.latched_level).collect::<Vec<_>>(),
+        "upLevel": run.states.iter().map(|s| s.up_level).collect::<Vec<_>>(),
+        "upMax": run.states.iter().map(|s| s.up_max).collect::<Vec<_>>(),
         "armed": run.states.iter().map(|s| s.armed).collect::<Vec<_>>(),
         "pullbackActive": run.states.iter().map(|s| s.pullback_active).collect::<Vec<_>>(),
         "peakPrice": run.states.iter().map(|s| s.peak_price.to_string()).collect::<Vec<_>>(),

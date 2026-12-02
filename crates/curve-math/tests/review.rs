@@ -45,7 +45,6 @@ fn a_curve_without_take_profit_must_still_survive_to_its_stop() {
 /// (each one a tipped resize). After one step back down, the higher
 /// multiplier should return only past the buffer, as for down checkpoints.
 #[test]
-#[ignore = "REVIEW.md M-2: fails until fixed"]
 fn a_price_jittering_on_an_up_checkpoint_steps_at_most_once_each_way() {
     use curve_math::curve::Checkpoint;
     use curve_math::{evaluate, initial_state};

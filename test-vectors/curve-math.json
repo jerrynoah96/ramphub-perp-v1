@@ -125,6 +125,23 @@
       "bandBps": 1000,
       "safetyMarginBps": 200,
       "pullback": null
+    },
+    "buffer-up": {
+      "side": "long",
+      "entry": "100",
+      "start": "10",
+      "checkpoints": [
+        {
+          "price": "101.5",
+          "multiplier": "12"
+        }
+      ],
+      "stop": "90",
+      "takeProfit": "0",
+      "recoveryBufferBps": 50,
+      "bandBps": 0,
+      "safetyMarginBps": 200,
+      "pullback": null
     }
   },
   "simulations": [
@@ -514,6 +531,57 @@
         {
           "price": "96",
           "multiplier": "7"
+        }
+      ]
+    },
+    {
+      "name": "Up level buffer (REVIEW.md M-2)",
+      "curve": "buffer-up",
+      "market": "fixture",
+      "steps": [
+        {
+          "price": "100",
+          "multiplier": "10"
+        },
+        {
+          "price": "101.5",
+          "multiplier": "12"
+        },
+        {
+          "price": "101.49",
+          "multiplier": "10"
+        },
+        {
+          "price": "101.5",
+          "multiplier": "10"
+        },
+        {
+          "price": "101.9",
+          "multiplier": "10"
+        },
+        {
+          "price": "102.007499",
+          "multiplier": "10"
+        },
+        {
+          "price": "102.0075",
+          "multiplier": "12"
+        },
+        {
+          "price": "101.6",
+          "multiplier": "12"
+        },
+        {
+          "price": "101.49",
+          "multiplier": "10"
+        },
+        {
+          "price": "101.5",
+          "multiplier": "10"
+        },
+        {
+          "price": "102.0075",
+          "multiplier": "12"
         }
       ]
     }

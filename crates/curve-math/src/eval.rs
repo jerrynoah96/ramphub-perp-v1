@@ -13,7 +13,12 @@
 //!    it may return) only once price recovers to the buffered threshold
 //!    `P * (1 + buffer)` for a long (`P * (1 - buffer)` for a short).
 //! 4. **Curve lookup.** Down checkpoints apply at or beyond their price, up
-//!    checkpoints at or beyond theirs, the start multiplier in between.
+//!    checkpoints at or beyond theirs, the start multiplier in between. An up
+//!    checkpoint applies at `Q` the first time; once it has applied, falling
+//!    back below it steps down at once and it returns only at its buffered
+//!    threshold `Q * (1 + buffer)` (mirrored for a short), like a down
+//!    checkpoint's latch, so a price resting on a level cannot resize on every
+//!    tick (REVIEW.md M-2).
 //! 5. **Pullback cap.** When armed and price is at least the trigger away from
 //!    the peak, the pullback multiplier caps leverage until a new peak.
 //! 6. The effective multiplier is the lowest applicable value, capped at the
@@ -36,6 +41,11 @@ pub struct CurveState {
     pub peak_price: u64,
     /// Effective multiplier currently targeted.
     pub effective_multiplier: u32,
+    /// Number of up checkpoints currently applied (a prefix of `favourable`).
+    pub up_level: u8,
+    /// Highest up level applied since entry (or the last curve edit): those
+    /// levels, once lost, return only at their buffered threshold.
+    pub up_max: u8,
 }
 
 /// Reason flags produced by an evaluation.
@@ -85,6 +95,8 @@ pub fn initial_state(curve: &Curve, market_max_multiplier: u32) -> CurveState {
         pullback_active: false,
         peak_price: curve.entry_price,
         effective_multiplier: 0,
+        up_level: 0,
+        up_max: 0,
     };
     evaluate(curve, &seed, curve.entry_price, market_max_multiplier).state
 }
@@ -108,6 +120,36 @@ pub fn favourable_level(curve: &Curve, price: u64) -> u8 {
     for checkpoint in curve.favourable() {
         if curve.side.favourable_reached(price, checkpoint.price) {
             level += 1;
+        } else {
+            break;
+        }
+    }
+    level
+}
+
+/// Up levels applied at `price`, given the previous state: levels already
+/// applied stay while price is at or beyond them (falling back below one
+/// steps down at once); a newly reached level applies at its price the first
+/// time and at its buffered threshold when it has applied before
+/// (`level <= state.up_max`).
+pub fn up_level(curve: &Curve, state: &CurveState, price: u64) -> u8 {
+    let reached = favourable_level(curve, price);
+    let applied = state.up_level.min(curve.favourable_len);
+    if reached <= applied {
+        return reached;
+    }
+    let mut level = applied;
+    while level < reached {
+        let checkpoint = curve.favourable()[usize::from(level)];
+        let next = level + 1;
+        let held = next <= state.up_max;
+        let threshold = if held {
+            release_threshold(curve.side, checkpoint.price, curve.recovery_buffer_bps)
+        } else {
+            checkpoint.price
+        };
+        if curve.side.favourable_reached(price, threshold) {
+            level = next;
         } else {
             break;
         }
@@ -199,9 +241,22 @@ pub fn evaluate(
     }
     next.latched_level = latched;
 
-    // 4. Curve lookup.
+    // 4. Up levels with their recovery buffer, then the curve lookup.
+    let up = up_level(curve, &next, price);
+    next.up_level = up;
+    next.up_max = next.up_max.min(curve.favourable_len).max(up);
     let curve_mult = curve_multiplier(curve, price);
-    let mut multiplier = curve_mult;
+    let down = adverse_level(curve, price);
+    let held = if down > 0 {
+        curve.adverse()[usize::from(down) - 1].multiplier
+    } else if up > 0 {
+        curve.favourable()[usize::from(up) - 1].multiplier
+    } else {
+        curve.start_multiplier
+    };
+    // The buffer only ever delays a higher multiplier: an up level set lower
+    // than the zone below it applies at once.
+    let mut multiplier = curve_mult.min(held);
     if latched > 0 {
         multiplier = multiplier.min(curve.adverse()[usize::from(latched) - 1].multiplier);
     }

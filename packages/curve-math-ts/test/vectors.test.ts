@@ -99,6 +99,8 @@ describe("evaluations", () => {
         multiplier: multipliers,
         flags,
         latchedLevel: states.map((s) => s.latchedLevel),
+        upLevel: states.map((s) => s.upLevel),
+        upMax: states.map((s) => s.upMax),
         armed: states.map((s) => s.armed),
         pullbackActive: states.map((s) => s.pullbackActive),
         peakPrice: states.map((s) => s.peakPrice.toString()),

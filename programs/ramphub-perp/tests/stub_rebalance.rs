@@ -227,3 +227,43 @@ fn rebalance_rejects_wrong_venue_accounts() {
         RamphubError::InvalidVenueAccounts as u32,
     );
 }
+
+/// REVIEW.md M-2: a price resting on an up checkpoint steps up once, steps
+/// back down once when it slips below, and does not step up again (nor pay a
+/// tip) until it passes the buffered threshold `103 * 1.005 = 103.515`.
+#[test]
+fn a_price_jittering_on_an_up_level_resizes_once_each_way() {
+    let mut curve = fixture_curve();
+    curve.recovery_buffer_bps = 50;
+    curve.band_bps = 1_000;
+    let (mut h, _owner, keys, crank) = setup(curve);
+
+    let up = move_and_rebalance(&mut h, &keys, &crank, ticks(103.0));
+    assert_eq!(up.action, StepAction::StepUp as u8);
+    let down = move_and_rebalance(&mut h, &keys, &crank, ticks(102.99));
+    assert_eq!(down.multiplier_after, 1000);
+
+    let vault = h.lamports(&keys.tip_vault);
+    for price in [103.0, 102.99, 103.0, 103.5] {
+        h.advance_slots(1);
+        h.set_price(ticks(price));
+        let result = h.rebalance(&crank, &keys);
+        if let Ok(meta) = &result {
+            // At most a state update (no resize, no tip).
+            assert!(
+                step_events(meta).iter().all(|e| e.tip_paid == 0),
+                "price {price}"
+            );
+        }
+        assert_eq!(
+            h.policy(&keys.policy).effective_multiplier,
+            1000,
+            "price {price}"
+        );
+    }
+    assert_eq!(h.lamports(&keys.tip_vault), vault);
+
+    let back = move_and_rebalance(&mut h, &keys, &crank, ticks(103.52));
+    assert_eq!(back.action, StepAction::StepUp as u8);
+    assert_eq!(back.multiplier_after, 1200);
+}

@@ -1,7 +1,7 @@
 //! Property-based tests for the curve math.
 
 use curve_math::curve::{Checkpoint, Curve, CurveParams, PullbackConfig, PullbackTrigger};
-use curve_math::eval::{CurveState, curve_multiplier, evaluate, initial_state};
+use curve_math::eval::{CurveState, curve_multiplier, evaluate, favourable_level, initial_state};
 use curve_math::rebalance::{ResizeInputs, plan_resize, within_band};
 use curve_math::safety::{MarketRisk, suggest_multiplier, validate_safety, zone_safe, zones};
 use curve_math::sim::{SimParams, notional_for_size, simulate};
@@ -185,6 +185,38 @@ proptest! {
                     prop_assert!(multiplier <= checkpoint.multiplier);
                 }
             }
+        }
+    }
+
+    /// REVIEW.md M-2: an up level applies at its price the first time; once
+    /// it has applied, it steps down at once when price falls back below it
+    /// and returns only at its buffered threshold.
+    #[test]
+    fn up_levels_return_only_past_their_buffer(
+        curve in curve_strategy(false),
+        path in path_strategy(),
+    ) {
+        let mut state = initial_state(&curve, 10_000);
+        for &price in &path {
+            let before = state;
+            let after = evaluate(&curve, &before, price, 10_000).state;
+            let reached = favourable_level(&curve, price);
+            // Never beyond what the price reaches: losing a level is immediate.
+            prop_assert!(after.up_level <= reached);
+            if after.up_level < before.up_level {
+                prop_assert_eq!(after.up_level, reached);
+            }
+            for level in (before.up_level + 1)..=after.up_level {
+                let checkpoint = curve.favourable()[usize::from(level) - 1];
+                let threshold = if level <= before.up_max {
+                    release_threshold(curve.side, checkpoint.price, curve.recovery_buffer_bps)
+                } else {
+                    checkpoint.price
+                };
+                prop_assert!(curve.side.favourable_reached(price, threshold));
+            }
+            prop_assert!(after.up_max >= after.up_level);
+            state = after;
         }
     }
 

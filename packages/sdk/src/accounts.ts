@@ -67,6 +67,10 @@ export interface Policy {
   pullbackEnabled: boolean;
   pullbackTriggerKind: number;
   baseLotDecimals: number;
+  /** Up checkpoints currently applied. */
+  upLevel: number;
+  /** Highest up level applied since entry or the last curve edit (REVIEW.md M-2). */
+  upMax: number;
 }
 
 export interface Config {
@@ -149,6 +153,8 @@ export const POLICY_OFFSETS = {
   pullback_enabled: 560,
   pullback_trigger_kind: 561,
   base_lot_decimals: 562,
+  up_level: 563,
+  up_max: 564,
 } as const;
 
 export const CONFIG_OFFSETS = {
@@ -252,6 +258,8 @@ export function decodePolicy(data: Uint8Array): Policy {
     pullbackEnabled: r.u8(o.pullback_enabled) !== 0,
     pullbackTriggerKind: r.u8(o.pullback_trigger_kind),
     baseLotDecimals: r.i8(o.base_lot_decimals),
+    upLevel: r.u8(o.up_level),
+    upMax: r.u8(o.up_max),
   };
 }
 

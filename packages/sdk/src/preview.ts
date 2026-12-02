@@ -52,6 +52,8 @@ export function policyCurve(policy: Policy): Result<Curve> {
 export function policyState(policy: Policy): CurveState {
   return {
     latchedLevel: policy.latchedLevel,
+    upLevel: policy.upLevel,
+    upMax: policy.upMax,
     armed: policy.armed,
     pullbackActive: policy.pullbackActive,
     peakPrice: policy.peakPrice,

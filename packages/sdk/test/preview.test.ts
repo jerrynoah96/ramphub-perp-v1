@@ -55,6 +55,8 @@ function fixturePolicy(overrides: Partial<Policy> = {}): Policy {
     status: PolicyStatus.Active,
     side: 0,
     latchedLevel: 0,
+    upLevel: 0,
+    upMax: 0,
     armed: false,
     pullbackActive: false,
     pullbackEnabled: false,

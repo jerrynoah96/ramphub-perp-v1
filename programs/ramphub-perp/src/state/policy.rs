@@ -102,7 +102,12 @@ pub struct Policy {
     pub pullback_enabled: u8,
     pub pullback_trigger_kind: u8,
     pub base_lot_decimals: i8,
-    pub _padding: [u8; 5],
+    /// Up checkpoints currently applied (curve-math `CurveState::up_level`).
+    pub up_level: u8,
+    /// Highest up level applied since entry or the last curve edit
+    /// (`CurveState::up_max`, REVIEW.md M-2).
+    pub up_max: u8,
+    pub _padding: [u8; 3],
     pub reserved: [u8; 128],
 }
 
@@ -204,6 +209,8 @@ impl Policy {
             pullback_active: self.pullback_active != 0,
             peak_price: self.peak_price,
             effective_multiplier: self.effective_multiplier,
+            up_level: self.up_level,
+            up_max: self.up_max,
         }
     }
 
@@ -213,6 +220,8 @@ impl Policy {
         self.pullback_active = u8::from(state.pullback_active);
         self.peak_price = state.peak_price;
         self.effective_multiplier = state.effective_multiplier;
+        self.up_level = state.up_level;
+        self.up_max = state.up_max;
     }
 
     pub fn market_risk(&self) -> MarketRisk {
