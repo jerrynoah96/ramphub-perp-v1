@@ -410,3 +410,45 @@ fn rebalance_takes_profit_past_the_take_profit_when_it_did_not_fire() {
         Some(ramphub_perp::state::policy::PolicyStatus::Closing)
     );
 }
+
+/// Set the first leverage tier's size limit of the policy's market, as
+/// Phoenix's risk admin can.
+fn set_tier0_limit(h: &mut PhoenixHarness, lots: u64) {
+    use ramphub_perp::venue::phoenix_layout::{ENTRY_TIER0_UPPER_BOUND, find_market};
+    let map =
+        phoenix_rise_litesvm_test::parse_pubkey(&h.ctx.fixture.addresses.perp_asset_map).unwrap();
+    let mut account = h.ctx.svm.get_account(&map).unwrap();
+    let offset = find_market(&account.data, &h.orderbook().to_bytes()).expect("market entry");
+    let at = offset + ENTRY_TIER0_UPPER_BOUND;
+    account.data[at..at + 8].copy_from_slice(&lots.to_le_bytes());
+    h.ctx.svm.set_account(map, account).unwrap();
+}
+
+/// REVIEW.md L-7: a position never grows past the market's first leverage
+/// tier (on mainnet every later tier is 1x). A step up that would is capped
+/// at the tier's limit, Phoenix accepts it, and the floor still covers it.
+#[test]
+fn a_step_up_stops_at_the_first_leverage_tier() {
+    use ramphub_perp::events::StepAction;
+    let Some(mut h) = PhoenixHarness::setup("SOL") else {
+        return;
+    };
+    let (keys, _) = h.open_policy("owner-tier", COLLATERAL, h.long_curve(ENTRY));
+    let asset = h.policy(&keys).asset_id;
+    let opened = h.child_lots(&keys, asset);
+    let limit = (opened as u64) * 105 / 100;
+    set_tier0_limit(&mut h, limit);
+
+    // 8.5x at +2.5% would be about 25% larger than the opening size.
+    h.move_price(ENTRY * 1.025);
+    let meta = expect_ok(h.crank(&keys));
+    let event = step_events(&meta)[0];
+    assert_eq!(event.action, StepAction::StepUp as u8);
+    assert_eq!(h.child_lots(&keys, asset), limit as i64);
+    assert_eq!(h.policy(&keys).position_base_lots, limit as i64);
+    assert_eq!(h.active_conditionals(&keys).len(), 1, "floor in place");
+
+    // Nothing more to do there, so no tip can be farmed from it.
+    h.move_price(ENTRY * 1.025);
+    expect_error(h.crank(&keys), RamphubError::NothingToDo as u32);
+}

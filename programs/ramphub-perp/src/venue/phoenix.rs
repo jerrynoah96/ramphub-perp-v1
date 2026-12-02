@@ -533,6 +533,7 @@ impl<'a> Venue<'a> {
             max_multiplier: max_multiplier.min(u32::MAX as u64) as u32,
             maintenance_factor_bps: market.maintenance_factor_bps,
             asset_id: market.asset_id,
+            max_position_lots: market.tier0_upper_bound_lots,
         })
     }
 

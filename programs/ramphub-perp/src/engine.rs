@@ -12,7 +12,9 @@ use pinocchio::sysvars::clock::Clock;
 
 use crate::error::{RamphubError, curve_error};
 use crate::events::{StepAction, StepEvent};
-use crate::math::{equity_i64, lots_for_notional, notional, notional_u64, slippage_limit};
+use crate::math::{
+    cap_position_lots, equity_i64, lots_for_notional, notional, notional_u64, slippage_limit,
+};
 use crate::state::policy::{Policy, PolicyStatus};
 use crate::venue::{FloorRequest, MarketSnapshot, OrderRequest, Venue};
 
@@ -197,7 +199,10 @@ pub fn step(
     let mut resized = false;
     let mut fill_share = (0, 0);
     if let Some(plan) = plan {
-        let target_lots = lots_for_notional(plan.target_notional, price_per_lot)?;
+        let target_lots = cap_position_lots(
+            lots_for_notional(plan.target_notional, price_per_lot)?,
+            market.max_position_lots,
+        );
         if target_lots != current_lots {
             if policy.last_resize_slot == ctx.clock.slot {
                 return Err(RamphubError::AlreadyResizedThisSlot.into());

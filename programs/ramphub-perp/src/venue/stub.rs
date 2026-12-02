@@ -202,6 +202,7 @@ impl<'a> Venue<'a> {
             max_multiplier: market.max_multiplier,
             maintenance_factor_bps: market.maintenance_factor_bps,
             asset_id: market.asset_id,
+            max_position_lots: 0,
         })
     }
 

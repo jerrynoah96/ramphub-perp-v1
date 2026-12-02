@@ -19,6 +19,17 @@ pub fn lots_for_notional(notional: u128, price_per_lot: u128) -> Result<u64, Pro
     u64::try_from(notional / price_per_lot).map_err(|_| RamphubError::MathOverflow.into())
 }
 
+/// `target` base lots, capped at the market's largest position at its
+/// maximum leverage (`0` = no limit), so the position never enters a
+/// leverage tier the curve was not validated for (REVIEW.md L-7).
+pub fn cap_position_lots(target: u64, max_position_lots: u64) -> u64 {
+    if max_position_lots == 0 {
+        target
+    } else {
+        target.min(max_position_lots)
+    }
+}
+
 /// Limit price `max_slippage_bps` away from `mark` against the taker:
 /// above the mark for buys (rounded down), below it for sells (rounded up).
 pub fn slippage_limit(mark: u64, buy: bool, max_slippage_bps: u16) -> u64 {
@@ -58,5 +69,8 @@ mod tests {
     fn lots_round_down() {
         assert_eq!(lots_for_notional(999, 100).unwrap(), 9);
         assert!(lots_for_notional(1, 0).is_err());
+        assert_eq!(cap_position_lots(500, 0), 500);
+        assert_eq!(cap_position_lots(500, 400), 400);
+        assert_eq!(cap_position_lots(300, 400), 300);
     }
 }

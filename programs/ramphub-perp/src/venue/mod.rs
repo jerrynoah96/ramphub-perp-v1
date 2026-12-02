@@ -74,6 +74,10 @@ pub struct MarketSnapshot {
     /// Maintenance margin as a share of initial margin (bps).
     pub maintenance_factor_bps: u16,
     pub asset_id: u32,
+    /// Largest position (base lots) at `max_multiplier`: Phoenix's first
+    /// leverage tier. Larger positions fall in tiers with lower leverage,
+    /// which the curve is not validated for (REVIEW.md L-7). `0` = no limit.
+    pub max_position_lots: u64,
 }
 
 impl MarketSnapshot {

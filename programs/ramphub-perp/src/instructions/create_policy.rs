@@ -38,7 +38,9 @@ use crate::discriminator::account;
 use crate::engine::fresh_market;
 use crate::error::{RamphubError, curve_error};
 use crate::events::{StepAction, StepEvent, emit};
-use crate::math::{equity_i64, lots_for_notional, notional, notional_u64, slippage_limit};
+use crate::math::{
+    cap_position_lots, equity_i64, lots_for_notional, notional, notional_u64, slippage_limit,
+};
 use crate::params::{CreatePolicyParams, parse};
 use crate::pda::{AUTHORITY_SEED, CONFIG_SEED, POLICY_SEED, TIP_VAULT_SEED};
 use crate::state::config::Config;
@@ -196,10 +198,13 @@ pub fn process(accounts: &[AccountInfo], data: &[u8]) -> ProgramResult {
     let position = venue.position(&market)?;
     let state = initial_state(&curve, market.max_multiplier);
     let price_per_lot = market.price_per_lot();
-    let lots = lots_for_notional(
-        target_notional(position.equity, state.effective_multiplier),
-        price_per_lot,
-    )?;
+    let lots = cap_position_lots(
+        lots_for_notional(
+            target_notional(position.equity, state.effective_multiplier),
+            price_per_lot,
+        )?,
+        market.max_position_lots,
+    );
     if lots == 0 {
         return Err(RamphubError::InvalidAmount.into());
     }
