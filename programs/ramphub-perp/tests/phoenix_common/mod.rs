@@ -262,6 +262,11 @@ impl PhoenixHarness {
         self.ctx.move_market_price_usd(self.symbol, usd);
     }
 
+    /// A fixture setup instruction, for tests that send it with changes.
+    pub fn fixture_ix_pub(&self, transaction: &str, name: &str) -> Instruction {
+        self.fixture_ix(transaction, name)
+    }
+
     fn fixture_ix(&self, transaction: &str, name: &str) -> Instruction {
         let tx = self
             .ctx
