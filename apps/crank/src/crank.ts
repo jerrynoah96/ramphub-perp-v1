@@ -193,13 +193,14 @@ export class Crank {
   ) {
     const { authority, tipVault } = await this.pdas(candidate.address);
     const fee = this.options.priorityFeeMicroLamports ?? 0n;
-    const build = async (venueConfig: typeof config) => {
+    const build = async (venueConfig: typeof config, recordOnly = false) => {
       const rebalance = await rebalanceInstruction({
         caller: this.chain.payer,
         policy: candidate.address,
         authority,
         tipVault,
         venue: await this.options.venue.trading(candidate.policy, authority, venueConfig),
+        recordOnly,
         programId: this.programId,
       });
       return (units: number) => [
@@ -225,7 +226,22 @@ export class Crank {
     }
     if (!simulation.ok) {
       this.recordFailure(candidate, simulation, report);
-      return;
+      if (!this.recordOnlyWanted(candidate, simulation)) return;
+      // Phoenix refused the resize (margin, a market mode, no liquidity):
+      // still save the peak and arming so pullback protection measures from
+      // the right price; the resize stays due (REVIEW.md L-4). Nothing
+      // trades, so Flight is not needed.
+      const record = await build({ ...config, flightEnabled: false }, true);
+      const recorded = await this.chain.simulate(record(MAX_COMPUTE_UNITS));
+      if (!recorded.ok) {
+        if (recorded.code !== PROGRAM_ERRORS.NothingToDo.code) {
+          this.recordFailure(candidate, recorded, report);
+        }
+        return;
+      }
+      this.log({ event: "record_only", policy: candidate.address });
+      withBudget = record;
+      simulation = recorded;
     }
     if (this.options.dryRun) {
       report.simulatedOnly.push(candidate.address);
@@ -253,6 +269,20 @@ export class Crank {
       actions: sent.actions.map((a) => StepAction[a]),
       tip: sent.tipPaid.toString(),
     });
+  }
+
+  /** A resize that failed for a reason other than a race, on a policy whose
+   * state updates the planner records. */
+  private recordOnlyWanted(
+    candidate: Candidate,
+    result: Extract<SendResult, { ok: false }>,
+  ): boolean {
+    if (candidate.preview.kind !== "resize") return false;
+    if (result.code !== null && BENIGN_ERRORS.has(result.code)) return false;
+    const stateUpdates = (this.options.planner ?? DEFAULT_PLANNER_OPTIONS).stateUpdates;
+    return (
+      stateUpdates === "all" || (stateUpdates === "pullback" && candidate.policy.pullbackEnabled)
+    );
   }
 
   private recordFailure(

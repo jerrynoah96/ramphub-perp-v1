@@ -27,6 +27,7 @@ import {
 } from "./sdk.js";
 
 import { Crank } from "../src/crank.js";
+import { DEFAULT_PLANNER_OPTIONS } from "../src/planner.js";
 import { StubMarketSource } from "../src/markets.js";
 import { StubVenueBuilder, type VenueBuilder } from "../src/venues.js";
 import { fixtureCurve, ticks } from "./curves.js";
@@ -273,6 +274,72 @@ describe.skipIf(!stubProgramAvailable())("crank against the program", () => {
     expect(report.sent[0]!.actions).toEqual([StepAction.StepDown]);
     expect(routed).toEqual([true, false]);
     expect(logs.some((l) => l.event === "flight_bypassed")).toBe(true);
+  });
+
+  it("records the peak without trading when the venue refuses the resize", async () => {
+    // The resize transaction fails (as when Phoenix refuses an increase); the
+    // crank saves the state with a record-only call, which pays no tip and
+    // leaves the step up due (REVIEW.md L-4).
+    const stub = new StubVenueBuilder(w.chain);
+    let calls = 0;
+    const venue: VenueBuilder = {
+      position: (p, a) => stub.position(p, a),
+      async trading(p, a) {
+        calls += 1;
+        const accounts = await stub.trading(p, a);
+        if (calls > 1) return accounts;
+        const broken = await generateKeyPairSigner();
+        return {
+          ...accounts,
+          tail: [{ ...accounts.tail[0]!, address: broken.address }, ...accounts.tail.slice(1)],
+        };
+      },
+    };
+    const logs: Record<string, unknown>[] = [];
+    const crank = new Crank(w.chain, {
+      venue,
+      markets: new StubMarketSource(w.chain),
+      planner: { ...DEFAULT_PLANNER_OPTIONS, stateUpdates: "all" },
+      log: (entry) => logs.push(entry),
+    });
+    await setPrice(w, 103);
+    const report = await crank.tick();
+    expect(report.failed).toHaveLength(1);
+    expect(report.sent[0]!.actions).toEqual([StepAction.PeakUpdate]);
+    expect(report.sent[0]!.tipPaid).toBe(0n);
+    expect(logs.some((l) => l.event === "record_only")).toBe(true);
+    expect(policy(w).peakPrice).toBe(ticks(103));
+    expect(policy(w).effectiveMultiplier).toBe(1000);
+
+    // The step up is still due and the next tick makes it.
+    const next = await w.crank.tick();
+    expect(next.sent[0]!.actions).toEqual([StepAction.StepUp]);
+    expect(policy(w).effectiveMultiplier).toBe(1200);
+  });
+
+  it("does not record state the planner would not record", async () => {
+    const stub = new StubVenueBuilder(w.chain);
+    let calls = 0;
+    const venue: VenueBuilder = {
+      position: (p, a) => stub.position(p, a),
+      async trading(p, a) {
+        calls += 1;
+        const accounts = await stub.trading(p, a);
+        const broken = await generateKeyPairSigner();
+        return {
+          ...accounts,
+          tail: [{ ...accounts.tail[0]!, address: broken.address }, ...accounts.tail.slice(1)],
+        };
+      },
+    };
+    // Default planner: state updates only for policies with pullback, and
+    // the fixture policy has none.
+    const crank = new Crank(w.chain, { venue, markets: new StubMarketSource(w.chain) });
+    await setPrice(w, 103);
+    const report = await crank.tick();
+    expect(report.failed).toHaveLength(1);
+    expect(report.sent).toEqual([]);
+    expect(calls).toBe(1);
   });
 
   it("dry run simulates without sending", async () => {
