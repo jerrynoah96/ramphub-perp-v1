@@ -1,7 +1,7 @@
 "use client";
 
 import { FlaskConical, X } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { toast } from "sonner";
 
 import { config } from "@/lib/config";
@@ -33,9 +33,32 @@ type Modes = Record<string, "live" | "manual">;
  * so a step down, a step up or a pullback can be forced and watched end to
  * end. Also funds the wallet.
  */
+/**
+ * `?demo` hides the panel in this tab (remembered until the tab closes), for
+ * recording a demo: drive prices from another tab instead.
+ */
+function readDemo(): boolean {
+  try {
+    if (new URLSearchParams(window.location.search).has("demo")) {
+      sessionStorage.setItem("bp-demo", "1");
+    }
+    return sessionStorage.getItem("bp-demo") === "1";
+  } catch {
+    // Storage blocked: show the panel.
+    return false;
+  }
+}
+
+const noSubscription = () => () => undefined;
+
+function useDemoMode(): boolean {
+  return useSyncExternalStore(noSubscription, readDemo, () => false);
+}
+
 export function DevPanel() {
   const { venue, refresh } = useVenue();
   const { address } = useSession();
+  const demo = useDemoMode();
   const [open, setOpen] = useState(false);
   const [symbol, setSymbol] = useState("SOL");
   const [busy, setBusy] = useState(false);
@@ -55,7 +78,7 @@ export function DevPanel() {
       clearInterval(timer);
     };
   }, [open]);
-  if (!config.controlUrl) return null;
+  if (!config.controlUrl || demo) return null;
   const market = venue?.markets.find((m) => m.symbol === symbol) ?? venue?.markets[0];
   const price = market ? markPriceUsd(market) : 0;
 

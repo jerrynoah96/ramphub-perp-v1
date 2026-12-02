@@ -322,7 +322,11 @@ and WCAG AA with axe in both themes.
 ## 3-minute demo script
 
 Start the stack with `scripts/dev-local.sh` and open
-<http://localhost:3000>.
+<http://localhost:3000>. To record it, start it as
+`NEXT_PUBLIC_DEMO=1 scripts/dev-local.sh` (no development badge) and open
+the recorded tab with `?demo` (for example
+<http://localhost:3000/trade?demo>): that tab hides the test controls, so
+move prices from a second tab.
 
 **0:00. The idea.** The landing page's one line, then the chart of leverage
 by price: a normal 10x perp's leverage climbs as price falls toward
