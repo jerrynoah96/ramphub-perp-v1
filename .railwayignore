@@ -1,0 +1,19 @@
+# What `railway up` never uploads (the devnet demo, deploy/devnet/README.md).
+# The Dockerfiles copy only what they name (.dockerignore); this keeps keys,
+# env files and build output from leaving the machine at all.
+keys/
+.keys/
+*-keypair.json
+id.json
+*.keypair
+.env
+.env.*
+.localnet/
+.phoenix-bpf/
+.tools/
+target/
+node_modules/
+**/node_modules/
+**/.next/
+**/test-results/
+**/playwright-report/
