@@ -18,7 +18,9 @@ pub const DEFAULT_MAX_PRICE_AGE_SLOTS: u64 = 25;
 /// admin make every price Phoenix considers fresh too old to rebalance on
 /// (REVIEW.md M-1).
 pub const MIN_MAX_PRICE_AGE_SLOTS: u64 = 25;
-pub const MAX_MAX_PRICE_AGE_SLOTS: u64 = 1_500;
+/// At most 150 slots (about a minute): a mark older than that no longer says
+/// much about where the market is, and every step is taken on it (D-061).
+pub const MAX_MAX_PRICE_AGE_SLOTS: u64 = 150;
 pub const CONFIG_VERSION: u8 = 1;
 
 #[repr(C)]

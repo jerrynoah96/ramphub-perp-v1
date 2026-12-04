@@ -126,3 +126,25 @@ fn a_prefunded_policy_address_still_opens() {
     let keys = h.open(&owner, &create_params(1, 100 * USDC, fixture_curve()));
     assert_eq!(h.policy(&keys.policy).owner, owner.pubkey().to_bytes());
 }
+
+#[test]
+fn the_price_age_limit_stays_within_its_bounds() {
+    // D-061: the admin can relax staleness to about a minute, no further.
+    use ramphub_perp::state::config::{MAX_MAX_PRICE_AGE_SLOTS, MIN_MAX_PRICE_AGE_SLOTS};
+    let mut h = Harness::new(MarketConfig::default());
+    let with_age = |slots| UpdateConfigParams {
+        max_price_age_slots: slots,
+        ..update(0, false)
+    };
+    for slots in [
+        MIN_MAX_PRICE_AGE_SLOTS - 1,
+        MAX_MAX_PRICE_AGE_SLOTS + 1,
+        1_500,
+    ] {
+        let ix = h.update_config_ix(&h.admin.pubkey(), with_age(slots));
+        expect_error(h.send(&[ix], &[]), RamphubError::InvalidConfig as u32);
+    }
+    let ix = h.update_config_ix(&h.admin.pubkey(), with_age(MAX_MAX_PRICE_AGE_SLOTS));
+    expect_ok(h.send(&[ix], &[]));
+    assert_eq!(h.config().max_price_age_slots, MAX_MAX_PRICE_AGE_SLOTS);
+}

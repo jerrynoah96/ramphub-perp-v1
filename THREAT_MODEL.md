@@ -22,7 +22,7 @@ tests that cover it. Decision numbers (D-0xx) refer to `DECISIONS.md`.
 | ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
 | Owner                     | Create, edit and close their policies; withdraw tips after closing                                                                     | Act on anyone else's policy                                                                         |
 | Anyone (cranks)           | Call `rebalance`, which resizes only when one of the owner's marks fired (D-051); top up tips                                          | Move collateral; choose the order's size or direction; redirect fees; be paid without a resize      |
-| Config admin              | Set the staleness limit (25 to 1,500 slots), the Flight fee (at most 10 bps) and builder, pause new policies, hand over the admin role | Touch collateral or tips; pause rebalances, curve edits, closes or tip withdrawals; change a policy |
+| Config admin              | Set the staleness limit (25 to 150 slots), the Flight fee (at most 10 bps) and builder, pause new policies, hand over the admin role   | Touch collateral or tips; pause rebalances, curve edits, closes or tip withdrawals; change a policy |
 | Program upgrade authority | Replace the program                                                                                                                    | Nothing is enforced against it: see [Upgrade authority](#upgrade-authority)                         |
 | Phoenix (Ellipsis Labs)   | Everything an exchange can: hold collateral, match, liquidate, set market parameters, gate traders, run the conditional-order executor | (Out of the program's control)                                                                      |
 
@@ -148,11 +148,12 @@ _Mitigations:_ `rebalance`, `update_curve` and `create_policy` reject a mark
 older than `max_price_age_slots` (25 slots, about 10 s, on mainnet). Phoenix
 also refuses withdrawals on a stale mark.
 
-_Residual:_ the admin can raise the limit up to 1,500 slots (about 10
-minutes); doing so would let steps run on older prices but cannot move
+_Residual:_ the admin can raise the limit up to 150 slots (about a minute,
+D-061); doing so would let steps run on older prices but cannot move
 funds.
 
 _Tests:_ `stale_price_is_rejected`, `create_rejects_stale_price_and_entry_bounds`,
+`the_price_age_limit_stays_within_its_bounds`,
 `rebalance_rejects_a_stale_mark_price` (real Phoenix).
 
 ### Leverage between marks

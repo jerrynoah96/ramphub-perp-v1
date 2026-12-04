@@ -368,7 +368,7 @@ adversarial case in THREAT_MODEL.md.
     `WithdrawalPending`. Mainnet's cooldown is 0. Speculative.
 12. Receipts label any vanished position `FloorHit` or `TakeProfitHit` from
     the current mark, even after a Phoenix liquidation.
-13. Config changes (fee, builder, staleness up to 1,500 slots) apply to live
+13. Config changes (fee, builder, staleness up to 150 slots) apply to live
     policies. This is documented as a residual in THREAT_MODEL.md.
 
 ## Checked and sound

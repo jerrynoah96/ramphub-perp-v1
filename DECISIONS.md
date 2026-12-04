@@ -1581,3 +1581,22 @@ the curve. Stub tests: `unsafe_and_malformed_curves_are_rejected`,
 every shared fixture and still need assumed rates); tying the minimum to
 the policy's slippage bound (the floor order's slippage is set separately,
 D-028, so the link would be loose).
+
+## D-061 The staleness limit is at most about a minute
+
+**Context:** every step is taken on the mark price, and the admin could set
+the oldest acceptable mark to 1,500 slots (about 10 minutes). In a fast
+market a 10-minute-old mark can be far from the book, so a rebalance would
+size the position for a price that no longer exists; the policy's slippage
+bound then decides whether it fills at all.
+
+**Decision:** `MAX_MAX_PRICE_AGE_SLOTS` is 150 (about a minute). That still
+covers the devnet demo, which runs at 150 because its price feed publishes
+less often, and mainnet stays at 25 (Phoenix's own window, the minimum).
+
+**Consequence:** a deployed config set above 150 keeps its value until its
+next update, which must set 150 or less. Stub test:
+`the_price_age_limit_stays_within_its_bounds`.
+
+**Rejected:** removing the admin's ability to relax the limit (a slow feed
+on a test cluster would then stop every rebalance).
