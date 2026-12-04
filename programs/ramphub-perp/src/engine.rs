@@ -14,7 +14,8 @@ use pinocchio::sysvars::clock::Clock;
 use crate::error::{RamphubError, curve_error};
 use crate::events::{StepAction, StepEvent};
 use crate::math::{
-    cap_position_lots, equity_i64, lots_for_notional, notional, notional_u64, slippage_limit,
+    cap_position_lots, equity_i64, lots_for_notional, notional, notional_u64,
+    permissionless_slippage_bps, slippage_limit,
 };
 use crate::state::policy::{Policy, PolicyStatus};
 use crate::venue::{FloorRequest, MarketSnapshot, OrderRequest, Venue};
@@ -239,13 +240,24 @@ pub fn step(
             let reduce = target_lots < current_lots;
             let lots = target_lots.abs_diff(current_lots);
             let buy = (side == Side::Long) != reduce;
+            // A caller who picks the moment can sandwich the order: bound
+            // what that can cost the owner by their equity, not just by price
+            // (D-059). The owner's own edit keeps the policy's bound.
+            let slippage_bps = match mode {
+                StepMode::Owner => policy.max_slippage_bps,
+                StepMode::Permissionless | StepMode::RecordOnly => permissionless_slippage_bps(
+                    policy.max_slippage_bps,
+                    position.equity,
+                    u128::from(lots).saturating_mul(price_per_lot),
+                ),
+            };
             let fill = ctx.venue.place_order(
                 ctx.authority,
                 ctx.signer,
                 OrderRequest {
                     buy,
                     base_lots: lots,
-                    limit_price: slippage_limit(mark, buy, policy.max_slippage_bps),
+                    limit_price: slippage_limit(mark, buy, slippage_bps),
                     reduce_only: reduce,
                 },
             )?;
@@ -357,8 +369,14 @@ fn open_at_limit(
         return Err(RamphubError::InvalidAmount.into());
     }
     let buy = side == Side::Long;
-    // No worse than the limit, nor than the slippage allows from the mark.
-    let bound = slippage_limit(mark, buy, policy.max_slippage_bps);
+    // No worse than the limit, nor than the slippage allows from the mark;
+    // anyone may open it, so the slippage is bounded by equity (D-059).
+    let slippage_bps = permissionless_slippage_bps(
+        policy.max_slippage_bps,
+        position.equity,
+        u128::from(lots).saturating_mul(price_per_lot),
+    );
+    let bound = slippage_limit(mark, buy, slippage_bps);
     let limit_price = if buy {
         bound.min(limit)
     } else {

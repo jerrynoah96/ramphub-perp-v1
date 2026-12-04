@@ -135,7 +135,10 @@ exactly as any Phoenix position is: a manipulated mark can trigger the stop
 or liquidation for everyone. A resize filled within its slippage bound can
 be sandwiched up to that bound, including by the caller of `rebalance`
 around its own call (REVIEW.md L-6). That is why a policy's slippage is
-capped at 3% (D-049); the app uses 1%.
+capped at 3% (D-049); the app uses 1%. Because the owner loses that share
+of the traded notional, not of their equity, an order a permissionless
+caller triggers is also bounded so its worst fill costs at most 5% of
+equity (D-059).
 
 ### Stale prices
 

@@ -1530,3 +1530,30 @@ Phoenix, Ember, Hawkeye and Flight are not there); the beta on mainnet
 (needs Ellipsis Labs' test USDC and onboarding, B-007); one key for
 everything (the hosted service would hold the upgrade authority); GitHub
 Pages (static only; the crank and the feed must run all the time).
+
+## D-059 Permissionless orders are bounded by equity, not only by price
+
+**Context:** anyone can call `rebalance` and choose the moment, so anyone
+can try to sandwich the resize it triggers (REVIEW.md L-6). The policy's
+slippage bound is a share of price, but the owner loses that share of the
+_traded notional_: at 10x, 1% of price on a full-size order is 10% of
+equity, and the 3% cap (D-049) allowed 30%.
+
+**Decision:** an order a permissionless caller triggers (a resize in
+`rebalance`, or opening a limit entry) uses the policy's slippage bound
+tightened so that filling the whole order at its worst price costs at most
+5% of the policy's equity (`PERMISSIONLESS_SLIPPAGE_EQUITY_BPS`), and never
+less than 10 bps (`MIN_PERMISSIONLESS_SLIPPAGE_BPS`) so a large resize can
+still fill. With the app's 1% bound, a 5x step keeps 1%; a 10x order gets
+0.5%. The owner's own `update_curve` keeps the policy's bound, and a close
+past the stop or take-profit keeps it too: getting out matters more there,
+and the native stop already allows far more (D-028).
+
+**Consequence:** in a thin or fast book a large permissionless resize may
+not fill (`OrderNotFilled`); the crank retries, and the native floor holds
+meanwhile. Unit tests: `math::tests::permissionless_slippage_scales_with_the_traded_size`.
+
+**Rejected:** lowering the per-policy cap for everyone (it would also
+tighten the owner's own closes); scaling by the policy's multiplier rather
+than the order's size (a small step at high leverage would be priced out
+for no reason).

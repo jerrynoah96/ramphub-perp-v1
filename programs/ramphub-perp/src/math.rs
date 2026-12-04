@@ -44,6 +44,28 @@ pub fn slippage_limit(mark: u64, buy: bool, max_slippage_bps: u16) -> u64 {
     value.min(u64::MAX as u128) as u64
 }
 
+/// Most a permissionless order may lose to slippage, as a share of the
+/// policy's equity (5%). Anyone can choose when to call `rebalance`, so
+/// anyone can try to sandwich it, and a bound on price alone lets that loss
+/// grow with leverage: 1% of price on a 10x resize is 10% of equity (D-059).
+pub const PERMISSIONLESS_SLIPPAGE_EQUITY_BPS: u128 = 500;
+/// Lowest bound the equity rule may set, so a large resize can still fill.
+pub const MIN_PERMISSIONLESS_SLIPPAGE_BPS: u16 = 10;
+
+/// Slippage bound for an order a permissionless caller triggers: the
+/// policy's bound, tightened so that filling `traded_notional` at its worst
+/// price costs at most [`PERMISSIONLESS_SLIPPAGE_EQUITY_BPS`] of `equity`
+/// (rounded down, never below [`MIN_PERMISSIONLESS_SLIPPAGE_BPS`]).
+pub fn permissionless_slippage_bps(policy_bps: u16, equity: i128, traded_notional: u128) -> u16 {
+    if traded_notional == 0 {
+        return policy_bps;
+    }
+    let equity = equity.max(0) as u128;
+    let allowed = equity.saturating_mul(PERMISSIONLESS_SLIPPAGE_EQUITY_BPS) / traded_notional;
+    let allowed = allowed.min(u16::MAX as u128) as u16;
+    policy_bps.min(allowed.max(MIN_PERMISSIONLESS_SLIPPAGE_BPS))
+}
+
 /// Clamp an `i128` equity into `i64` for storage and events.
 pub fn equity_i64(equity: i128) -> i64 {
     equity.clamp(i64::MIN as i128, i64::MAX as i128) as i64
@@ -63,6 +85,24 @@ mod tests {
         assert_eq!(slippage_limit(10_000, false, 100), 9_900);
         assert_eq!(slippage_limit(10_001, true, 33), 10_034);
         assert_eq!(slippage_limit(10_001, false, 33), 9_968);
+    }
+
+    #[test]
+    fn permissionless_slippage_scales_with_the_traded_size() {
+        // 100 of equity trading 500 of notional (a 5x step): 5% of equity
+        // over 5x is 100 bps, so a 100 bps policy keeps its bound.
+        assert_eq!(permissionless_slippage_bps(100, 100, 500), 100);
+        // Trading 1,000 (10x): at most 50 bps.
+        assert_eq!(permissionless_slippage_bps(100, 100, 1_000), 50);
+        // Trading 300 (3x): 166 bps allowed, the policy's 100 bps binds.
+        assert_eq!(permissionless_slippage_bps(100, 100, 300), 100);
+        // Never below the floor, never above the policy.
+        assert_eq!(permissionless_slippage_bps(100, 100, 100_000), 10);
+        assert_eq!(permissionless_slippage_bps(5, 100, 100_000), 5);
+        // No equity left: the floor.
+        assert_eq!(permissionless_slippage_bps(100, -50, 1_000), 10);
+        // Nothing traded: the policy's bound.
+        assert_eq!(permissionless_slippage_bps(100, 100, 0), 100);
     }
 
     #[test]
