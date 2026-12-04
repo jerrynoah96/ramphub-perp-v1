@@ -13,6 +13,7 @@ import {
   computeUnitLimit,
   createPolicyInstruction,
   findPolicyAddresses,
+  newPolicyId,
   stubVenue,
   topUpTipsInstruction,
   updateCurveInstruction,
@@ -96,14 +97,14 @@ export interface OpenTrade {
   slippageBps?: number;
   tipLamports?: bigint;
   tipDeposit?: bigint;
-  /** Distinct per owner; a timestamp is fine. */
+  /** Distinct per owner and unpredictable; a random one by default. */
   policyId?: bigint;
   /** A limit entry's price in ticks (D-052); absent opens at the market. */
   limitPrice?: bigint;
 }
 
 export async function openTradeInstructions(input: OpenTrade) {
-  const policyId = input.policyId ?? BigInt(Date.now());
+  const policyId = input.policyId ?? newPolicyId();
   const keys = await findPolicyAddresses(input.owner, policyId, config.programId);
   const slippage = input.slippageBps ?? DEFAULT_SLIPPAGE_BPS;
   const [minEntryPrice, maxEntryPrice] = entryBounds(input.market.markPriceTicks, slippage);

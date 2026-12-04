@@ -123,6 +123,10 @@ only with sweeps disabled, and sync it when it isn't ready.
   - out-of-range indexes are refused.
 - Browser-opened trades on the local exchange got children 68, 29, 43
   and 57.
+- Follow-up (D-062): the app drew the policy id from the clock, so the
+  trade's authority, and every child index under it, could be computed
+  ahead of time and all 100 registered first. Policy ids are now 64 random
+  bits (`newPolicyId` in the SDK).
 - Residual: squatting all 100 indexes costs about 0.28 SOL per targeted
   trade.
 

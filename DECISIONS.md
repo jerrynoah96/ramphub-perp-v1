@@ -1600,3 +1600,23 @@ next update, which must set 150 or less. Stub test:
 
 **Rejected:** removing the admin's ability to relax the limit (a slow feed
 on a test cluster would then stop every rebalance).
+
+## D-062 Policy ids are random
+
+**Context:** the child trader's address depends on the trade's authority,
+which depends on the owner and the policy id. The app used the current time
+in milliseconds as the id, so anyone watching a wallet could compute the
+authority of its next trades and register all 100 possible children for
+each likely id, which makes `create_policy` fail with
+`ChildTraderUnusable` (D-043 picks a random index, but only out of 100).
+
+**Decision:** the SDK's `newPolicyId` draws a 64-bit id from the platform's
+secure random source (never 0), and the app uses it by default. Nothing
+orders or displays policies by id, and the app keeps it as a `bigint`.
+
+**Consequence:** the authority is unknown until the transaction is seen, so
+a squatter would have to land 100 registrations ahead of it in the same
+window. SDK test: `newPolicyId`.
+
+**Rejected:** deriving the id from a hash of the owner and a counter (still
+predictable to anyone who can read the counter).

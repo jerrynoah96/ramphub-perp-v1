@@ -39,6 +39,20 @@ export interface PolicyAddresses {
   tipVault: Address;
 }
 
+/**
+ * A fresh policy id: 64 random bits, never 0. The id fixes the policy's
+ * authority and so its child trader's address; an id anyone can predict,
+ * such as a timestamp, lets them register that trader first and block the
+ * open (REVIEW.md H-2, D-062).
+ */
+export function newPolicyId(): bigint {
+  const bytes = new BigUint64Array(1);
+  do {
+    globalThis.crypto.getRandomValues(bytes);
+  } while (bytes[0] === 0n);
+  return bytes[0]!;
+}
+
 export async function findPolicyAddresses(
   owner: Address,
   policyId: bigint,
