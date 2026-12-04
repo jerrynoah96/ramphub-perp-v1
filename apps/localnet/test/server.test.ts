@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { MarketFeed } from "../src/prices.js";
-import { handle, type ControlContext } from "../src/server.js";
+import { callerIp, handle, type ControlContext } from "../src/server.js";
 
 const deployment = { cluster: "localnet", venue: "stub", markets: [{ symbol: "SOL" }] };
 
@@ -124,5 +124,22 @@ describe("control API", () => {
     );
     await expect(handle(c, "POST", "/fund", { wallet: "nope" })).rejects.toThrow(/Solana address/);
     await expect(handle(c, "GET", "/nothing", {})).rejects.toMatchObject({ status: 404 });
+  });
+});
+
+describe("callerIp", () => {
+  it("takes the address the proxy appended, not one the caller wrote", () => {
+    const spoofed = { "x-forwarded-for": "1.2.3.4, 5.6.7.8, 203.0.113.9" };
+    expect(callerIp(spoofed, "10.0.0.1", true)).toBe("203.0.113.9");
+    expect(callerIp({ "x-forwarded-for": "203.0.113.9" }, "10.0.0.1", true)).toBe("203.0.113.9");
+    expect(callerIp({ "x-forwarded-for": ["1.2.3.4", "203.0.113.9"] }, "10.0.0.1", true)).toBe(
+      "203.0.113.9",
+    );
+  });
+
+  it("ignores the header unless the proxy is trusted", () => {
+    expect(callerIp({ "x-forwarded-for": "1.2.3.4" }, "10.0.0.1", false)).toBe("10.0.0.1");
+    expect(callerIp({}, "10.0.0.1", true)).toBe("10.0.0.1");
+    expect(callerIp({}, undefined, false)).toBe("unknown");
   });
 });

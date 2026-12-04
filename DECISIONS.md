@@ -1620,3 +1620,19 @@ window. SDK test: `newPolicyId`.
 
 **Rejected:** deriving the id from a hash of the owner and a counter (still
 predictable to anyone who can read the counter).
+
+## D-063 The demo identifies a caller by the address its proxy saw
+
+**Context:** the public demo's limits per caller (D-058) keyed on the first
+`x-forwarded-for` entry. A caller can send that header themselves and the
+proxy appends to it, so every request could claim a new address and skip
+the per-caller faucet and price limits (the per-wallet cooldown still held).
+
+**Decision:** with `--public`, the caller is the last entry, the one the
+demo's single proxy appended; without it the header is ignored and the
+socket address is used.
+
+**Consequence:** this assumes exactly one proxy in front of the server, as
+on the current host. Another proxy hop in front would make every caller
+look like that proxy and share one limit, which fails closed. Test:
+`callerIp` in `apps/localnet/test/server.test.ts`.

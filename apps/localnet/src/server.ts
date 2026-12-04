@@ -181,10 +181,21 @@ export interface ServerOptions {
   trustProxy?: boolean;
 }
 
-function callerIp(request: IncomingMessage, trustProxy: boolean): string {
-  const forwarded = request.headers["x-forwarded-for"];
-  const first = (Array.isArray(forwarded) ? forwarded[0] : forwarded)?.split(",")[0]?.trim();
-  return (trustProxy && first) || request.socket.remoteAddress || "unknown";
+/**
+ * The caller's address for the public limits. Behind the demo's proxy it is
+ * the last `x-forwarded-for` entry, the one the proxy appended: the caller
+ * can put anything in the entries before it, so trusting the first one let
+ * every request claim a fresh address and skip the per-caller limits.
+ */
+export function callerIp(
+  headers: IncomingMessage["headers"],
+  remoteAddress: string | undefined,
+  trustProxy: boolean,
+): string {
+  const forwarded = headers["x-forwarded-for"];
+  const all = (Array.isArray(forwarded) ? forwarded.join(",") : (forwarded ?? "")).split(",");
+  const last = all.at(-1)?.trim();
+  return (trustProxy && last) || remoteAddress || "unknown";
 }
 
 export function startControlServer(
@@ -203,7 +214,7 @@ export function startControlServer(
           method,
           path: url.pathname,
           payload,
-          ip: callerIp(request, Boolean(options.trustProxy)),
+          ip: callerIp(request.headers, request.socket.remoteAddress, Boolean(options.trustProxy)),
         });
         return handle(context, method, url.pathname, payload, url.searchParams);
       })
