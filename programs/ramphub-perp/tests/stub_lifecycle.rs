@@ -276,6 +276,12 @@ fn unsafe_and_malformed_curves_are_rejected() {
     banded.band_bps = 1000;
     cases.push((banded, RamphubError::BandNotSupported as u32));
 
+    // The program's minimum safety margin (D-060), which curve-math alone
+    // would accept.
+    let mut thin_margin = fixture_curve();
+    thin_margin.safety_margin_bps = 99;
+    cases.push((thin_margin, RamphubError::SafetyMarginTooLow as u32));
+
     let mut wrong_stop = fixture_curve();
     wrong_stop.stop_price = ticks(101.0);
     cases.push((wrong_stop, CURVE_ERROR_BASE + 10));
@@ -485,4 +491,31 @@ fn a_curve_edit_cannot_add_a_band() {
         h.send(&[ix], &[&owner.keypair]),
         RamphubError::BandNotSupported as u32,
     );
+}
+
+#[test]
+fn a_curve_edit_keeps_the_minimum_safety_margin() {
+    // D-060: room for fees, funding and slippage the safety check ignores.
+    use ramphub_perp::instructions::create_policy::MIN_SAFETY_MARGIN_BPS;
+    let mut h = Harness::new(MarketConfig::default());
+    let (owner, keys) = open_default(&mut h);
+    let edit = |safety_margin_bps| {
+        let mut curve = fixture_curve();
+        curve.safety_margin_bps = safety_margin_bps;
+        UpdateCurveParams {
+            curve,
+            max_slippage_bps: 100,
+            tip_lamports: 5_000,
+            venue: VenueParams::default(),
+        }
+    };
+    h.advance_slots(1);
+    h.set_price(ticks(100.0));
+    let ix = h.update_curve_ix(&owner.pubkey(), &keys, &edit(MIN_SAFETY_MARGIN_BPS - 1));
+    expect_error(
+        h.send(&[ix], &[&owner.keypair]),
+        RamphubError::SafetyMarginTooLow as u32,
+    );
+    let ix = h.update_curve_ix(&owner.pubkey(), &keys, &edit(MIN_SAFETY_MARGIN_BPS));
+    expect_ok(h.send(&[ix], &[&owner.keypair]));
 }

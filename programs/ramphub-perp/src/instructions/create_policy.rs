@@ -59,6 +59,12 @@ pub const MAX_SLIPPAGE_BPS: u16 = 1_000;
 /// call up to that bound (REVIEW.md L-6, D-049).
 pub const MAX_POLICY_SLIPPAGE_BPS: u16 = 300;
 
+/// Lowest safety margin a policy may use (1%). The curve's safety check
+/// prices the position at its marks and ignores fees, funding and the
+/// slippage of each resize, so a margin of zero leaves nothing for them
+/// (D-060). curve-math accepts any margin up to its maximum.
+pub const MIN_SAFETY_MARGIN_BPS: u16 = 100;
+
 pub fn process(accounts: &[AccountInfo], data: &[u8]) -> ProgramResult {
     let params: CreatePolicyParams = parse(data)?;
     let [
@@ -106,6 +112,9 @@ pub fn process(accounts: &[AccountInfo], data: &[u8]) -> ProgramResult {
     // Leverage changes only at the owner's marks (D-051).
     if params.curve.band_bps != 0 {
         return Err(RamphubError::BandNotSupported.into());
+    }
+    if params.curve.safety_margin_bps < MIN_SAFETY_MARGIN_BPS {
+        return Err(RamphubError::SafetyMarginTooLow.into());
     }
 
     // PDAs.

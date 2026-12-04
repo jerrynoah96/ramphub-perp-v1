@@ -30,7 +30,7 @@ use crate::discriminator::account;
 use crate::engine::{StepContext, StepMode, fresh_market, step};
 use crate::error::{RamphubError, curve_error};
 use crate::events::emit;
-use crate::instructions::create_policy::MAX_POLICY_SLIPPAGE_BPS;
+use crate::instructions::create_policy::{MAX_POLICY_SLIPPAGE_BPS, MIN_SAFETY_MARGIN_BPS};
 use crate::params::{UpdateCurveParams, parse};
 use crate::pda::{AUTHORITY_SEED, CONFIG_SEED};
 use crate::state::config::Config;
@@ -63,6 +63,9 @@ pub fn process(accounts: &[AccountInfo], data: &[u8]) -> ProgramResult {
     // Leverage changes only at the owner's marks (D-051).
     if params.curve.band_bps != 0 {
         return Err(RamphubError::BandNotSupported.into());
+    }
+    if params.curve.safety_margin_bps < MIN_SAFETY_MARGIN_BPS {
+        return Err(RamphubError::SafetyMarginTooLow.into());
     }
 
     let (max_price_age_slots, event_authority_bump, flight_route) = {

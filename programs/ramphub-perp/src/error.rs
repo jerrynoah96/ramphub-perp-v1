@@ -58,6 +58,9 @@ pub enum RamphubError {
     /// A limit entry's price must be below the mark for a long and above it
     /// for a short (otherwise it would fill now: open at the market).
     InvalidLimitPrice = 6034,
+    /// The curve's safety margin is below the program's minimum, which
+    /// leaves room for fees, funding and slippage (D-060).
+    SafetyMarginTooLow = 6035,
 }
 
 impl From<RamphubError> for ProgramError {

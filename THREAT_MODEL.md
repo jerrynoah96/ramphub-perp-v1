@@ -189,8 +189,8 @@ rebalances.
 _Mitigations:_
 
 - Each zone is checked so that, sized at its most favourable price, its
-  liquidation price lies a safety margin (default 2%) beyond the next
-  adverse boundary (D-014). Nothing trims a position between marks (D-051),
+  liquidation price lies a safety margin (default 2%, at least 1% on
+  chain, D-060) beyond the next adverse boundary (D-014). Nothing trims a position between marks (D-051),
   so every resize is also capped where it lands: sized no larger than what
   survives to the zone's next boundary with the margin. That covers a crank
   that runs late, an edit far from entry and a pullback release at a new

@@ -173,6 +173,10 @@ export const PROGRAM_ERRORS = {
     message:
       "A limit price must be below the current price for a long and above it for a short; otherwise open at the market.",
   },
+  SafetyMarginTooLow: {
+    code: 6035,
+    message: "The safety margin must be at least 1%, to leave room for fees, funding and slippage.",
+  },
 } as const;
 
 export type ProgramErrorName = keyof typeof PROGRAM_ERRORS;

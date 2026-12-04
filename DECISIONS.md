@@ -1557,3 +1557,27 @@ meanwhile. Unit tests: `math::tests::permissionless_slippage_scales_with_the_tra
 tighten the owner's own closes); scaling by the policy's multiplier rather
 than the order's size (a small step at high leverage would be priced out
 for no reason).
+
+## D-060 The program enforces a minimum safety margin
+
+**Context:** curve-math checks each zone so that its liquidation price lies
+the safety margin beyond the next adverse boundary, but it prices the
+position at the marks: trading fees, funding and the slippage of each
+resize all eat into equity and are not modelled. curve-math accepts any
+margin from 0 up to its maximum, so a policy with a margin of 0 could pass
+validation and still be liquidated by costs alone.
+
+**Decision:** `create_policy` and `update_curve` reject a curve whose
+`safety_margin_bps` is below 100 (1%, `MIN_SAFETY_MARGIN_BPS`) with
+`SafetyMarginTooLow` (6035). The check lives in the program rather than in
+curve-math so the shared curve fixtures and their TypeScript mirror are
+unchanged; the app's default stays 2%.
+
+**Consequence:** existing policies are untouched until their owner edits
+the curve. Stub tests: `unsafe_and_malformed_curves_are_rejected`,
+`a_curve_edit_keeps_the_minimum_safety_margin`.
+
+**Rejected:** modelling fees and funding inside curve-math (it would change
+every shared fixture and still need assumed rates); tying the minimum to
+the policy's slippage bound (the floor order's slippage is set separately,
+D-028, so the link would be loose).
