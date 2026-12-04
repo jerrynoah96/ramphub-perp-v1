@@ -93,22 +93,27 @@ and/or against Phoenix's real binaries (real).
 4. **Unsafe curves never open, and no resize lands unsafe.** At creation and
    on every edit, each zone's liquidation price, sized at its most
    favourable price, must sit past the zone's next adverse boundary by the
-   safety margin (D-014). Leverage changes only at the owner's marks, and
+   safety margin (D-014), which the program requires to be at least 1%
+   (D-060). Leverage changes only at the owner's marks, and
    every resize is capped so it survives to its zone's next boundary from
    where it lands (D-051). _Where:_ `crates/curve-math/src/safety.rs`
    (`validate_safety`, `safe_multiplier_at`), `engine.rs`. _Tests:_
    curve-math vectors and property tests;
    `an_unsafe_curve_is_rejected_before_any_money_moves` (real);
-   `a_late_resize_far_from_its_mark_is_capped_to_stay_safe` (stub).
+   `a_late_resize_far_from_its_mark_is_capped_to_stay_safe`,
+   `a_curve_edit_keeps_the_minimum_safety_margin` (stub).
 5. **Stale prices are refused.** A mark older than the config's limit makes
-   `rebalance` fail (`StalePrice`, D-008). _Where:_ `fresh_market` in
+   `rebalance` fail (`StalePrice`, D-008); the admin can set that limit
+   between 25 and 150 slots (D-061). _Where:_ `fresh_market` in
    `engine.rs`. _Tests:_ `rebalance_rejects_a_stale_mark_price` (real), stale
-   tests (stub).
+   tests and `the_price_age_limit_stays_within_its_bounds` (stub).
 6. **Every order is bounded.** Trades are bounded by the policy's slippage
-   (at most 3%, D-049; the owner's own close up to 10%), the native stop down to the position's liquidation price
+   (at most 3%, D-049; the owner's own close up to 10%), tightened for an
+   order a permissionless caller triggers so its worst fill costs at most
+   5% of equity (D-059), the native stop down to the position's liquidation price
    and never more than 50% past its trigger (D-028, D-047), and the
    take-profit by the policy's slippage. _Where:_ `slippage_limit`,
-   `FLOOR_SLIPPAGE_BPS`. _Tests:_
+   `permissionless_slippage_bps`, `FLOOR_SLIPPAGE_BPS`. _Tests:_
    `native_stop_fills_after_a_gap_past_the_trade_slippage` (real).
 7. **The floor always covers the whole position.** After every resize, the
    floor and take-profit are replaced in the same instruction, as one
@@ -210,7 +215,7 @@ README.md "Testing".
 
 ```sh
 cargo test -p ramphub-curve-math                 # curve math, fixtures, property tests
-scripts/test-program.sh                            # simulated venue: 55 tests + instruction-sequence properties
+scripts/test-program.sh                            # simulated venue: 63 tests + instruction-sequence properties
 scripts/test-integration.sh                        # real Phoenix, Ember, Hawkeye, Flight binaries: 54 tests
 solana-verify build --library-name ramphub_perp \
   --base-image solanafoundation/solana-verifiable-build:4.2.2   # reproducible build
