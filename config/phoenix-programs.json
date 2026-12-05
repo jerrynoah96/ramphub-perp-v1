@@ -1,11 +1,11 @@
 {
-  "recordedAt": "2026-11-03T08:33:17.540Z",
+  "recordedAt": "2026-12-05T07:34:19.582Z",
   "programs": {
     "phoenix-eternal": {
       "id": "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih",
-      "sha256": "1dff93143cad98a346615480762276afe1c62ffa5bc13a0e639e6070aafdf6c5",
+      "sha256": "de072ffb995179fc20629f9eed1537ae43e02521edc0cba3d4c724d2409f4698",
       "bytes": 3624048,
-      "deploySlot": 463448625
+      "deploySlot": 476706611
     },
     "ember": {
       "id": "EMBERpYNE6ehWmXymZZS2skiFmCa9V5dp14e1iduM5qy",
@@ -15,21 +15,21 @@
     },
     "hawkeye": {
       "id": "RiSeVw3ZjNfsaXPRb4mgaqYaEEt41pNNJoDvVh7pgQj",
-      "sha256": "6e105fd7f484d8eeca7825ae13086cd14ed6f695b3fbdd1facb7d147c4cc89b2",
-      "bytes": 715312,
-      "deploySlot": 462585663
+      "sha256": "20ce7b3580d8ead7000778c7f1622c9d1e4df0525e68b39bb34ff6822795dd84",
+      "bytes": 798520,
+      "deploySlot": 466314629
     },
     "flight": {
       "id": "F1ightu9cujFYo34k9CabifLrJT8qzfDVM2Q7BqhJn2W",
-      "sha256": "67a53143990b2af3f024c370e34b3faaa9f71ce7936d48574dc4a7881020e615",
-      "bytes": 162400,
-      "deploySlot": 454308634
+      "sha256": "4346e812ddcd996c2d924a462099f73e27a61e0416ee181343b4621c47f27b08",
+      "bytes": 270792,
+      "deploySlot": 476744910
     },
     "flicker": {
       "id": "FLickryJ5sBSyBRj7sSzMnsP93jvPxEqNKjvG49q9CEU",
-      "sha256": "658b4af30e33666b73ab852a39297d0b09afa9a003506344306e88e4a2ac9502",
-      "bytes": 474280,
-      "deploySlot": 459733397
+      "sha256": "54dd251a33a678519163264249160ab6f3d7d0ef1b93ec576483aa364e4c4208",
+      "bytes": 564240,
+      "deploySlot": 471966393
     }
   }
 }
