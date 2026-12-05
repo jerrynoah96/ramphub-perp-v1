@@ -66,6 +66,45 @@ pub fn permissionless_slippage_bps(policy_bps: u16, equity: i128, traded_notiona
     policy_bps.min(allowed.max(MIN_PERMISSIONLESS_SLIPPAGE_BPS))
 }
 
+/// Furthest Phoenix's mark may sit from the outside spot price before a
+/// permissionless step refuses to act on it (1%). Phoenix blends its own
+/// order book into the mark, clamped near the outside prices; this keeps a
+/// pushed book, or a wider clamp in a future Phoenix release, from moving
+/// a policy (D-064).
+pub const MAX_MARK_DIVERGENCE_BPS: u64 = 100;
+
+/// Median of the outside spot prices no older than `max_age_slots` at
+/// `slot` (`(slot, ticks)` pairs; zero ticks are unused sources). With an
+/// even count, the mean of the middle two, rounded down. `None` when no
+/// source is fresh.
+pub fn reference_price<const N: usize>(
+    prices: &[(u64, u64); N],
+    slot: u64,
+    max_age_slots: u64,
+) -> Option<u64> {
+    let mut fresh = [0u64; N];
+    let mut count = 0;
+    for &(at, ticks) in prices {
+        if ticks != 0 && slot.saturating_sub(at) <= max_age_slots {
+            fresh[count] = ticks;
+            count += 1;
+        }
+    }
+    let fresh = &mut fresh[..count];
+    fresh.sort_unstable();
+    match count {
+        0 => None,
+        n if n % 2 == 1 => Some(fresh[n / 2]),
+        n => Some(((fresh[n / 2 - 1] as u128 + fresh[n / 2] as u128) / 2) as u64),
+    }
+}
+
+/// `mark` lies within `max_bps` of `reference`.
+pub fn within_bps(mark: u64, reference: u64, max_bps: u64) -> bool {
+    let gap = mark.abs_diff(reference) as u128;
+    gap * BPS_SCALE as u128 <= reference as u128 * max_bps as u128
+}
+
 /// Clamp an `i128` equity into `i64` for storage and events.
 pub fn equity_i64(equity: i128) -> i64 {
     equity.clamp(i64::MIN as i128, i64::MAX as i128) as i64
@@ -103,6 +142,36 @@ mod tests {
         assert_eq!(permissionless_slippage_bps(100, -50, 1_000), 10);
         // Nothing traded: the policy's bound.
         assert_eq!(permissionless_slippage_bps(100, 100, 0), 100);
+    }
+
+    #[test]
+    fn reference_price_is_the_median_of_fresh_sources() {
+        let at = |slot, ticks| (slot, ticks);
+        // Unused sources and stale ones are ignored.
+        let prices = [
+            at(0, 0),
+            at(100, 5_000),
+            at(98, 5_010),
+            at(60, 9_999),
+            at(99, 4_990),
+        ];
+        assert_eq!(reference_price(&prices, 100, 25), Some(5_000));
+        // Two fresh: the mean of the middle two.
+        let prices = [at(100, 5_000), at(100, 5_011), at(0, 0), at(0, 0), at(0, 0)];
+        assert_eq!(reference_price(&prices, 100, 25), Some(5_005));
+        // Nothing fresh.
+        let prices = [at(10, 5_000), at(0, 0), at(0, 0), at(0, 0), at(0, 0)];
+        assert_eq!(reference_price(&prices, 100, 25), None);
+        assert_eq!(reference_price(&[(0, 0); 5], 100, 25), None);
+    }
+
+    #[test]
+    fn divergence_is_measured_against_the_reference() {
+        assert!(within_bps(10_100, 10_000, 100));
+        assert!(within_bps(9_900, 10_000, 100));
+        assert!(!within_bps(10_101, 10_000, 100));
+        assert!(!within_bps(9_899, 10_000, 100));
+        assert!(within_bps(u64::MAX, u64::MAX, 0));
     }
 
     #[test]

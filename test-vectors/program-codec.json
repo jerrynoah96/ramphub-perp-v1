@@ -81,6 +81,7 @@
     "PolicyNotActive": 6007,
     "PolicyNotClosed": 6008,
     "PositionStillOpen": 6021,
+    "PriceUnconfirmed": 6036,
     "SafetyMarginTooLow": 6035,
     "SlippageTooHigh": 6026,
     "StalePrice": 6009,

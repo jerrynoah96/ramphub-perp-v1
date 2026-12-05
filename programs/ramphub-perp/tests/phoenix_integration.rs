@@ -579,3 +579,68 @@ fn only_the_owner_can_close_and_only_to_their_own_account() {
     assert_eq!(h.token_balance(&attacker_usdc), 0);
     assert_eq!(h.policy(&keys).status(), Some(PolicyStatus::Active));
 }
+
+/// Move Phoenix's perp price to `perp` and the outside spot price to `spot`;
+/// Phoenix blends both into the mark.
+fn split_prices(h: &mut PhoenixHarness, perp: f64, spot: f64) -> u64 {
+    use phoenix_rise_litesvm_test::{FixtureOraclePriceUpdate, FixturePrice};
+    h.move_price(perp);
+    h.ctx.update_oracle_prices(&[FixtureOraclePriceUpdate::new(
+        h.symbol,
+        Some(FixturePrice::from_usd(perp)),
+        FixturePrice::from_usd(spot),
+    )]);
+    use ramphub_perp::venue::phoenix_layout::{find_market, read_market};
+    let map =
+        phoenix_rise_litesvm_test::parse_pubkey(&h.ctx.fixture.addresses.perp_asset_map).unwrap();
+    let data = h.ctx.svm.get_account(&map).unwrap().data;
+    let offset = find_market(&data, &h.orderbook().to_bytes()).unwrap();
+    read_market(&data, offset).unwrap().mark_price_ticks
+}
+
+#[test]
+fn rebalance_waits_while_the_mark_strays_from_outside_prices() {
+    // D-064: a permissionless resize needs the mark within 1% of the
+    // outside spot price.
+    let Some(mut h) = PhoenixHarness::setup("SOL") else {
+        return;
+    };
+    let (keys, _) = h.open_policy("owner-split", COLLATERAL, h.long_curve(ENTRY));
+    let asset = asset_id(&h, &keys);
+    let lots = h.child_lots(&keys, asset);
+
+    // Phoenix's price well past the first level, the outside price 4% above
+    // it: the blended mark crosses the level but sits over 1% below spot.
+    let spot = ENTRY * 0.95 * 1.04;
+    let mark = split_prices(&mut h, ENTRY * 0.95, spot);
+    assert!(
+        mark < h.ticks(ENTRY * 0.98),
+        "the mark crossed the level: {mark}"
+    );
+    assert!(
+        mark * 101 < h.ticks(spot) * 100,
+        "over 1% from spot: {mark}"
+    );
+    expect_error(h.crank(&keys), RamphubError::PriceUnconfirmed as u32);
+    assert_eq!(h.child_lots(&keys, asset), lots, "nothing traded");
+
+    // Within 1%: the step goes ahead.
+    split_prices(&mut h, ENTRY * 0.975, ENTRY * 0.975 * 1.005);
+    let meta = expect_ok(h.crank(&keys));
+    assert_eq!(step_events(&meta)[0].action, StepAction::StepDown as u8);
+}
+
+#[test]
+fn closing_past_the_stop_does_not_wait_for_outside_prices() {
+    let Some(mut h) = PhoenixHarness::setup("SOL") else {
+        return;
+    };
+    let (keys, _) = h.open_policy("owner-split-stop", COLLATERAL, h.long_curve(ENTRY));
+    let asset = asset_id(&h, &keys);
+    // The mark is past the stop (93%) but about 2% below the outside price.
+    let mark = split_prices(&mut h, ENTRY * 0.90, ENTRY * 0.94);
+    assert!(mark < h.ticks(ENTRY * 0.93), "past the stop: {mark}");
+    let meta = expect_ok(h.crank(&keys));
+    assert_eq!(step_events(&meta)[0].action, StepAction::FloorHit as u8);
+    assert_eq!(h.child_lots(&keys, asset), 0);
+}

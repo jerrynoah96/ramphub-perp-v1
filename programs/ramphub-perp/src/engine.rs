@@ -5,6 +5,7 @@ use curve_math::eval::{CurveState, Evaluation, evaluate, flags};
 use curve_math::rebalance::{ResizeInputs, plan_resize_at_marks, target_notional};
 use curve_math::safety::safe_multiplier_at;
 use curve_math::types::Side;
+use pinocchio::ProgramResult;
 use pinocchio::account_info::AccountInfo;
 use pinocchio::instruction::Signer;
 use pinocchio::program_error::ProgramError;
@@ -14,8 +15,8 @@ use pinocchio::sysvars::clock::Clock;
 use crate::error::{RamphubError, curve_error};
 use crate::events::{StepAction, StepEvent};
 use crate::math::{
-    cap_position_lots, equity_i64, lots_for_notional, notional, notional_u64,
-    permissionless_slippage_bps, slippage_limit,
+    MAX_MARK_DIVERGENCE_BPS, cap_position_lots, equity_i64, lots_for_notional, notional,
+    notional_u64, permissionless_slippage_bps, reference_price, slippage_limit, within_bps,
 };
 use crate::state::policy::{Policy, PolicyStatus};
 use crate::venue::{FloorRequest, MarketSnapshot, OrderRequest, Venue};
@@ -55,6 +56,18 @@ pub struct StepOutcome {
 }
 
 /// Read the mark price and reject it when stale.
+/// Refuse a permissionless step on a mark the outside spot prices do not
+/// confirm: more than [`MAX_MARK_DIVERGENCE_BPS`] from their median, or no
+/// fresh outside price at all (D-064).
+fn confirm_mark(market: &MarketSnapshot, ctx: &StepContext<'_, '_>) -> ProgramResult {
+    match reference_price(&market.spot_prices, ctx.clock.slot, ctx.max_price_age_slots) {
+        Some(reference) if within_bps(market.mark_price, reference, MAX_MARK_DIVERGENCE_BPS) => {
+            Ok(())
+        }
+        _ => Err(RamphubError::PriceUnconfirmed.into()),
+    }
+}
+
 pub fn fresh_market(
     venue: &Venue<'_>,
     clock: &Clock,
@@ -158,6 +171,7 @@ pub fn step(
         return Err(RamphubError::InvalidVenueAccounts.into());
     }
     if mode == StepMode::RecordOnly {
+        confirm_mark(&market, ctx)?;
         return record_only(policy, &market, &state, position.equity, ctx.clock, event);
     }
 
@@ -192,6 +206,11 @@ pub fn step(
         );
     }
 
+    // Closing past a trigger above does not wait for confirmation: the
+    // native orders act on the same mark, and getting out comes first.
+    if mode == StepMode::Permissionless {
+        confirm_mark(&market, ctx)?;
+    }
     let curve = policy.curve().map_err(curve_error)?;
     let max_multiplier = market.max_multiplier.min(policy.max_multiplier);
     let evaluation = evaluate(&curve, &state, mark, max_multiplier);
@@ -343,6 +362,7 @@ fn open_at_limit(
     if !reached || side.adverse_reached(mark, policy.stop_price) {
         return Err(RamphubError::NothingToDo.into());
     }
+    confirm_mark(&market, ctx)?;
     let position = ctx.venue.position(&market)?;
     if position.base_lots != 0 {
         return Err(RamphubError::InvalidVenueAccounts.into());

@@ -1636,3 +1636,44 @@ socket address is used.
 on the current host. Another proxy hop in front would make every caller
 look like that proxy and share one limit, which fails closed. Test:
 `callerIp` in `apps/localnet/test/server.test.ts`.
+
+## D-064 Permissionless steps need the mark confirmed by outside prices
+
+**Context:** every step acts on Phoenix's mark. The audit worried that
+pushing Phoenix's order book could move the mark and trigger a step. Phoenix's
+mark price (`MarkPrice` in Rise 0.9.0) blends three sources with equal
+weight: the median spot price of up to five outside exchanges, their perp
+price, and Phoenix's own book mid, clamped within a radius of the outside
+prices. On mainnet at slot 477694654 the radius was about 1.6% for SOL, 1.0%
+for BTC and 1.7% for ETH, and every major mark sat within 0.05% of its
+outside spot median. So the book alone moves the mark by a bounded amount
+today, but nothing in the program held Phoenix to that.
+
+**Decision:** the program reads the five outside spot prices next to the
+mark. A permissionless step (a resize in `rebalance`, a `record_only` call,
+or opening a limit entry) fails with `PriceUnconfirmed` (6036) unless the
+mark is within 1% (`MAX_MARK_DIVERGENCE_BPS`) of the median of the outside
+prices no older than the config's staleness limit, and fails the same way
+when none is that fresh: a mark built from the book alone is the easiest to
+push. The owner's own edits and closes, and a close past the stop or the
+take-profit, do not wait: Phoenix's native orders act on the same mark, and
+getting out comes first. The simulated venue reports its mark as its only
+outside price.
+
+**Consequence:** in a fast market where Phoenix's mark lags the outside
+price by more than 1%, resizes wait until they agree; the native floor
+holds meanwhile. Tests: `reference_price_is_the_median_of_fresh_sources`,
+`divergence_is_measured_against_the_reference`,
+`latest_mainnet_prices_agree_with_their_spot_sources` (mainnet snapshot),
+and on Phoenix's binaries `rebalance_waits_while_the_mark_strays_from_outside_prices`
+and `closing_past_the_stop_does_not_wait_for_outside_prices`.
+
+**Also:** the layout tests now check every hand-written offset, including the
+spot prices, against the Rise views on a second mainnet snapshot taken after
+Phoenix's late-2026 upgrade (117 markets; slot 477694654) as well as the
+original one.
+
+**Rejected:** reading the perp component too (it tracks the same outside
+exchanges, and a spot reference is the harder one to move); a tighter bound
+(normal gaps are well under 0.1%, but a lagging mark in a fast market would
+stall every resize).

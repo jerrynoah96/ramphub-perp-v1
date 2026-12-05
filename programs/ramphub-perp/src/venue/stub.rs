@@ -203,6 +203,11 @@ impl<'a> Venue<'a> {
             maintenance_factor_bps: market.maintenance_factor_bps,
             asset_id: market.asset_id,
             max_position_lots: 0,
+            spot_prices: {
+                let mut prices = [(0, 0); crate::venue::SPOT_PRICE_SOURCES];
+                prices[0] = (market.price_slot, market.mark_price);
+                prices
+            },
         })
     }
 

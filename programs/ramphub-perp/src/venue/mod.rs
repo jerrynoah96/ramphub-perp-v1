@@ -79,7 +79,14 @@ pub struct MarketSnapshot {
     /// leverage tier. Larger positions fall in tiers with lower leverage,
     /// which the curve is not validated for (REVIEW.md L-7). `0` = no limit.
     pub max_position_lots: u64,
+    /// The latest outside spot prices behind Phoenix's mark, one per source
+    /// as `(slot, ticks)`; `(0, 0)` where a source is unused. The simulated
+    /// venue reports its mark as the only source.
+    pub spot_prices: [(u64, u64); SPOT_PRICE_SOURCES],
 }
+
+/// Phoenix keeps the latest spot price of up to five outside exchanges.
+pub const SPOT_PRICE_SOURCES: usize = 5;
 
 impl MarketSnapshot {
     /// Quote lots for one base lot at the mark price.

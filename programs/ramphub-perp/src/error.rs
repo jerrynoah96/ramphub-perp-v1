@@ -61,6 +61,9 @@ pub enum RamphubError {
     /// The curve's safety margin is below the program's minimum, which
     /// leaves room for fees, funding and slippage (D-060).
     SafetyMarginTooLow = 6035,
+    /// Phoenix's mark is more than 1% from the outside spot price, or no
+    /// outside price is fresh; a permissionless step waits (D-064).
+    PriceUnconfirmed = 6036,
 }
 
 impl From<RamphubError> for ProgramError {

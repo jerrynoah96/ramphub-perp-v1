@@ -177,6 +177,11 @@ export const PROGRAM_ERRORS = {
     code: 6035,
     message: "The safety margin must be at least 1%, to leave room for fees, funding and slippage.",
   },
+  PriceUnconfirmed: {
+    code: 6036,
+    message:
+      "The exchange's price is more than 1% from outside markets, or they have not reported lately; this step waits until they agree.",
+  },
 } as const;
 
 export type ProgramErrorName = keyof typeof PROGRAM_ERRORS;

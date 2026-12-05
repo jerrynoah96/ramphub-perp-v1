@@ -103,10 +103,13 @@ and/or against Phoenix's real binaries (real).
    `a_late_resize_far_from_its_mark_is_capped_to_stay_safe`,
    `a_curve_edit_keeps_the_minimum_safety_margin` (stub).
 5. **Stale prices are refused.** A mark older than the config's limit makes
-   `rebalance` fail (`StalePrice`, D-008); the admin can set that limit
+   `rebalance` fail (`StalePrice`, D-008), and a permissionless step also
+   needs the mark within 1% of the outside spot prices Phoenix stores
+   (`PriceUnconfirmed`, D-064); the admin can set that limit
    between 25 and 150 slots (D-061). _Where:_ `fresh_market` in
    `engine.rs`. _Tests:_ `rebalance_rejects_a_stale_mark_price` (real), stale
-   tests and `the_price_age_limit_stays_within_its_bounds` (stub).
+   tests and `the_price_age_limit_stays_within_its_bounds` (stub),
+   `rebalance_waits_while_the_mark_strays_from_outside_prices` (real).
 6. **Every order is bounded.** Trades are bounded by the policy's slippage
    (at most 3%, D-049; the owner's own close up to 10%), tightened for an
    order a permissionless caller triggers so its worst fill costs at most
@@ -215,8 +218,8 @@ README.md "Testing".
 
 ```sh
 cargo test -p ramphub-curve-math                 # curve math, fixtures, property tests
-scripts/test-program.sh                            # simulated venue: 63 tests + instruction-sequence properties
-scripts/test-integration.sh                        # real Phoenix, Ember, Hawkeye, Flight binaries: 54 tests
+scripts/test-program.sh                            # simulated venue: 65 tests + instruction-sequence properties
+scripts/test-integration.sh                        # real Phoenix, Ember, Hawkeye, Flight binaries: 56 tests
 solana-verify build --library-name ramphub_perp \
   --base-image solanafoundation/solana-verifiable-build:4.2.2   # reproducible build
 ```

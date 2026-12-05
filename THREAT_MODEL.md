@@ -124,7 +124,11 @@ steps, a stop or a take-profit.
 _Mitigations:_ the program reads Phoenix's own mark, the price Phoenix uses
 for margin and liquidation. It blends oracle prices with a clamped book mid
 under a divergence radius, so moving it means moving the oracles or holding
-the book away from them. Orders are bounded by slippage. The recovery buffer
+the book away from them. A permissionless resize, record or limit entry
+also needs the mark within 1% of the median of the fresh outside spot
+prices Phoenix stores, so a pushed book, or a wider clamp in a later
+Phoenix release, cannot move a policy by itself (D-064). Orders are bounded
+by slippage. The recovery buffer
 stops step-downs and step-ups from flipping on small oscillations. Down
 levels latch, and an up level that has applied once returns only past its
 buffered threshold (D-045). A price resting on a level therefore causes at
@@ -138,7 +142,9 @@ around its own call (REVIEW.md L-6). That is why a policy's slippage is
 capped at 3% (D-049); the app uses 1%. Because the owner loses that share
 of the traded notional, not of their equity, an order a permissionless
 caller triggers is also bounded so its worst fill costs at most 5% of
-equity (D-059).
+equity (D-059). The 1% check does not apply to closing past the stop or
+the take-profit: Phoenix's native orders act on the same mark, and getting
+out comes first. It does not help if the outside prices themselves move.
 
 ### Stale prices
 

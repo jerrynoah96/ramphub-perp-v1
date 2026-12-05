@@ -13,6 +13,7 @@ use phoenix_rise::accounts::discriminants::PhoenixAccount;
 use pinocchio::pubkey::Pubkey;
 
 use crate::discriminator::discriminator;
+use crate::venue::SPOT_PRICE_SOURCES;
 
 pub const GLOBAL_CONFIG_DISCRIMINATOR: [u8; 8] = PhoenixAccount::GlobalConfiguration.discriminant();
 pub const PERP_ASSET_MAP_DISCRIMINATOR: [u8; 8] = PhoenixAccount::PerpAssetMap.discriminant();
@@ -96,6 +97,10 @@ const PAM_SLOTS_USED: usize = 32;
 // `mark_price.price: TicksAtSlot { slot, ticks }`.
 const ENTRY_MARK_SLOT: usize = 32;
 const ENTRY_MARK_TICKS: usize = 40;
+// `mark_price.spot_price_component.last_exchange_spot_price`, right after
+// the mark: five `TicksAtSlot { slot, ticks }`.
+const ENTRY_SPOT_PRICES: usize = 48;
+const SPOT_PRICE_LEN: usize = 16;
 // `static_market_params` after `oracle_price (888)` and `_padding0 (16)`.
 const ENTRY_MARKET_ACCOUNT: usize = 920;
 const ENTRY_TICK_SIZE: usize = 952;
@@ -129,6 +134,8 @@ pub struct PerpMarket {
     pub tier0_upper_bound_lots: u64,
     /// Maintenance margin as a share of initial margin (bps).
     pub maintenance_factor_bps: u16,
+    /// Latest outside spot price per source, `(slot, ticks)`.
+    pub spot_prices: [(u64, u64); SPOT_PRICE_SOURCES],
 }
 
 /// Check the account header and return the number of used slots.
@@ -172,6 +179,10 @@ pub fn read_market(data: &[u8], offset: usize) -> Option<PerpMarket> {
         tier0_max_leverage: u64_at(entry, ENTRY_TIER0_MAX_LEVERAGE),
         tier0_upper_bound_lots: u64_at(entry, ENTRY_TIER0_UPPER_BOUND),
         maintenance_factor_bps: u16_at(entry, ENTRY_RISK_FACTOR_0),
+        spot_prices: core::array::from_fn(|i| {
+            let at = ENTRY_SPOT_PRICES + i * SPOT_PRICE_LEN;
+            (u64_at(entry, at), u64_at(entry, at + 8))
+        }),
     })
 }
 
@@ -210,24 +221,41 @@ mod tests {
 
     const PREFIX: &[u8] = include_bytes!("../../tests/fixtures/mainnet-perp-asset-map.prefix.bin");
 
-    fn mainnet_map() -> Vec<u8> {
-        let mut data = PREFIX.to_vec();
+    /// The same account after Phoenix's late-2026 upgrade (slot 477694654).
+    const PREFIX_477694654: &[u8] =
+        include_bytes!("../../tests/fixtures/mainnet-perp-asset-map-477694654.prefix.bin");
+
+    fn padded(prefix: &[u8]) -> Vec<u8> {
+        let mut data = prefix.to_vec();
         data.resize(PAM_LEN, 0);
         data
     }
 
+    fn mainnet_map() -> Vec<u8> {
+        padded(PREFIX)
+    }
+
     #[test]
     fn perp_asset_map_reader_matches_rise_view() {
-        let data = mainnet_map();
-        let view = PerpAssetMap::try_from_account_bytes(&data).unwrap();
-        assert_eq!(perp_asset_map_slots(&data), Some(45));
+        // 45 slots, one tombstone.
+        assert_eq!(check_against_rise_view(&mainnet_map(), 45), 44);
+        // 117 slots after the upgrade; every live market is checked.
+        let checked = check_against_rise_view(&padded(PREFIX_477694654), 117);
+        assert!(checked > 44, "{checked}");
+    }
+
+    /// Compare every reader with the Rise view on each active perp market;
+    /// returns how many were checked.
+    fn check_against_rise_view(data: &[u8], slots: usize) -> usize {
+        let view = PerpAssetMap::try_from_account_bytes(data).unwrap();
+        assert_eq!(perp_asset_map_slots(data), Some(slots));
         let mut checked = 0;
         for entry in view.iter() {
             let entry = entry.unwrap();
             let metadata = entry.metadata;
             let params = metadata.static_market_params();
-            let offset = find_market(&data, &params.market_account).unwrap();
-            let market = read_market(&data, offset).unwrap();
+            let offset = find_market(data, &params.market_account).unwrap();
+            let market = read_market(data, offset).unwrap();
             assert_eq!(market.asset_id, params.asset_id());
             assert_eq!(market.market_account, params.market_account);
             assert_eq!(market.tick_size, params.tick_size.as_inner());
@@ -245,10 +273,42 @@ mod tests {
                 risk.leverage_tiers[0].upper_bound_size.as_inner()
             );
             assert_eq!(market.maintenance_factor_bps, risk.risk_factors[0]);
+            let spot = metadata
+                .oracle_price()
+                .mark_price
+                .spot_price_component
+                .last_exchange_spot_price;
+            for (ours, rise) in market.spot_prices.iter().zip(spot.iter()) {
+                assert_eq!(*ours, (rise.slot, rise.ticks.as_inner()));
+            }
             checked += 1;
         }
-        // 45 slots, one tombstone.
-        assert_eq!(checked, 44);
+        checked
+    }
+
+    #[test]
+    fn latest_mainnet_prices_agree_with_their_spot_sources() {
+        // On a live snapshot, the mark of every major market sits well
+        // inside the divergence bound (D-064).
+        use crate::math::{MAX_MARK_DIVERGENCE_BPS, reference_price, within_bps};
+        let data = padded(PREFIX_477694654);
+        let view = PerpAssetMap::try_from_account_bytes(&data).unwrap();
+        for symbol in ["SOL", "BTC", "ETH"] {
+            let entry = view.find_by_symbol(symbol).unwrap().unwrap();
+            let key = entry.metadata.static_market_params().market_account;
+            let market = read_market(&data, find_market(&data, &key).unwrap()).unwrap();
+            let reference = reference_price(&market.spot_prices, market.mark_price_slot, 25)
+                .unwrap_or_else(|| panic!("{symbol}: no fresh spot price"));
+            assert!(
+                within_bps(
+                    market.mark_price_ticks,
+                    reference,
+                    MAX_MARK_DIVERGENCE_BPS / 10
+                ),
+                "{symbol}: mark {} reference {reference}",
+                market.mark_price_ticks
+            );
+        }
     }
 
     #[test]
@@ -307,6 +367,21 @@ mod tests {
 
     #[test]
     fn mainnet_global_config_matches_the_rise_view() {
+        // After Phoenix's late-2026 upgrade.
+        let latest = include_bytes!("../../tests/fixtures/mainnet-global-config-477695073.bin");
+        let rise =
+            phoenix_rise::accounts::global_config::GlobalConfig::try_from_account_bytes(latest)
+                .unwrap();
+        let ours = global_keys(latest).unwrap();
+        assert_eq!(ours.canonical_mint, rise.canonical_token_mint_key());
+        assert_eq!(ours.global_vault, rise.global_vault_key());
+        assert_eq!(ours.perp_asset_map, rise.perp_asset_map_key());
+        assert_eq!(ours.withdraw_queue, rise.withdraw_queue_key());
+        assert_eq!(
+            ours.deposit_cooldown_slots,
+            rise.deposit_cooldown_period_in_slots()
+        );
+
         let data = include_bytes!("../../tests/fixtures/mainnet-global-config.bin");
         let rise =
             phoenix_rise::accounts::global_config::GlobalConfig::try_from_account_bytes(data)

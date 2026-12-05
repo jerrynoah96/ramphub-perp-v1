@@ -533,6 +533,7 @@ impl<'a> Venue<'a> {
             maintenance_factor_bps: market.maintenance_factor_bps,
             asset_id: market.asset_id,
             max_position_lots: market.tier0_upper_bound_lots,
+            spot_prices: market.spot_prices,
         })
     }
 

@@ -436,6 +436,7 @@ fn errors() -> Value {
         ("BandNotSupported", BandNotSupported),
         ("InvalidLimitPrice", InvalidLimitPrice),
         ("SafetyMarginTooLow", SafetyMarginTooLow),
+        ("PriceUnconfirmed", PriceUnconfirmed),
     ];
     // Every code from 6000 up to the last one is listed exactly once.
     for (index, (_, error)) in all.iter().enumerate() {
