@@ -39,11 +39,16 @@ export function sendLimit(units: bigint | undefined, fallback: number): number {
   return Math.min(padded, MAX_COMPUTE_UNITS);
 }
 
-/** Errors that only mean someone else got there first or the market moved. */
+/**
+ * Errors that only mean someone else got there first or the market moved.
+ * `PriceUnconfirmed`: Phoenix's mark is away from the outside prices; the
+ * step waits for them to agree, and a record-only call would wait too.
+ */
 const BENIGN_ERRORS = new Set<number>([
   PROGRAM_ERRORS.NothingToDo.code,
   PROGRAM_ERRORS.AlreadyResizedThisSlot.code,
   PROGRAM_ERRORS.StalePrice.code,
+  PROGRAM_ERRORS.PriceUnconfirmed.code,
   PROGRAM_ERRORS.PolicyNotActive.code,
 ]);
 
