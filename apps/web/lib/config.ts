@@ -75,6 +75,12 @@ export const config: AppConfig = {
   auroraAppKey: set(process.env.NEXT_PUBLIC_AURORA_APP_KEY) ?? null,
 };
 
+/**
+ * Solana's devnet faucet. The devnet demo's own faucet mints test USDC only;
+ * visitors get devnet SOL for fees and deposits here (D-065).
+ */
+export const DEVNET_SOL_FAUCET_URL = "https://faucet.solana.com";
+
 /** Solana Explorer link for a transaction or account on this cluster. */
 export function explorerUrl(kind: "tx" | "address", id: string): string {
   const base = `https://explorer.solana.com/${kind}/${id}`;

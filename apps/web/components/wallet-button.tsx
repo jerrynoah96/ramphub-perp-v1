@@ -18,7 +18,7 @@ import {
 import { useState } from "react";
 import { toast } from "sonner";
 
-import { config, explorerUrl } from "@/lib/config";
+import { config, DEVNET_SOL_FAUCET_URL, explorerUrl } from "@/lib/config";
 import { truncateAddress } from "@/lib/format";
 
 import { CrossChainDeposit } from "./cross-chain-deposit";
@@ -195,10 +195,23 @@ function AddFundsDialog({
                   small deposits a new trade sets aside. 0.05 SOL is enough to start.
                 </li>
               </ul>
-              {config.cluster !== "mainnet" && (
+              {config.cluster === "devnet" && (
                 <p className="text-xs text-muted-foreground">
-                  {config.cluster === "devnet" ? "Devnet demo" : "Local cluster"}: use the test
-                  controls&apos; Fund button instead.
+                  Devnet demo: get free devnet SOL from{" "}
+                  <a
+                    href={DEVNET_SOL_FAUCET_URL}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className={cn("text-foreground underline underline-offset-2", focusRing)}
+                  >
+                    Solana&apos;s faucet
+                  </a>{" "}
+                  and test USDC from the test controls.
+                </p>
+              )}
+              {config.cluster === "localnet" && (
+                <p className="text-xs text-muted-foreground">
+                  Local cluster: use the test controls&apos; Fund button instead.
                 </p>
               )}
             </>

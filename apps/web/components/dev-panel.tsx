@@ -1,10 +1,10 @@
 "use client";
 
-import { FlaskConical, X } from "lucide-react";
+import { ExternalLink, FlaskConical, X } from "lucide-react";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { toast } from "sonner";
 
-import { config } from "@/lib/config";
+import { config, DEVNET_SOL_FAUCET_URL } from "@/lib/config";
 import { formatPrice } from "@/lib/format";
 import { markPriceUsd } from "@/lib/market";
 import { fetchJson } from "@/lib/rpc";
@@ -112,19 +112,21 @@ export function DevPanel() {
     }
   };
   const mode = market ? modes[market.symbol] : undefined;
+  const devnet = config.cluster === "devnet";
 
   const fund = async () => {
     if (!address) return;
     setBusy(true);
     try {
-      // The devnet demo's faucet sends less SOL (devnet SOL is scarce).
-      const sent = (await control("/fund", {
-        wallet: address,
-        sol: config.cluster === "devnet" ? 0.05 : 10,
-        usdc: 1_000,
-      })) as { sol?: number; usdc?: number };
+      // The devnet demo's faucet mints test USDC only; SOL comes from
+      // Solana's devnet faucet (D-065).
+      const sent = (await control(
+        "/fund",
+        devnet ? { wallet: address, usdc: 1_000 } : { wallet: address, sol: 10, usdc: 1_000 },
+      )) as { sol?: number; usdc?: number };
+      const usdc = `${(sent.usdc ?? 0).toLocaleString("en-US")} test USDC`;
       toast.success("Wallet funded", {
-        description: `${(sent.sol ?? 0).toLocaleString("en-US")} SOL and ${(sent.usdc ?? 0).toLocaleString("en-US")} test USDC.`,
+        description: sent.sol ? `${sent.sol.toLocaleString("en-US")} SOL and ${usdc}.` : `${usdc}.`,
       });
     } catch (error) {
       toast.error("Couldn't fund the wallet", { description: (error as Error).message });
@@ -220,8 +222,29 @@ export function DevPanel() {
         ))}
       </div>
       <Button variant="secondary" className="w-full" disabled={busy || !address} onClick={fund}>
-        {address ? "Get 1,000 test USDC + 10 SOL" : "Connect a wallet to get test funds"}
+        {!address
+          ? "Connect a wallet to get test funds"
+          : devnet
+            ? "Get 1,000 test USDC"
+            : "Get 1,000 test USDC + 10 SOL"}
       </Button>
+      {devnet && (
+        <p className="mt-2 text-xs text-muted-foreground">
+          You also need a little devnet SOL for fees (0.05 is enough).{" "}
+          <a
+            href={DEVNET_SOL_FAUCET_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            className={cn(
+              "inline-flex items-center gap-1 text-foreground underline underline-offset-2",
+              focusRing,
+            )}
+          >
+            Get it free from Solana&apos;s faucet
+            <ExternalLink className="h-3 w-3" aria-hidden />
+          </a>
+        </p>
+      )}
     </section>
   );
 }
