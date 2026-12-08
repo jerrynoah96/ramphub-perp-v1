@@ -443,7 +443,9 @@ async function serveCommand(argv: string[]) {
     {
       deployment,
       feed,
-      fund: (wallet, amounts) => fund(rpc, deployment, operator, wallet, amounts),
+      // A missing SOL amount sends none here (the local default is 10 SOL,
+      // which the hosted operator must never hand out).
+      fund: (wallet, amounts) => fund(rpc, deployment, operator, wallet, { sol: 0, ...amounts }),
       ...(values.public ? { guard: publicGuard(livePrice, DEFAULT_PUBLIC_LIMITS) } : {}),
     },
     port,

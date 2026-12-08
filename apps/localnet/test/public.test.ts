@@ -26,13 +26,14 @@ function setup() {
 }
 
 describe("public demo limits", () => {
-  it("clamps the faucet to devnet-sized amounts", async () => {
-    const { call } = setup();
+  it("clamps the faucet to test USDC only, with no SOL", async () => {
+    const { call, advance } = setup();
     expect(await call("/fund", { wallet: WALLET, sol: 10, usdc: 50_000 })).toEqual({
       wallet: WALLET,
-      sol: 0.05,
       usdc: 1_000,
     });
+    advance(DEFAULT_PUBLIC_LIMITS.walletCooldownMs);
+    expect(await call("/fund", { wallet: WALLET })).toEqual({ wallet: WALLET, usdc: 1_000 });
   });
 
   it("funds a wallet once per cooldown, and a caller a few times an hour", async () => {

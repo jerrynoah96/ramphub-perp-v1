@@ -3,8 +3,10 @@
  * (D-058). Everything it guards is play money on the simulated venue, but SOL
  * on devnet is scarce and one visitor's price moves are everyone's, so:
  *
- * - the faucet sends at most `maxSol` and `maxUsdc` per request, once per
- *   wallet per `walletCooldownMs`, and at most `fundsPerIpPerHour` per caller;
+ * - the faucet mints at most `maxUsdc` test USDC per request, once per
+ *   wallet per `walletCooldownMs`, and at most `fundsPerIpPerHour` per caller.
+ *   It sends no SOL (`maxSol` 0): visitors get devnet SOL from Solana's
+ *   faucet, so the operator's SOL only pays for the price feed (D-065);
  * - a price set by hand stays within `priceBand` of the market's live price,
  *   and each caller moves prices at most `movesPerIpPerMinute` times;
  * - a price path has at most `maxPathLength` prices, each within the band;
@@ -25,7 +27,7 @@ export interface PublicLimits {
 }
 
 export const DEFAULT_PUBLIC_LIMITS: PublicLimits = {
-  maxSol: 0.05,
+  maxSol: 0,
   maxUsdc: 1_000,
   walletCooldownMs: 10 * 60_000,
   fundsPerIpPerHour: 5,
@@ -100,6 +102,8 @@ export function publicGuard(
         typeof sol === "number" && sol >= 0 ? Math.min(sol, limits.maxSol) : limits.maxSol;
       payload.usdc =
         typeof usdc === "number" && usdc >= 0 ? Math.min(usdc, limits.maxUsdc) : limits.maxUsdc;
+      // No SOL means no `sol` at all: the route rejects 0, and the hosted
+      // control API reads a missing amount as none (cli.ts `serve`).
       if (payload.sol === 0) delete payload.sol;
       if (payload.usdc === 0) delete payload.usdc;
       const wallet = String(payload.wallet);
