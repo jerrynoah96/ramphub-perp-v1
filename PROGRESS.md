@@ -235,6 +235,10 @@ floor resized each time, close, money back, savings report) is covered by
   traders. Parser unit tests (both sides, repeats, caps, pullback, stop and
   take-profit, what it leaves out) and browser tests that open a trade with
   a described curve.
+- Plainer trade flow (D-066, 2026-12-08): the ticket lists the plan in words
+  with a "what you keep vs a normal trade" box, an Off choice, visible style
+  summaries and one name per thing (stop-loss, automation fees); the tour is
+  one worked example.
 - Curve editor tour (2026-11-07): the trade page's tour gains a fourth step
   pointing at Customize, and the curve editor has its own five-step tour the
   first time it opens (reading the curve, moving a level, a zone's leverage,

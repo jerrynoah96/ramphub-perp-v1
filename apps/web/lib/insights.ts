@@ -15,7 +15,7 @@ import {
 } from "@ramphub-perp/curve-math";
 
 import { formatLeverage, formatPercent } from "./format";
-import { ticksToUsd, type Market } from "./market";
+import { formatTicks, ticksToUsd, type Market } from "./market";
 
 type Side = "long" | "short";
 type Risk = Pick<Market, "maxLeverage" | "maintenanceFactorBps">;
@@ -111,11 +111,22 @@ export function nextMarks(
   return side === "long" ? { adverse: down, favourable: up } : { adverse: up, favourable: down };
 }
 
-/**
- * The curve as short steps from the entry, e.g. "−2.4% → 3.5x" for each
- * level, protection first.
- */
-export function curveSteps(params: CurveParams): string[] {
+/** One level of the plan, for the ticket: "If SOL falls to $58.93 (-2.4%) → 3.5x". */
+export interface PlanStep {
+  tone: "protect" | "boost";
+  /** The move that reaches it, e.g. "falls to $58.93". */
+  when: string;
+  /** The same move from the entry, e.g. "-2.4%". */
+  move: string;
+  /** The leverage from there, e.g. "3.5x". */
+  leverage: string;
+}
+
+/** The curve's levels from the entry outwards, protection first, then boosts. */
+export function planSteps(
+  params: CurveParams,
+  market: Pick<Market, "tickSize" | "baseLotDecimals">,
+): PlanStep[] {
   const entry = Number(params.entryPrice);
   const long = params.side === "long";
   const adverse = params.checkpoints
@@ -124,10 +135,16 @@ export function curveSteps(params: CurveParams): string[] {
   const favourable = params.checkpoints
     .filter((c) => (long ? c.price > params.entryPrice : c.price < params.entryPrice))
     .sort((a, b) => (long ? Number(a.price - b.price) : Number(b.price - a.price)));
-  return [...adverse, ...favourable].map((c) => {
-    const move = ((Number(c.price) - entry) / entry) * 100;
-    return `${formatPercent(move, { sign: "always", decimals: 1 })} → ${formatLeverage(c.multiplier)}`;
+  const row = (c: CurveParams["checkpoints"][number], tone: PlanStep["tone"]): PlanStep => ({
+    tone,
+    when: `${c.price < params.entryPrice ? "falls" : "rises"} to ${formatTicks(c.price, market)}`,
+    move: formatPercent(((Number(c.price) - entry) / entry) * 100, {
+      sign: "always",
+      decimals: 1,
+    }),
+    leverage: formatLeverage(c.multiplier),
   });
+  return [...adverse.map((c) => row(c, "protect")), ...favourable.map((c) => row(c, "boost"))];
 }
 
 /** The tip vault keeps this much as its rent-exempt minimum; tips never dip below it. */

@@ -68,7 +68,6 @@ export function TradeTerminal() {
   const [timeframe, setTimeframe] = useState<number>(3_600);
   const [editorOpen, setEditorOpen] = useState(0);
   const [reviewOpen, setReviewOpen] = useState(false);
-  const [probe, setProbe] = useState<bigint | null>(null);
   // Phones show the ticket or the chart, ticket first; larger screens show both.
   const [mobileView, setMobileView] = useState<"trade" | "chart">("trade");
   const tour = useTour();
@@ -296,15 +295,7 @@ export function TradeTerminal() {
           mobileView === "chart" ? "block" : "hidden",
         )}
       >
-        <BottomPanel
-          owner={address}
-          markets={venue.markets}
-          market={market}
-          view={view}
-          probe={probe}
-          onProbe={setProbe}
-          book={book}
-        />
+        <BottomPanel owner={address} markets={venue.markets} market={market} book={book} />
       </div>
 
       {editorOpen > 0 && view.params && (

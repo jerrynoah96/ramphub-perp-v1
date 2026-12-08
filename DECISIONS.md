@@ -1700,3 +1700,40 @@ SOL from Solana's faucet, before their first trade.
 **Rejected:** a smaller SOL amount per visitor (still drains the shared
 wallet); making visitors create their own USDC account first (saves 0.002
 SOL each but adds a signature before anyone can try the demo).
+
+## D-066 The plan in plain words on the ticket, and one name for each thing
+
+**Context:** a walk through the trade flow as a newcomer (2026-12-08) found
+the plan was explained clearly only inside the curve editor and the confirm
+dialog. The ticket showed it as chips (`-2.4% → 3.5x`) and an unlabelled
+mini chart. The main benefit (what you keep at the stop against a normal
+trade) was two small rows among nine. Preset descriptions were hover-only,
+so phones never showed them, and there was no way to turn protection off
+from the ticket, although a curve without marks is a normal trade (D-051).
+The same order was called stop-loss, floor and stop; a step down "sold"
+part of the position, which reads as selling the trader's money.
+
+**Decision:**
+
+- The ticket lists the plan in words ("If SOL falls to $58.93 (-2.4%) →
+  3.5x", first four levels, then "Show all"), ending with the stop-loss.
+- Protection has four choices, Off first. Off sends a curve with no levels;
+  if its leverage can't survive to the stop, the ticket offers the highest
+  that can. The chosen style's one-line summary is always visible.
+- A box under the plan shows "If your stop hits, you keep" against "A
+  normal trade would keep", and what protection saves. The confirm dialog
+  says the same.
+- One home for the curve: the mini chart and the bottom panel's "Leverage
+  curve" and "What if" tabs are gone; Customize (the editor) has both, and
+  "Describe it" stays on the ticket as the simple way in.
+- Words: stop-loss everywhere a trader reads it; "position cut by" and
+  "position grew by" for steps; "automation fees" for the crank's tips; the
+  first-run tour is one worked example (how protection works, your
+  stop-loss, what you keep, make it yours).
+- The position page shows what a normal trade would keep at the stop under
+  "If stop hits", and a gap of under 0.5% of the deposit against a normal
+  trade (a step's fee) in grey rather than red.
+
+**Consequence:** no change to the program, SDK or crank. Tests:
+`planSteps`, Off in `deriveTrade`, and the browser suites for the tour and
+"Describe it" on the new wording.

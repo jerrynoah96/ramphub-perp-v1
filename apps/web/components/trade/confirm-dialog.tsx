@@ -49,10 +49,22 @@ export function tradeSummary(view: TradeView, market: Market, amountUsd: number)
         `If it ${side === "long" ? "rises" : "falls"} to ${formatTicks(boost.price, market)}, it grows to ${formatLeverage(boost.multiplier)}.`,
       );
     }
+    if (!first && !boost) {
+      lines.push(
+        `Your leverage stays at ${formatLeverage(params.startMultiplier)} until you close, like a normal trade.`,
+      );
+    }
   }
-  lines.push(`Your stop is ${formatTicks(params.stopPrice, market)}.`);
+  lines.push(`Your stop-loss is ${formatTicks(params.stopPrice, market)}.`);
   if (view.worstCaseUsd !== null) {
-    lines.push(`If it's hit, you'd leave with about ${formatUsd(view.worstCaseUsd)}.`);
+    const protectedTrade = params.checkpoints.length > 0 && view.normalAtStopUsd !== null;
+    const normal =
+      view.normalAtStopUsd !== null && view.normalAtStopUsd <= 0
+        ? "a normal trade would be liquidated"
+        : `a normal trade would keep about ${formatUsd(view.normalAtStopUsd ?? 0)}`;
+    lines.push(
+      `If it's hit, you'd keep about ${formatUsd(view.worstCaseUsd)}${protectedTrade ? `; ${normal}` : ""}.`,
+    );
   }
   return lines;
 }
@@ -166,11 +178,11 @@ export function ConfirmDialog({
             </dt>
             <dd className="text-right font-mono tabular-nums">{formatUsd(view.openFeeUsd)}</dd>
             <dt className="flex items-center gap-1 text-muted-foreground">
-              Step fees, prepaid
-              <Info label="Step fees">
-                Your leverage changes when someone sends the transaction that makes the step. They
-                earn {sol(DEFAULT_TIP_LAMPORTS)} per step from this balance. What's left comes back
-                when you close. Your stop works without it.
+              Automation fees, prepaid
+              <Info label="Automation fees">
+                Each time your leverage steps, a bot sends the transaction and is paid{" "}
+                {sol(DEFAULT_TIP_LAMPORTS)} from this balance. What&apos;s left comes back when you
+                close. Your stop-loss works without it.
               </Info>
             </dt>
             <dd className="text-right font-mono tabular-nums">

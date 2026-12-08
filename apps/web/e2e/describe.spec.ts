@@ -23,10 +23,12 @@ test("a curve described in plain words opens as the trade's curve", async ({ pag
   const readBack = page.getByRole("list", { name: "Your curve in words" });
   await expect(readBack).toContainText("your leverage drops to 2x");
   await expect(readBack).toContainText("your leverage grows to 7x");
-  const steps = page.getByRole("list", { name: "Your curve's steps" });
-  await expect(steps).toContainText("-3.0% → 2x");
-  await expect(steps).toContainText("+4.0% → 6x");
-  await expect(steps).toContainText("+8.0% → 7x");
+  // The ticket's plan, in words: each level with its move from entry.
+  const plan = page.getByRole("list", { name: "Your plan" });
+  await expect(plan.getByRole("listitem").filter({ hasText: "(-3.0%)" })).toContainText("2x");
+  await expect(plan.getByRole("listitem").filter({ hasText: "(+4.0%)" })).toContainText("6x");
+  await expect(plan.getByRole("listitem").filter({ hasText: "(+8.0%)" })).toContainText("7x");
+  await expect(plan).toContainText("your stop-loss closes everything");
   // It is now the trader's own curve, editable by hand.
   await expect(page.getByRole("button", { name: "Edit curve" })).toBeVisible();
 

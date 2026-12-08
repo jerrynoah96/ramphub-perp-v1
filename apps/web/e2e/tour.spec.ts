@@ -1,15 +1,15 @@
 import { expect, test } from "@playwright/test";
 
-test("first-run tour introduces the curve, the floor, the worst case and the editor, then stays away", async ({
+test("first-run tour explains protection, the stop-loss, what you keep and where to change it, then stays away", async ({
   page,
 }) => {
   await page.goto("/trade");
-  const tour = page.getByRole("dialog", { name: "Your leverage curve" });
+  const tour = page.getByRole("dialog", { name: "How protection works" });
   await expect(tour).toBeVisible();
   await page.getByRole("dialog").getByRole("button", { name: "Next" }).click();
-  await expect(page.getByRole("dialog", { name: "The floor" })).toBeVisible();
+  await expect(page.getByRole("dialog", { name: "Your stop-loss" })).toBeVisible();
   await page.getByRole("dialog").getByRole("button", { name: "Next" }).click();
-  await expect(page.getByRole("dialog", { name: "The worst case" })).toBeVisible();
+  await expect(page.getByRole("dialog", { name: "What you keep" })).toBeVisible();
   await page.getByRole("dialog").getByRole("button", { name: "Next" }).click();
   await expect(page.getByRole("dialog", { name: "Make it yours" })).toBeVisible();
   await page.getByRole("dialog").getByRole("button", { name: "Got it" }).click();
@@ -22,7 +22,7 @@ test("first-run tour introduces the curve, the floor, the worst case and the edi
 
   // It can be taken again on demand.
   await page.getByRole("button", { name: "New here? Take the tour" }).click();
-  await expect(page.getByRole("dialog", { name: "Your leverage curve" })).toBeVisible();
+  await expect(page.getByRole("dialog", { name: "How protection works" })).toBeVisible();
 });
 
 test("the tour can be skipped in one click", async ({ page }) => {

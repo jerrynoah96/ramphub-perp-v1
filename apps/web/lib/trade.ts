@@ -23,7 +23,13 @@ import {
   type Market,
 } from "./market";
 import { liquidationUsd } from "./insights";
-import { buildPreset, maxSafeStart, type Preset, type PresetStyle } from "./presets";
+import {
+  buildPreset,
+  maxSafeStart,
+  plainParams,
+  type Preset,
+  type ProtectionStyle,
+} from "./presets";
 import { normalPerp, opening, pathBetween, project, type ProjectionInput } from "./projection";
 
 export interface Draft {
@@ -35,7 +41,7 @@ export interface Draft {
   leverage: number;
   stop: string;
   takeProfit: string;
-  style: PresetStyle | "custom";
+  style: ProtectionStyle | "custom";
   /** The trader's own curve once they customise. */
   custom: CurveParams | null;
   /** `limit`: wait for `limit` (D-052); the curve is anchored there. */
@@ -256,6 +262,25 @@ export function deriveTrade(draft: Draft, market: Market): TradeView {
       stopPrice: stop,
       takeProfitPrice: takeProfit,
     };
+  } else if (draft.style === "off") {
+    // No levels: leverage stays put, like a normal trade with its stop.
+    const inputs = {
+      side: draft.side,
+      entry,
+      stop,
+      takeProfit,
+      startMultiplier: draft.leverage,
+      risk,
+    };
+    params = plainParams(inputs);
+    if (!validate(params, risk).ok) {
+      const safe = maxSafeStart("off", inputs);
+      issues.push({
+        field: "leverage",
+        message: `With this stop, ${(draft.leverage / 100).toFixed(1)}x could be liquidated before your stop.`,
+        ...(safe > 0 ? { fix: { label: `Use ${(safe / 100).toFixed(1)}x`, leverage: safe } } : {}),
+      });
+    }
   } else {
     const style = draft.style === "custom" ? "balanced" : draft.style;
     const inputs = {

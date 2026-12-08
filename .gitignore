@@ -59,3 +59,7 @@ next-env.d.ts
 # Playwright output
 apps/web/test-results/
 .localnet-phoenix/
+
+# Written by `next dev` on every start (Next.js agent notes).
+apps/web/AGENTS.md
+apps/web/CLAUDE.md

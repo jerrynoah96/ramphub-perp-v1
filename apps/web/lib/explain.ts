@@ -70,12 +70,12 @@ export function describeCurve(params: CurveParams, market: Units): Sentence[] {
         : price(c.pullback.trigger.value, market);
     out.push({
       tone: "pullback",
-      text: `Once boosted, if ${market.symbol} gives back ${trigger} from its best price, leverage is capped at ${formatLeverage(c.pullback.multiplier)} until it makes a new ${c.side === "long" ? "high" : "low"}.`,
+      text: `After a boost, if ${market.symbol} gives back ${trigger} from its best price, leverage drops back to ${formatLeverage(c.pullback.multiplier)} until it makes a new ${c.side === "long" ? "high" : "low"}.`,
     });
   }
   out.push({
     tone: "floor",
-    text: `Your stop at ${price(c.stopPrice, market)} closes everything, even if nobody rebalances.`,
+    text: `Your stop-loss at ${price(c.stopPrice, market)} closes everything, even if nothing else runs.`,
   });
   if (c.takeProfitPrice !== 0n) {
     out.push({

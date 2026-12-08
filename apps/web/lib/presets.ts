@@ -64,7 +64,8 @@ export const PRESET_SHAPES: Record<PresetStyle, Shape> = {
       [1, 1.25],
     ],
     pullback: [100, 0.6],
-    summary: "Cuts leverage early and often, adds a little on the way up.",
+    summary:
+      "Cuts leverage early and often as price goes against you; adds a little as it goes your way.",
   },
   balanced: {
     down: [
@@ -77,7 +78,7 @@ export const PRESET_SHAPES: Record<PresetStyle, Shape> = {
       [1.5, 1.6],
     ],
     pullback: [150, 0.8],
-    summary: "Steps down twice before your stop and builds up as you're proven right.",
+    summary: "Cuts leverage twice before your stop; raises it as the trade goes your way.",
   },
   aggressive: {
     down: [[0.5, 0.6]],
@@ -88,7 +89,7 @@ export const PRESET_SHAPES: Record<PresetStyle, Shape> = {
       [1.6, 2],
     ],
     pullback: null,
-    summary: "One step down, then presses hard into a winning move.",
+    summary: "Cuts leverage once before your stop; raises it fast as the trade goes your way.",
   },
 };
 
@@ -97,6 +98,43 @@ export const PRESET_LABELS: Record<PresetStyle, string> = {
   balanced: "Balanced",
   aggressive: "Aggressive",
 };
+
+/**
+ * What the trader picks in the ticket: a preset, or "off" for no levels at
+ * all, so leverage never changes and the trade runs like a normal one with
+ * its stop (D-051).
+ */
+export type ProtectionStyle = "off" | PresetStyle;
+
+export const PROTECTION_STYLES: ProtectionStyle[] = ["off", ...PRESET_STYLES];
+
+export const PROTECTION_LABELS: Record<ProtectionStyle, string> = {
+  off: "Off",
+  ...PRESET_LABELS,
+};
+
+/** One line on what a style does, shown under the choice. */
+export function protectionSummary(style: ProtectionStyle, leverage: string): string {
+  return style === "off"
+    ? `Leverage stays at ${leverage} until you close, like a normal trade. Your stop still protects you.`
+    : PRESET_SHAPES[style].summary;
+}
+
+/** "Off": the trade's settings with no levels, so leverage never changes. */
+export function plainParams(inputs: TradeInputs): CurveParams {
+  return {
+    side: inputs.side,
+    entryPrice: inputs.entry,
+    startMultiplier: inputs.startMultiplier,
+    stopPrice: inputs.stop,
+    takeProfitPrice: inputs.takeProfit,
+    checkpoints: [],
+    recoveryBufferBps: DEFAULT_RECOVERY_BUFFER_BPS,
+    bandBps: BAND_BPS,
+    safetyMarginBps: DEFAULT_SAFETY_MARGIN_BPS,
+    pullback: null,
+  };
+}
 
 /** Round to the 0.1x grid the program suggests on, within market limits. */
 export function snapMultiplier(hundredths: number, max: number): number {
@@ -322,11 +360,14 @@ export function buildPreset(style: PresetStyle, inputs: TradeInputs): Preset {
 }
 
 /** Highest start leverage (0.1x steps) for which `style` passes validation. */
-export function maxSafeStart(style: PresetStyle, inputs: TradeInputs): number {
+export function maxSafeStart(style: ProtectionStyle, inputs: TradeInputs): number {
   let lo = MIN_MULTIPLIER / SUGGESTION_STEP;
   let hi = Math.floor(inputs.risk.maxMultiplier / SUGGESTION_STEP);
   const passes = (steps: number) => {
-    const preset = buildPreset(style, { ...inputs, startMultiplier: steps * SUGGESTION_STEP });
+    const startMultiplier = steps * SUGGESTION_STEP;
+    if (style === "off")
+      return validate(plainParams({ ...inputs, startMultiplier }), inputs.risk).ok;
+    const preset = buildPreset(style, { ...inputs, startMultiplier });
     return (
       preset.safeStartMultiplier === null &&
       preset.reachableTakeProfit === null &&

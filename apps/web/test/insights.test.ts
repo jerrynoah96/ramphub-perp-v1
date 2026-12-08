@@ -2,7 +2,7 @@ import { evaluate, initialState, newCurve, type CurveParams } from "@ramphub-per
 import { describe, expect, it } from "vitest";
 
 import {
-  curveSteps,
+  planSteps,
   fundingPerDayUsd,
   liquidationUsd,
   nextMarks,
@@ -12,6 +12,8 @@ import {
 
 // Prices in cents (ticks); the brief's fixture curve from $100.
 const t = (usd: number) => BigInt(Math.round(usd * 100));
+/** Units where one tick is one cent. */
+const UNITS = { tickSize: 100n, baseLotDecimals: 2 };
 const FIXTURE: CurveParams = {
   side: "long",
   entryPrice: t(100),
@@ -106,15 +108,18 @@ describe("nextMarks", () => {
   });
 });
 
-describe("curveSteps", () => {
-  it("lists protection steps first, then boosts, from the entry", () => {
-    expect(curveSteps(FIXTURE)).toEqual([
-      "-3.0% → 7x",
-      "-5.0% → 5x",
-      "-8.0% → 3x",
-      "+3.0% → 12x",
-      "+6.0% → 15x",
+describe("planSteps", () => {
+  it("lists protection steps first, then boosts, from the entry, in words", () => {
+    const steps = planSteps(FIXTURE, UNITS);
+    expect(steps.map((s) => `${s.tone} ${s.move} → ${s.leverage}`)).toEqual([
+      "protect -3.0% → 7x",
+      "protect -5.0% → 5x",
+      "protect -8.0% → 3x",
+      "boost +3.0% → 12x",
+      "boost +6.0% → 15x",
     ]);
+    expect(steps[0]!.when).toMatch(/^falls to \$97/);
+    expect(steps[3]!.when).toMatch(/^rises to \$103/);
   });
 });
 

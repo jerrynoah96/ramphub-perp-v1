@@ -4,20 +4,21 @@ import { PolicyStatus } from "@ramphub-perp/sdk";
 import type { Address } from "@solana/kit";
 import { useState } from "react";
 
-import { marketRisk, type Market } from "@/lib/market";
-import type { TradeView } from "@/lib/trade";
+import type { Market } from "@/lib/market";
 
-import { CurveChart } from "../charts/curve-chart";
 import { PositionsTable } from "../positions/positions-table";
 import { usePolicies } from "../positions/use-policies";
-import { WhatIf } from "../trade/what-if";
 import { Button } from "../ui/button";
 import { Skeleton } from "../ui/misc";
 import { Tabs } from "../ui/tabs";
 import { OrderBook } from "./order-book";
 import type { BookState } from "./use-market-data";
 
-type Tab = "positions" | "history" | "curve" | "whatif" | "book";
+/**
+ * Positions, history and the order book. The curve and the what-if
+ * simulator live in the curve editor (Customize), so the plan has one home.
+ */
+type Tab = "positions" | "history" | "book";
 
 function Empty({ children }: { children: React.ReactNode }) {
   return (
@@ -31,24 +32,17 @@ export function BottomPanel({
   owner,
   markets,
   market,
-  view,
-  probe,
-  onProbe,
   book,
 }: {
   owner: Address | null;
   markets: Market[];
   market: Market;
-  view: TradeView;
-  probe: bigint | null;
-  onProbe: (price: bigint) => void;
   book: BookState;
 }) {
   const [tab, setTab] = useState<Tab>("positions");
   const { items, error, retry, source } = usePolicies(owner);
   const open = items?.filter((i) => i.policy.status !== PolicyStatus.Closed) ?? [];
   const closed = items?.filter((i) => i.policy.status === PolicyStatus.Closed) ?? [];
-  const curveIssue = view.issues.find((i) => i.field === "curve");
 
   const list = tab === "history" ? closed : open;
   let positions: React.ReactNode;
@@ -82,7 +76,7 @@ export function BottomPanel({
   else positions = <PositionsTable items={list} markets={markets} />;
 
   return (
-    <section aria-label="Positions and curve" className="flex h-full min-h-0 flex-col bg-card">
+    <section aria-label="Positions" className="flex h-full min-h-0 flex-col bg-card">
       <Tabs
         label="Panel"
         value={tab}
@@ -102,8 +96,6 @@ export function BottomPanel({
             ),
           },
           { value: "history", label: "History" },
-          { value: "curve", label: "Leverage curve" },
-          { value: "whatif", label: "What if" },
           { value: "book", label: "Order book" },
         ]}
         end={
@@ -116,35 +108,7 @@ export function BottomPanel({
       />
       <div role="tabpanel" aria-label={tab} className="scroll-thin min-h-0 flex-1 overflow-auto">
         {(tab === "positions" || tab === "history") && positions}
-        {tab === "curve" &&
-          (view.params ? (
-            <div className="px-3 pt-2">
-              <CurveChart
-                params={view.params}
-                market={market}
-                risk={marketRisk(market)}
-                markPrice={market.markPriceTicks}
-                probePrice={probe}
-                height={190}
-                violations={
-                  curveIssue?.field === "curve" && curveIssue.error.name === "UnsafeZone"
-                    ? [curveIssue.error.violation]
-                    : []
-                }
-              />
-            </div>
-          ) : (
-            <Empty>Enter a size and stop to see your leverage at every price.</Empty>
-          ))}
         {tab === "book" && <OrderBook market={market} state={book} />}
-        {tab === "whatif" &&
-          (view.params && view.input ? (
-            <div className="mx-auto max-w-2xl p-3 [&>section]:border-0 [&>section]:p-0">
-              <WhatIf view={view} market={market} price={probe} onPrice={onProbe} />
-            </div>
-          ) : (
-            <Empty>Enter a size and stop, then drag a price to compare with a normal perp.</Empty>
-          ))}
       </div>
     </section>
   );

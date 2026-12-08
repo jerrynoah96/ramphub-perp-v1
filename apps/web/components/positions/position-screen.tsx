@@ -363,6 +363,20 @@ function PositionBody({
       })
     : null;
   const edgeUsd = normal ? live.equityUsd - normal.equityUsd : null;
+  // The same normal trade if price went to the stop from here: the
+  // comparison that shows what the protection is worth.
+  const stopUsd = ticksToUsd(policy.stopPrice, market);
+  const normalAtStop = open
+    ? normalPerpNow({
+        side: live.side,
+        depositedUsd: quoteToUsd(policy.collateralDeposited),
+        entryUsd: ticksToUsd(policy.entryPrice, market),
+        startLeverage: policy.startMultiplier,
+        priceUsd: stopUsd,
+        observedUsd: [...observedUsd, stopUsd],
+        market,
+      })
+    : null;
   const funding =
     fundingRate === null ? null : fundingPerDayUsd(live.side, live.notionalUsd, fundingRate);
   const stepsLeft = tipVault === null ? null : tipStepsLeft(BigInt(tipVault), policy.tipLamports);
@@ -446,19 +460,26 @@ function PositionBody({
           {open && normal && edgeUsd !== null && (
             <BarStat
               testId="vs-normal"
-              label="vs a normal perp"
-              info="Your money minus what a normal perp opened at the same time, price, money and leverage would hold now, after the same opening fee."
+              label="vs a normal trade"
+              info="Your money minus what a normal trade (same time, price, money and leverage, but leverage never changes) would hold now. Each step costs a small trading fee, so right after a step down you can be a few cents behind; you pull ahead if the price keeps going against you."
               sub={
                 normal.liquidated ? "normal: liquidated" : `normal: ${formatUsd(normal.equityUsd)}`
               }
-              valueClassName={edgeUsd >= 0 ? "text-gain" : "text-loss"}
+              valueClassName={
+                edgeUsd >= 0
+                  ? "text-gain"
+                  : // A few cents behind right after a step is its fee, not a loss to flag.
+                    -edgeUsd < quoteToUsd(policy.collateralDeposited) * 0.005
+                    ? "text-muted-foreground"
+                    : "text-loss"
+              }
             >
               {formatUsd(edgeUsd, { sign: "always" })}
             </BarStat>
           )}
           <BarStat
             label="Leverage now"
-            info={`Position size divided by your money. It is set to ${formatLeverage(policy.effectiveMultiplier)} at your last price mark and changes only at your marks; in between it moves with the price.`}
+            info={`Position size divided by your money. It was set to ${formatLeverage(policy.effectiveMultiplier)} at your last level and changes again only at your next one; in between it drifts a little with the price.`}
             sub={open ? `set ${formatLeverage(live.targetLeverage)}` : undefined}
             testId="leverage-now"
           >
@@ -466,8 +487,8 @@ function PositionBody({
           </BarStat>
           <BarStat
             label="Zone"
-            info="The part of your curve the price is in now. Its leverage is what the crank steers toward."
-            sub={live.pullback && open && policy.pullbackActive ? "Pullback cap on" : undefined}
+            info="Which part of your plan the price is in now, and the leverage for it. Protection zones are below your entry, boost zones above (the other way round for a short)."
+            sub={live.pullback && open && policy.pullbackActive ? "Pullback limit on" : undefined}
             testId="current-zone"
             valueClassName={cn(
               "font-sans",
@@ -478,9 +499,15 @@ function PositionBody({
             {open ? zoneLabel(live.zone) : "--"}
           </BarStat>
           <BarStat
-            label="If your stop hits now"
-            info={`What you'd get back if price went straight to your stop from here, stepping down along the curve, after estimated fees.${market.venue === "stub" ? " The simulated market has no funding." : " Funding is settled into your money as it accrues."}`}
-            sub={`Stop ${formatTicks(policy.stopPrice, market)}`}
+            label="If stop hits"
+            info={`What you'd get back if price went straight to your stop-loss (${formatTicks(policy.stopPrice, market)}) from here, stepping down along your plan, after estimated fees. Below it, what a normal trade would keep.${market.venue === "stub" ? " The simulated market has no funding." : " Funding is settled into your money as it accrues."}`}
+            sub={
+              normalAtStop
+                ? normalAtStop.liquidated || normalAtStop.equityUsd <= 0
+                  ? "normal: liquidated"
+                  : `normal: ${formatUsd(normalAtStop.equityUsd)}`
+                : `Stop ${formatTicks(policy.stopPrice, market)}`
+            }
             testId="worst-case"
             valueClassName="text-floor"
           >
@@ -575,7 +602,7 @@ function PositionBody({
               </Button>
               <Button variant="outline" onClick={() => setTopUpOpen(true)}>
                 <Coins className="h-4 w-4" aria-hidden />
-                Add step fees
+                Top up fees
               </Button>
             </div>
           </div>
@@ -583,8 +610,8 @@ function PositionBody({
 
         <dl className="flex flex-col gap-3 text-[13px]">
           <PanelRow
-            label="Floor"
-            info="Your stop rests on the exchange as an order for the whole position and is resized with every step, so it holds even if no one rebalances."
+            label="Stop-loss"
+            info="An order on the exchange that closes the whole position at your stop price. It's resized with every step, and works even if this app or its bot stops running."
           >
             <span className="font-medium text-floor" data-testid="floor-order">
               {floorText}
@@ -593,12 +620,12 @@ function PositionBody({
           {open && (next.adverse || next.favourable) && (
             <PanelRow
               label="Next steps"
-              info="Where your curve changes leverage next, from the price now. Between these prices your position is left as it is."
+              info="The next prices where your leverage changes, from the price now. Between them your position is left as it is."
             >
               <span className="flex flex-col gap-0.5" data-testid="next-steps">
                 {next.adverse && (
                   <span className="text-protect">
-                    If {market.symbol} {falls} to {formatPrice(markUsd(next.adverse, market))}:{" "}
+                    If {market.symbol} {falls} to {formatTicks(next.adverse.price, market)}:{" "}
                     {formatLeverage(next.adverse.multiplier)}
                     <span className="text-muted-foreground">
                       {" "}
@@ -612,7 +639,7 @@ function PositionBody({
                 )}
                 {next.favourable && (
                   <span className="text-boost">
-                    If it {rises} to {formatPrice(markUsd(next.favourable, market))}:{" "}
+                    If it {rises} to {formatTicks(next.favourable.price, market)}:{" "}
                     {formatLeverage(next.favourable.multiplier)}
                     <span className="text-muted-foreground">
                       {" "}
@@ -647,7 +674,7 @@ function PositionBody({
           {live.pullback && open && (
             <PanelRow
               label="Pullback protection"
-              info="Once your leverage has stepped up, a drop from the best price since entry caps leverage until price makes a new best."
+              info="After your leverage has stepped up, if the price gives back part of its gain, leverage drops back until the price makes a new best. It keeps a reversal from taking back your gains at high leverage."
             >
               <span data-testid="pullback-status">{live.pullback}</span>
             </PanelRow>
@@ -677,8 +704,8 @@ function PositionBody({
             </PanelRow>
           )}
           <PanelRow
-            label="Step fees left"
-            info={`Your leverage changes when someone sends the transaction that makes the step; they earn ${(Number(policy.tipLamports) / 1e9).toFixed(6)} SOL per step from this balance. Your stop works without it. What's left comes back when you close.`}
+            label="Automation fees left"
+            info={`Each time your leverage steps, a bot sends the transaction and is paid ${(Number(policy.tipLamports) / 1e9).toFixed(6)} SOL from this balance. Your stop-loss works without it. What's left comes back when you close.`}
           >
             <span
               className={cn(
@@ -882,7 +909,7 @@ function TopUpDialog({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
-        title="Add step fees"
+        title="Top up automation fees"
         description="Each step your curve makes pays a small fee to whoever sends it. Whatever is left comes back when you close."
       >
         <div className="flex flex-col gap-4">

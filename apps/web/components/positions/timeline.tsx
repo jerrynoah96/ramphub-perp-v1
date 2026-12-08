@@ -38,7 +38,9 @@ export function describeStep(
   const traded = lotsToUnits(step.baseLotsAfter - step.baseLotsBefore, market);
   const amount = formatAssetAmount(Math.abs(traded), market.symbol, usd);
   const size = (lots: bigint) => (lots < 0n ? -lots : lots);
-  const verb = size(step.baseLotsAfter) > size(step.baseLotsBefore) ? "added" : "sold";
+  // The position changes size; the trader's money stays in the trade.
+  const verb =
+    size(step.baseLotsAfter) > size(step.baseLotsBefore) ? "position grew by" : "position cut by";
   const resized = traded !== 0 ? ` · ${verb} ${amount}` : "";
   const to = formatLeverage(step.multiplierAfter);
   switch (step.action) {

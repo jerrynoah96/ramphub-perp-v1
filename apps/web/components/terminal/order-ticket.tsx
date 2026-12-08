@@ -1,10 +1,18 @@
 "use client";
 
 import type { CurveParams } from "@ramphub-perp/curve-math";
-import { MessageSquareText, RotateCcw, ShieldAlert, SlidersHorizontal } from "lucide-react";
+import {
+  ArrowDownRight,
+  ArrowUpRight,
+  MessageSquareText,
+  RotateCcw,
+  ShieldAlert,
+  ShieldCheck,
+  SlidersHorizontal,
+} from "lucide-react";
 import { useId, useState } from "react";
 
-import { explainError } from "@/lib/explain";
+import { describeCurve, explainError } from "@/lib/explain";
 import {
   formatAssetAmount,
   formatLeverage,
@@ -13,12 +21,16 @@ import {
   formatUsd,
   priceInputValue,
 } from "@/lib/format";
-import { curveSteps, fundingPerDayUsd } from "@/lib/insights";
-import { marketRisk, markPriceUsd, priceDecimals, type Market } from "@/lib/market";
-import { PRESET_LABELS, PRESET_SHAPES, PRESET_STYLES, type PresetStyle } from "@/lib/presets";
+import { fundingPerDayUsd, planSteps } from "@/lib/insights";
+import { formatTicks, markPriceUsd, priceDecimals, type Market } from "@/lib/market";
+import {
+  PROTECTION_LABELS,
+  PROTECTION_STYLES,
+  protectionSummary,
+  type ProtectionStyle,
+} from "@/lib/presets";
 import { parseUsd, suggestLimitUsd, type DraftIssue, type TradeView } from "@/lib/trade";
 
-import { CurveChart } from "../charts/curve-chart";
 import { WalletButton } from "../wallet-button";
 import { Button } from "../ui/button";
 import { cn, focusRing } from "../ui/cn";
@@ -34,7 +46,7 @@ export interface TicketInputs {
   /** `null` while the stop follows the suggestion. */
   stop: string | null;
   takeProfit: string;
-  style: PresetStyle | "custom";
+  style: ProtectionStyle | "custom";
   custom: CurveParams | null;
   /** Price protection on the opening and every resize, in bps (at most 3%). */
   slippageBps: number;
@@ -180,6 +192,7 @@ export function OrderTicket({
 }) {
   const long = inputs.side === "long";
   const [describing, setDescribing] = useState(false);
+  const [allSteps, setAllSteps] = useState(false);
   const issue = (field: DraftIssue["field"]) => view.issues.find((i) => i.field === field);
   const amountIssue = issue("amount");
   const stopIssue = issue("stop");
@@ -519,69 +532,34 @@ export function OrderTicket({
         <div
           role="radiogroup"
           aria-label="Protection style"
-          className="grid grid-cols-3 gap-1 rounded-md bg-background p-1"
+          className="grid grid-cols-[auto_1fr_1fr_1fr] gap-1 rounded-md bg-background p-1"
         >
-          {PRESET_STYLES.map((style) => (
+          {PROTECTION_STYLES.map((style) => (
             <button
               key={style}
               type="button"
               role="radio"
               aria-checked={inputs.style === style}
-              title={PRESET_SHAPES[style].summary}
               onClick={() => set({ style, custom: null })}
               className={cn(
-                "h-8 rounded text-[12px] font-medium transition-colors duration-150",
+                "h-8 rounded px-2 text-[12px] font-medium transition-colors duration-150",
                 focusRing,
                 inputs.style === style
                   ? "bg-accent text-foreground shadow-[inset_0_0_0_1px_var(--border)]"
                   : "text-muted-foreground hover:text-foreground",
               )}
             >
-              {PRESET_LABELS[style]}
+              {PROTECTION_LABELS[style]}
             </button>
           ))}
         </div>
+        <p className="text-[11px] leading-4 text-muted-foreground" data-testid="protection-summary">
+          {inputs.style === "custom"
+            ? "Your own levels. Edit them any time with Edit curve."
+            : protectionSummary(inputs.style, formatLeverage(inputs.leverage))}
+        </p>
         {view.params && (
-          <button
-            type="button"
-            onClick={onCustomize}
-            aria-label="Open the curve editor"
-            className={cn(
-              "rounded-md border border-border bg-background px-1 pt-1 hover:border-ring",
-              focusRing,
-            )}
-          >
-            <CurveChart
-              compact
-              params={view.params}
-              market={market}
-              risk={marketRisk(market)}
-              markPrice={market.markPriceTicks}
-              height={64}
-              label="Your leverage curve"
-            />
-          </button>
-        )}
-        {view.params && curveSteps(view.params).length > 0 ? (
-          <ul aria-label="Your curve's steps" className="flex flex-wrap gap-1">
-            {curveSteps(view.params).map((step) => (
-              <li
-                key={step}
-                className={cn(
-                  "rounded border px-1.5 py-0.5 font-mono text-[11px] tabular-nums",
-                  step.startsWith("-") === long
-                    ? "border-protect/30 text-protect"
-                    : "border-boost/30 text-boost",
-                )}
-              >
-                {step}
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <p className="text-[11px] leading-4 text-muted-foreground">
-            No steps: your leverage stays as it is until you close, like a normal trade.
-          </p>
+          <Plan params={view.params} market={market} all={allSteps} onAll={setAllSteps} />
         )}
       </div>
 
@@ -630,6 +608,8 @@ export function OrderTicket({
         </div>
       )}
 
+      <Outcome view={view} protectedTrade={inputs.style !== "off"} />
+
       <div className="flex flex-col border-t border-border pt-2">
         <Row
           label="Position size"
@@ -658,26 +638,6 @@ export function OrderTicket({
           label="Liquidation"
           value={view.liquidationUsd !== null ? `≈ ${formatPrice(view.liquidationUsd)}` : "--"}
           info="Where the exchange would close the opening position. Your stop always sits before it, and stepping down moves it further away."
-        />
-        <div data-testid="worst-case" data-tour="worst-case">
-          <Row
-            label="If your stop hits"
-            value={view.worstCaseUsd !== null ? `≈ ${formatUsd(view.worstCaseUsd)}` : "--"}
-            tone="text-floor font-semibold"
-            info="What you'd get back if price went straight to your stop, stepping down along your curve, after estimated fees."
-          />
-        </div>
-        <Row
-          label="Normal perp at stop"
-          value={
-            view.normalAtStopUsd === null
-              ? "--"
-              : view.normalAtStopUsd <= 0
-                ? "Liquidated"
-                : `≈ ${formatUsd(view.normalAtStopUsd)}`
-          }
-          tone="text-muted-foreground"
-          info="The same trade with fixed leverage and no curve."
         />
         <Row
           label="Fee"
@@ -762,6 +722,115 @@ export function OrderTicket({
         >
           New here? Take the tour
         </button>
+      )}
+    </div>
+  );
+}
+
+const STEP_TONE = { protect: "text-protect", boost: "text-boost" } as const;
+
+/** The plan in words: each level, what reaching it does, and the stop. */
+function Plan({
+  params,
+  market,
+  all,
+  onAll,
+}: {
+  params: CurveParams;
+  market: Market;
+  all: boolean;
+  onAll: (all: boolean) => void;
+}) {
+  const steps = planSteps(params, market);
+  const shown = all ? steps : steps.slice(0, 4);
+  const pullback = describeCurve(params, market).find((s) => s.tone === "pullback");
+  return (
+    <ul
+      aria-label="Your plan"
+      className="flex flex-col gap-1 rounded-md border border-border bg-background p-2 text-[12px]"
+    >
+      {shown.map((step) => {
+        const Icon = step.tone === "protect" ? ArrowDownRight : ArrowUpRight;
+        return (
+          <li key={`${step.when}`} className="flex items-center justify-between gap-2">
+            <span className="flex min-w-0 items-center gap-1.5">
+              <Icon className={cn("h-3.5 w-3.5 shrink-0", STEP_TONE[step.tone])} aria-hidden />
+              <span>
+                If {market.symbol} {step.when}{" "}
+                <span className="text-muted-foreground">({step.move})</span>
+              </span>
+            </span>
+            <span
+              className={cn("shrink-0 font-mono font-semibold tabular-nums", STEP_TONE[step.tone])}
+            >
+              <span className="sr-only">leverage becomes </span>
+              {step.leverage}
+            </span>
+          </li>
+        );
+      })}
+      {steps.length > shown.length && (
+        <li>
+          <button type="button" className={linkButton} onClick={() => onAll(true)}>
+            Show all {steps.length} levels
+          </button>
+        </li>
+      )}
+      {all && pullback && (
+        <li className="text-[11px] leading-4 text-muted-foreground">{pullback.text}</li>
+      )}
+      <li className="flex items-center gap-1.5 border-t border-border pt-1 text-floor">
+        <ShieldCheck className="h-3.5 w-3.5 shrink-0" aria-hidden />
+        <span>
+          If {market.symbol} {params.side === "long" ? "falls" : "rises"} to{" "}
+          {formatTicks(params.stopPrice, market)}, your stop-loss closes everything.
+        </span>
+      </li>
+    </ul>
+  );
+}
+
+/** What the trader keeps if the stop is hit, next to the same trade without protection. */
+function Outcome({ view, protectedTrade }: { view: TradeView; protectedTrade: boolean }) {
+  const kept = view.worstCaseUsd;
+  const normal = view.normalAtStopUsd;
+  const better = kept !== null && normal !== null ? kept - Math.max(normal, 0) : null;
+  return (
+    <div
+      data-testid="worst-case"
+      data-tour="worst-case"
+      className="flex flex-col gap-1 rounded-md border border-floor/30 bg-floor/5 p-2.5 text-[12px]"
+    >
+      <div className="flex items-center justify-between gap-2">
+        <span className="flex items-center gap-1">
+          If your stop hits, you keep
+          <Info label="If your stop hits">
+            About what you&apos;d get back if price went straight to your stop
+            {protectedTrade ? ", with your leverage stepping down on the way" : ""}, after estimated
+            fees.
+          </Info>
+        </span>
+        <span className="font-mono font-semibold tabular-nums text-floor">
+          {kept !== null ? `≈ ${formatUsd(kept)}` : "--"}
+        </span>
+      </div>
+      {protectedTrade && (
+        <div className="flex items-center justify-between gap-2 text-muted-foreground">
+          <span className="flex items-center gap-1">
+            A normal trade would keep
+            <Info label="A normal trade">
+              The same amount and leverage with no levels: leverage never steps down.
+            </Info>
+          </span>
+          <span className="font-mono tabular-nums">
+            {normal === null ? "--" : normal <= 0 ? "Liquidated" : `≈ ${formatUsd(normal)}`}
+          </span>
+        </div>
+      )}
+      {protectedTrade && better !== null && better >= 0.01 && (
+        <p className="text-[11px] text-long">
+          Protection saves you about {formatUsd(better)} if the trade goes wrong.
+        </p>
       )}
     </div>
   );

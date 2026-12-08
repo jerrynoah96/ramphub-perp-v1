@@ -33,7 +33,7 @@ describe("describeCurve", () => {
       ),
     ).toBe(true);
     expect(text.at(-1)).toBe(
-      "floor: Your stop at $95.00 closes everything, even if nobody rebalances.",
+      "floor: Your stop-loss at $95.00 closes everything, even if nothing else runs.",
     );
   });
 

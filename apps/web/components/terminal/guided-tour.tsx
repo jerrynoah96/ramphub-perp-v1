@@ -19,27 +19,27 @@ export interface TourStep {
   body: string;
 }
 
-/** The trade page: the curve, the floor, the worst case, and where to edit the curve. */
+/** The trade page, around one example: how protection moves leverage, the stop, what you keep, and where to change it. */
 export const TRADE_STEPS: TourStep[] = [
   {
     target: "curve",
-    title: "Your leverage curve",
-    body: "Pick a protection style. Your leverage steps down at set prices if the trade goes against you, and up if it goes your way. All your money stays in the trade.",
+    title: "How protection works",
+    body: "Say you open at 5x. If the price falls a little, your leverage drops to 3.5x; further down, to 2x. If it rises, it climbs to 6x, then 7x. Your money stays in the trade the whole time; only the size of your position changes. The plan below lists every price where that happens.",
   },
   {
     target: "floor",
-    title: "The floor",
-    body: "Your stop rests on Phoenix as an order for the whole position and is resized at every step, so it holds even if nothing else ever runs.",
+    title: "Your stop-loss",
+    body: "If the price reaches your stop-loss, the whole trade closes. It's an order on the exchange, so it works even if this app or its bot stops running.",
   },
   {
     target: "worst-case",
-    title: "The worst case",
-    body: "About what you'd leave with if price went straight to your stop from here, after fees. It updates as you change anything.",
+    title: "What you keep",
+    body: "This is about what you'd get back if the price went straight to your stop. Under it, what a normal trade with the same leverage would keep. The difference is what protection saves you.",
   },
   {
     target: "customize",
     title: "Make it yours",
-    body: "Customize opens the curve editor, where you choose the prices at which your leverage changes and what it changes to. It has its own short tour.",
+    body: "Pick Off for a normal trade, or one of the styles. Describe it lets you type your plan in plain words; Customize lets you place each level yourself.",
   },
 ];
 

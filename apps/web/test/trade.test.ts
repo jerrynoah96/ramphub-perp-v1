@@ -33,6 +33,31 @@ const draft = (overrides: Partial<Draft> = {}): Draft => ({
 });
 
 describe("deriveTrade", () => {
+  it("Off runs a normal trade: no levels, and the stop keeps what a normal trade keeps", () => {
+    const view = deriveTrade(draft({ style: "off" }), SOL);
+    expect(view.issues).toEqual([]);
+    expect(view.params!.checkpoints).toEqual([]);
+    expect(view.params!.pullback).toBeNull();
+    expect(view.worstCaseUsd!).toBeCloseTo(view.normalAtStopUsd!, 0);
+  });
+
+  it("Off at a leverage the stop can't hold offers the highest safe one", () => {
+    const issue = deriveTrade(
+      draft({ style: "off", leverage: 2500, stop: "100" }),
+      SOL,
+    ).issues.find((i) => i.field === "leverage");
+    expect(issue).toMatchObject({ field: "leverage", fix: { leverage: expect.any(Number) } });
+    const fixed = deriveTrade(
+      draft({
+        style: "off",
+        leverage: (issue as { fix: { leverage: number } }).fix.leverage,
+        stop: "100",
+      }),
+      SOL,
+    );
+    expect(fixed.issues).toEqual([]);
+  });
+
   it("builds a valid protected trade with a worst case far better than a normal perp", () => {
     const view = deriveTrade(draft(), SOL);
     expect(view.issues).toEqual([]);
