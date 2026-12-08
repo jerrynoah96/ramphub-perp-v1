@@ -16,8 +16,7 @@ floor holds even if nobody ever touches the position again.
   positions when the curve says so and is paid a small tip from the owner's
   tip vault.
 - **Read-only indexer** (`apps/indexer`) and **web app** (`apps/web`): a
-  trading terminal, position pages, a savings report and a replay of real
-  price history.
+  trading terminal, position pages and a savings report.
 
 Status: every milestone is complete on a local Phoenix exchange. The mainnet
 smoke test is ready and waits for the owner's approval; see
@@ -318,8 +317,8 @@ The Rust and TypeScript curve math share `test-vectors/curve-math*.json`,
 so they cannot drift. The browser suite covers opening a trade in under two
 minutes and at most six clicks, editing a level, every validation error and
 its fix, a position's full life (step down, step up, pullback cap, floor
-resized each time, close in two clicks, savings report), the replay page,
-and WCAG AA with axe in both themes.
+resized each time, close in two clicks, savings report), and WCAG AA with
+axe in both themes.
 
 ---
 
@@ -358,11 +357,6 @@ again.
 **2:15. Close.** Click **Close**, then **Close and withdraw**: the position
 is sold, and the USDC lands back in the wallet. The savings report compares
 the outcome with a normal perp opened at the same time with the same money.
-
-**2:40. Replay.** Open **Replay**: weeks of real SOL, BTC or ETH history
-played through the same math for a normal perp and Ramphub Perp with
-pullback protection off and on. Change the style, the stop or the opening
-day and press play.
 
 ---
 
@@ -413,7 +407,7 @@ Out of scope for v1, in no particular order:
 | --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
 | `programs/ramphub-perp`                                         | The Solana program (Pinocchio); `venue/phoenix.rs` (Phoenix CPI) and `venue/stub.rs` (simulated exchange for tests) |
 | `crates/curve-math`                                             | The curve engine in Rust (no_std), used by the program                                                              |
-| `packages/curve-math-ts`                                        | The same engine in TypeScript, for the app, crank and replay                                                        |
+| `packages/curve-math-ts`                                        | The same engine in TypeScript, for the app and crank                                                                |
 | `packages/sdk`                                                  | TypeScript SDK: instruction builders, decoders, PDAs, Phoenix venue accounts                                        |
 | `crates/phoenix-localnet`                                       | Builds the local Phoenix exchange and mirrors the live market into it                                               |
 | `apps/localnet`                                                 | `ramphub-localnet`: local cluster, control API, faucet                                                              |

@@ -1737,3 +1737,16 @@ part of the position, which reads as selling the trader's money.
 **Consequence:** no change to the program, SDK or crank. Tests:
 `planSteps`, Off in `deriveTrade`, and the browser suites for the tour and
 "Describe it" on the new wording.
+
+## D-067 The replay page is removed
+
+**Context:** the replay page (M8) played saved and live Phoenix history
+through the curve for a normal perp and Ramphub Perp. The owner decided
+the product reads more simply without it (2026-12-08).
+
+**Decision:** `/replay`, its components, `lib/replay.ts`,
+`lib/replayData.ts`, the saved candles in `public/replay/`,
+`scripts/replay-snapshot.mjs` and their tests are removed, along with the
+header link and the landing page's link to it. The landing page's worked
+example (the demo player) stays. The `v0.8-replay` tag still marks where it
+was, if it is ever wanted back.

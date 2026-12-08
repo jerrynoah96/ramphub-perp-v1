@@ -99,13 +99,6 @@ export default function Home() {
           <p className="text-sm text-muted-foreground">
             Worked out with the same math the on-chain program uses, before fees and funding.
           </p>
-          <Link
-            href="/replay"
-            className={`${cta} mt-2 self-start border border-input hover:bg-accent`}
-          >
-            Replay real SOL, BTC and ETH history
-            <ArrowRight className="h-4 w-4" aria-hidden />
-          </Link>
         </div>
         <div className="rounded-xl border border-border bg-card p-5">
           <DemoPlayer />

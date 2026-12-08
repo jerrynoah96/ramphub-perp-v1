@@ -12,7 +12,7 @@
 | 5   | Flight Code integration and fee config                      | done; passes on live binaries | v0.4-flight          |
 | 6   | Crank bot and indexer                                       | done                          | v0.5-crank-indexer   |
 | 7   | Frontend: new trade, curve editor, what-if, position, close | done                          | v0.6-frontend        |
-| 8   | Replay page                                                 | done                          | v0.8-replay          |
+| 8   | Replay page                                                 | removed (D-067)               | v0.8-replay          |
 | 9   | Usability acceptance tests and polish                       | done                          | v0.7-usability       |
 | 10  | Threat model, fuzz and property tests, security checklist   | done                          | v0.9-security        |
 | 11  | Devnet or mainnet smoke test                                | script ready (B-007)          | v0.10-smoke          |
@@ -131,11 +131,12 @@ The crank-driven life of a trade (step down, step up, boost, pullback cap,
 floor resized each time, close, money back, savings report) is covered by
 `position.spec.ts`, which is the browser half of the Definition of Done.
 
-- M8 (done): `/replay` plays real Phoenix candles (1h/4h, live or the saved
-  copy in `public/replay/`) for a normal perp and Ramphub with pullback
-  off and on, with playback, an opening-candle picker, the curve drawn on
-  the price chart, an equity chart and end-of-run summaries (D-034). Linked
-  from the header and the landing demo. Unit tests for the engine and the
+- M8 (done, removed 2026-12-08 by D-067): `/replay` played real Phoenix
+  candles (1h/4h, live or the saved copy in `public/replay/`) for a normal
+  perp and Ramphub with pullback off and on, with playback, an
+  opening-candle picker, the curve drawn on the price chart, an equity
+  chart and end-of-run summaries (D-034). Linked from the header and the
+  landing demo. Unit tests for the engine and the
   saved data; Playwright replay test and axe audit in both themes.
 - The whole Playwright suite now passes on the local Phoenix exchange too
   (the position lifecycle: step down, up, pullback cap, floor resized each

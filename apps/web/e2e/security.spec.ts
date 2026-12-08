@@ -18,7 +18,7 @@ function cspViolations(page: Page): string[] {
 }
 
 test("every page sends the security headers", async ({ request }) => {
-  for (const path of ["/", "/trade", "/replay", "/positions"]) {
+  for (const path of ["/", "/trade", "/positions"]) {
     const response = await request.get(path);
     expect(response.status(), path).toBe(200);
     const headers = response.headers();
@@ -34,7 +34,7 @@ test("no page trips the content security policy", async ({ page }) => {
   const violations = cspViolations(page);
   await noTour(page);
   await withWallet(page);
-  for (const path of ["/", "/replay", "/positions"]) {
+  for (const path of ["/", "/positions"]) {
     await page.goto(path);
     await page.waitForLoadState("networkidle");
   }
