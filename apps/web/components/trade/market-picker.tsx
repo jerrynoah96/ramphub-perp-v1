@@ -119,14 +119,33 @@ export function MarketPicker({
   );
 }
 
-export function MarketIcon({ market }: { market: Market | undefined }) {
-  if (market?.logoUri) {
-    return <img src={market.logoUri} alt="" className="h-8 w-8 rounded-full" />;
+/** Logos shipped with the app (public/tokens), so every cluster has them. */
+const BUNDLED_LOGOS: Record<string, string> = {
+  SOL: "/tokens/sol.svg",
+  BTC: "/tokens/btc.svg",
+  ETH: "/tokens/eth.svg",
+};
+
+export function MarketIcon({
+  market,
+  size = "md",
+}: {
+  market: Market | undefined;
+  size?: "sm" | "md";
+}) {
+  const box = size === "sm" ? "h-5 w-5" : "h-8 w-8";
+  const logo = (market && BUNDLED_LOGOS[market.symbol]) ?? market?.logoUri;
+  if (logo) {
+    return <img src={logo} alt="" className={cn(box, "shrink-0 rounded-full")} />;
   }
   return (
     <span
       aria-hidden
-      className="flex h-8 w-8 items-center justify-center rounded-full bg-muted font-mono text-xs font-semibold"
+      className={cn(
+        box,
+        "flex shrink-0 items-center justify-center rounded-full bg-muted font-mono font-semibold",
+        size === "sm" ? "text-[0.5rem]" : "text-xs",
+      )}
     >
       {market?.symbol.slice(0, 3) ?? "?"}
     </span>

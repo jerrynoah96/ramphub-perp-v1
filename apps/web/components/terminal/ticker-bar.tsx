@@ -183,6 +183,7 @@ function MarketMenu({
                       )}
                     >
                       <span className="flex items-center gap-2">
+                        <MarketIcon market={m} size="sm" />
                         <span className="font-semibold">{m.symbol}-PERP</span>
                         <span className="text-muted-foreground">{m.name}</span>
                       </span>
