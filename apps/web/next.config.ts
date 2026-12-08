@@ -103,8 +103,8 @@ const securityHeaders = [
 
 const config: NextConfig = {
   reactStrictMode: true,
-  // NEXT_PUBLIC_DEMO=1 hides the development badge, for recording a demo.
-  ...(process.env.NEXT_PUBLIC_DEMO === "1" ? { devIndicators: false as const } : {}),
+  // No development badge: it covers the page's corner in local runs and demos.
+  devIndicators: false,
   poweredByHeader: false,
   // The workspace packages ship TypeScript sources.
   transpilePackages: ["@ramphub-perp/sdk", "@ramphub-perp/curve-math"],

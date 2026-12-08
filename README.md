@@ -325,11 +325,15 @@ axe in both themes.
 ## 3-minute demo script
 
 Start the stack with `scripts/dev-local.sh` and open
-<http://localhost:3000>. To record it, start it as
-`NEXT_PUBLIC_DEMO=1 scripts/dev-local.sh` (no development badge) and open
-the recorded tab with `?demo` (for example
-<http://localhost:3000/trade?demo>): that tab hides the test controls, so
-move prices from a second tab.
+<http://localhost:3000>. Prices are moved from a terminal through the
+control API (there is no on-page panel, D-069):
+
+```sh
+# Hold SOL at a price (the crank reacts within a few seconds)
+curl -X POST http://127.0.0.1:8788/price -d '{"symbol":"SOL","usd":140}'
+# Hand it back to Phoenix's live price
+curl -X POST http://127.0.0.1:8788/live -d '{"symbol":"SOL"}'
+```
 
 **0:00. The idea.** The landing page's one line, then the chart of leverage
 by price: a normal 10x perp's leverage climbs as price falls toward
@@ -338,20 +342,20 @@ to the stop, the normal perp is liquidated while Ramphub Perp keeps about
 half the money.
 
 **0:30. Open a trade.** Go to **Trade**. This is Phoenix's live SOL market:
-real candles, the real order book, live funding. Connect a wallet, use
-_Test controls_ to get test USDC. Type $100. The stop is suggested for the
-leverage; the chart shows it, the levels where leverage steps down and up,
-and the zones between them. Pick **Balanced**. The ticket says what you'd
+real candles, the real order book, live funding. Connect a wallet, open
+**Add funds** from the wallet menu and press **Get 1,000 test USDC**. Type
+$100. The stop is suggested for the leverage; the chart shows it, the
+levels where leverage steps down and up, and the zones between them. Pick **Balanced**. The ticket says what you'd
 leave with if the stop hit now, next to what a normal perp would leave.
 Click **Long SOL**, then **Open protected trade**: Phoenix fills it against
 the order book.
 
-**1:15. Watch it work.** On the position page, open _Test controls_ and
-move SOL down 3%. Within seconds the crank steps leverage down. The step
+**1:15. Watch it work.** On the position page, set SOL 3% lower with
+`/price`. Within seconds the crank steps leverage down. The step
 appears on the chart and in the timeline, with a link to the transaction,
 and the stop order now covers the smaller position. Move it back up: leverage
 returns. Move it 5% above entry: it boosts, and pullback protection arms. Dip
-1.5%: the cap applies. Press _Back to live_ and SOL follows the real market
+1.5%: the cap applies. Send `/live` and SOL follows the real market
 again.
 
 **2:15. Close.** Click **Close**, then **Close and withdraw**: the position

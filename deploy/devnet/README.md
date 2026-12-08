@@ -72,5 +72,6 @@ that domain to the Privy app's allowed domains, or Google sign-in is refused.
 - The public devnet RPC rate-limits by caller. If the crank or the feed logs
   429 errors, set `RAMPHUB_RPC_URL` (and `NEXT_PUBLIC_RPC_URL` on `web`) to
   a devnet endpoint from an RPC provider.
-- A price held from the test controls returns to Phoenix's live price after
-  10 minutes (`--hold-minutes`).
+- A price held through the control API's `/price` returns to Phoenix's live
+  price after 10 minutes (`--hold-minutes`). The app no longer has a panel
+  for it (D-069).

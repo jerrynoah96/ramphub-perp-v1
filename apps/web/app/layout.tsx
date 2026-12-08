@@ -2,7 +2,6 @@ import type { Metadata, Viewport } from "next";
 import { GeistMono } from "geist/font/mono";
 import { GeistSans } from "geist/font/sans";
 
-import { DevPanel } from "@/components/dev-panel";
 import { Header } from "@/components/header";
 import { Providers } from "@/components/providers";
 
@@ -48,7 +47,6 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           <main id="main" className="w-full">
             {children}
           </main>
-          <DevPanel />
         </Providers>
       </body>
     </html>

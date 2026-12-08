@@ -20,6 +20,7 @@ import { toast } from "sonner";
 
 import { config, DEVNET_SOL_FAUCET_URL, explorerUrl } from "@/lib/config";
 import { truncateAddress } from "@/lib/format";
+import { fetchJson } from "@/lib/rpc";
 
 import { CrossChainDeposit } from "./cross-chain-deposit";
 import { useSession } from "./providers";
@@ -106,6 +107,76 @@ function GoogleMark() {
 }
 
 /** Where to send money from an exchange or another wallet. */
+/**
+ * Devnet demo and local cluster only: test USDC from the control API's
+ * faucet, and on devnet a link to Solana's public faucet for SOL, since the
+ * demo gives visitors no SOL (D-065).
+ */
+function TestFunds({ address }: { address: string }) {
+  const [busy, setBusy] = useState(false);
+  const devnet = config.cluster === "devnet";
+  const fund = async () => {
+    setBusy(true);
+    try {
+      const sent = await fetchJson<{ sol?: number; usdc?: number }>(
+        `${config.controlUrl}/fund`,
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(
+            devnet ? { wallet: address, usdc: 1_000 } : { wallet: address, sol: 10, usdc: 1_000 },
+          ),
+        },
+        30_000,
+      );
+      const usdc = `${(sent.usdc ?? 0).toLocaleString("en-US")} test USDC`;
+      toast.success("Test funds sent", {
+        description: sent.sol ? `${sent.sol.toLocaleString("en-US")} SOL and ${usdc}.` : `${usdc}.`,
+      });
+    } catch (error) {
+      toast.error("Couldn't send test funds", { description: (error as Error).message });
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <section
+      aria-label="Test funds"
+      className="flex flex-col gap-2 rounded-lg border border-primary/40 bg-primary/5 p-3"
+    >
+      <p className="text-sm">
+        {devnet
+          ? "This is a demo on Solana devnet. Its money is free and has no value."
+          : "This is a local test network. Its money is free and has no value."}
+      </p>
+      <Button onClick={() => void fund()} disabled={busy}>
+        {busy && <Loader2 className="h-4 w-4 animate-spin" aria-hidden />}
+        {devnet ? "Get 1,000 test USDC" : "Get 1,000 test USDC + 10 SOL"}
+      </Button>
+      {devnet && (
+        <>
+          <a
+            href={DEVNET_SOL_FAUCET_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            className={cn(
+              "inline-flex h-10 items-center justify-center gap-2 rounded-md border border-border bg-background px-4 text-sm font-medium hover:bg-accent",
+              focusRing,
+            )}
+          >
+            Get free devnet SOL
+            <ExternalLink className="h-4 w-4" aria-hidden />
+          </a>
+          <p className="text-xs text-muted-foreground">
+            You need a little SOL for network fees (0.05 is enough). Solana&apos;s faucet sends it
+            to the address below.
+          </p>
+        </>
+      )}
+    </section>
+  );
+}
+
 function AddFundsDialog({
   address,
   open,
@@ -164,6 +235,7 @@ function AddFundsDialog({
             <CrossChainDeposit recipient={address} appKey={aurora} />
           ) : (
             <>
+              {config.controlUrl && <TestFunds address={address} />}
               <div className="flex flex-col gap-2 rounded-lg border border-border p-3">
                 <span className="text-xs text-muted-foreground">Your Solana address</span>
                 <code className="break-all font-mono text-sm">{address}</code>
@@ -195,25 +267,6 @@ function AddFundsDialog({
                   small deposits a new trade sets aside. 0.05 SOL is enough to start.
                 </li>
               </ul>
-              {config.cluster === "devnet" && (
-                <p className="text-xs text-muted-foreground">
-                  Devnet demo: get free devnet SOL from{" "}
-                  <a
-                    href={DEVNET_SOL_FAUCET_URL}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className={cn("text-foreground underline underline-offset-2", focusRing)}
-                  >
-                    Solana&apos;s faucet
-                  </a>{" "}
-                  and test USDC from the test controls.
-                </p>
-              )}
-              {config.cluster === "localnet" && (
-                <p className="text-xs text-muted-foreground">
-                  Local cluster: use the test controls&apos; Fund button instead.
-                </p>
-              )}
             </>
           )}
         </div>

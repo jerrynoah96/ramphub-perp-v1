@@ -1770,3 +1770,21 @@ rate-limits (429) the last book is kept for up to 30 s.
 once every 5 s per open trade page. On the local stack, the price feed
 polls Phoenix from the same address, so some requests are refused; the
 kept book covers them.
+
+## D-069 No test controls on the page; test money from Add funds
+
+**Context:** a floating "Test controls" panel on every page funded the
+wallet and moved prices. Visitors don't need to move prices, and the
+panel covered the page and looked like a development tool.
+
+**Decision:** the panel is removed. On the devnet demo and the local
+cluster, the **Add funds** dialog starts with a test-funds box: a
+**Get 1,000 test USDC** button (the control API's `/fund`; on the local
+cluster it also sends 10 SOL) and, on devnet, a **Get free devnet SOL**
+link to Solana's public faucet (D-065). Prices are moved only through the
+control API (`/price`, `/live`), from a terminal or the browser tests.
+Next's development badge is off in every build, so `NEXT_PUBLIC_DEMO` and
+the `?demo` tab are gone.
+
+**Consequence:** the hosted control API still accepts price moves, within
+its band and rate limits, for recording a demo against devnet.

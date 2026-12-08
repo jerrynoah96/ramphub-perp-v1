@@ -73,7 +73,7 @@ pids+=($!)
 pids+=($!)
 
 echo "crank, indexer and web app starting; logs in .localnet/logs/"
-echo "open http://localhost:3000 (use the Test controls to fund your wallet and move prices)"
+echo "open http://localhost:3000 (wallet menu > Add funds for test money; move prices with POST :8788/price)"
 (cd apps/web && exec pnpm exec next dev --port 3000) &
 pids+=($!)
 wait

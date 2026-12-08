@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 
-import { connect, noTour, withWallet } from "./helpers";
+import { connect, noTour, usdcBalance, withWallet } from "./helpers";
 
 /**
  * Deposits from other chains through Aurora Intents (D-057): an estimate while
@@ -29,6 +29,25 @@ async function openAddFunds(page: Page) {
   );
   await fromOther.click();
 }
+
+test("Add funds gives test money on a test network, with no test panel on the page", async ({
+  page,
+}) => {
+  await noTour(page);
+  const wallet = await withWallet(page, 1);
+  await page.goto("/trade");
+  await connect(page);
+  await expect(page.getByRole("button", { name: "Test controls" })).toHaveCount(0);
+  await page
+    .getByRole("button", { name: /^[1-9A-HJ-NP-Za-km-z]{4}\.\.\.[1-9A-HJ-NP-Za-km-z]{4}$/ })
+    .first()
+    .click();
+  await page.getByRole("menuitem", { name: "Add funds" }).click();
+  const funds = page.getByRole("region", { name: "Test funds" });
+  await funds.getByRole("button", { name: /Get 1,000 test USDC/ }).click();
+  await expect(page.getByText("Test funds sent")).toBeVisible({ timeout: 30_000 });
+  await expect.poll(() => usdcBalance(wallet.address), { timeout: 15_000 }).toBe(1_001);
+});
 
 async function standInForAurora(page: Page) {
   let polls = 0;

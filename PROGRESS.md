@@ -242,6 +242,8 @@ floor resized each time, close, money back, savings report) is covered by
   one worked example.
 - The simulated market shows Phoenix's live order book and depth, marked
   as a reference (D-068, 2026-12-08).
+- Test controls panel removed; test USDC and the devnet SOL faucet link are
+  in the Add funds dialog (D-069, 2026-12-08).
 - Curve editor tour (2026-11-07): the trade page's tour gains a fourth step
   pointing at Customize, and the curve editor has its own five-step tour the
   first time it opens (reading the curve, moving a level, a zone's leverage,
