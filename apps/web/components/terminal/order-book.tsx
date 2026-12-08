@@ -114,10 +114,18 @@ export function OrderBook({ market, state }: { market: Market; state: BookState 
             {depth === null ? "--" : formatUsd(depth, { context: "compact" })}
           </dd>
         </div>
-        <p className="text-[11px] leading-4 text-muted-foreground">
-          Your opening order and every resize trade against this book, each with a price limit so a
-          thin book can't fill you far from the price.
-        </p>
+        {book.reference ? (
+          <p className="text-[11px] leading-4 text-muted-foreground" data-testid="book-reference">
+            Phoenix&apos;s live {market.symbol} book. This demo trades on a simulated market that
+            follows Phoenix&apos;s price, so its fills don&apos;t come from this book. On Phoenix,
+            your opening order and every resize trade against it.
+          </p>
+        ) : (
+          <p className="text-[11px] leading-4 text-muted-foreground">
+            Your opening order and every resize trade against this book, each with a price limit so
+            a thin book can&apos;t fill you far from the price.
+          </p>
+        )}
       </dl>
     </div>
   );

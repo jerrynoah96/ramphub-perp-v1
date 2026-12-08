@@ -240,6 +240,8 @@ floor resized each time, close, money back, savings report) is covered by
   with a "what you keep vs a normal trade" box, an Off choice, visible style
   summaries and one name per thing (stop-loss, automation fees); the tour is
   one worked example.
+- The simulated market shows Phoenix's live order book and depth, marked
+  as a reference (D-068, 2026-12-08).
 - Curve editor tour (2026-11-07): the trade page's tour gains a fourth step
   pointing at Customize, and the curve editor has its own five-step tour the
   first time it opens (reading the curve, moving a level, a zone's leverage,

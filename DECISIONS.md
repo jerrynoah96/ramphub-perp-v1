@@ -1750,3 +1750,23 @@ the product reads more simply without it (2026-12-08).
 header link and the landing page's link to it. The landing page's worked
 example (the demo player) stays. The `v0.8-replay` tag still marks where it
 was, if it is ever wanted back.
+
+## D-068 The simulated market shows Phoenix's live order book, for reference
+
+**Context:** the simulated venue (local and the devnet demo) had no order
+book, so the panel said so and the ticker and market menu showed "n/a" for
+depth, although the product is built on Phoenix and its prices follow
+Phoenix's.
+
+**Decision:** on the simulated venue the order book panel, the ticker's
+"Depth ±1%" and the market menu read Phoenix's live book from its public
+API, marked as a reference: the demo's trades fill on the simulated
+market, not against it. It refreshes every 5 s (2 s for a venue that
+trades against its book). One recent book per market is shared by every
+caller, the menu reads its markets one at a time, and when Phoenix
+rate-limits (429) the last book is kept for up to 30 s.
+
+**Consequence:** each visitor's browser calls Phoenix's API directly, about
+once every 5 s per open trade page. On the local stack, the price feed
+polls Phoenix from the same address, so some requests are refused; the
+kept book covers them.

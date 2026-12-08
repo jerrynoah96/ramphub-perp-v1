@@ -49,6 +49,16 @@ describe("order book panel", () => {
     expect(html).toContain("$3.7K");
   });
 
+  it("marks Phoenix's book as for reference next to the simulated market", () => {
+    const book = { ...normaliseBook({ bids: [[149.9, 10]], asks: [[150.1, 4]] }), reference: true };
+    const html = render({ none: false, error: null, book });
+    expect(html).toContain("Phoenix&#x27;s live SOL book");
+    expect(html).toContain("fills don&#x27;t come from this book");
+    const own = render({ none: false, error: null, book: { ...book, reference: false } });
+    expect(own).toContain("trade against this book");
+    expect(own).not.toContain("live SOL book");
+  });
+
   it("explains a venue without a book and an unreachable one", () => {
     expect(render({ none: true, error: null, book: null })).toContain("has no order book");
     expect(render({ none: false, error: "HTTP 503", book: null })).toContain("reachable right now");

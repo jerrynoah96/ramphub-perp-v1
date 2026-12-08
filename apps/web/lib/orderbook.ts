@@ -4,7 +4,9 @@
  * held price); on mainnet from Phoenix's public read API
  * (`/v1/view/orderbook/{symbol}`, `/v1/funding/{symbol}/rates`, shapes from
  * the Rise SDK's `ts/src/api`). Nothing here is trusted by the program.
- * The simulated venue has neither.
+ * The simulated venue (local and the devnet demo) shows Phoenix's live book
+ * for reference, marked as such: its trades fill on the simulated market,
+ * which follows Phoenix's price, not against this book.
  */
 
 import { config } from "./config";
@@ -17,12 +19,60 @@ export type Level = [price: number, size: number];
 export interface Book {
   bids: Level[];
   asks: Level[];
+  /** Phoenix's live book shown next to the simulated market; trades don't fill against it. */
+  reference?: boolean;
 }
 
-/** `null`: this venue has no order book to show. */
-export async function loadBook(market: Pick<Market, "symbol" | "venue">): Promise<Book | null> {
-  if (market.venue === "stub") return null;
+/** A book younger than this is reused rather than fetched again. */
+const FRESH_MS = 1_500;
+/** A failed fetch (Phoenix rate-limits with 429) falls back to a book this recent. */
+const STALE_MS = 30_000;
+
+const recent = new Map<string, { at: number; book: Book | null }>();
+const inFlight = new Map<string, Promise<Book | null>>();
+
+/**
+ * `null`: this venue has no order book to show. The ticker, the panel and
+ * the market menu all ask for books; one recent answer per market serves
+ * them all, and a failed fetch returns the last book while it is recent.
+ */
+export async function loadBook(
+  market: Pick<Market, "symbol" | "venue">,
+  now: () => number = Date.now,
+): Promise<Book | null> {
+  const key = `${market.venue}:${market.symbol}`;
+  const cached = recent.get(key);
+  if (cached && now() - cached.at < FRESH_MS) return cached.book;
+  const pending = inFlight.get(key);
+  if (pending) return pending;
+  const request = fetchBook(market)
+    .then(
+      (book) => {
+        recent.set(key, { at: now(), book });
+        return book;
+      },
+      (error: unknown) => {
+        if (cached && now() - cached.at < STALE_MS) return cached.book;
+        throw error;
+      },
+    )
+    .finally(() => inFlight.delete(key));
+  inFlight.set(key, request);
+  return request;
+}
+
+/** Forget cached books (tests). */
+export function clearBookCache() {
+  recent.clear();
+  inFlight.clear();
+}
+
+async function fetchBook(market: Pick<Market, "symbol" | "venue">): Promise<Book | null> {
   const symbol = encodeURIComponent(market.symbol);
+  if (market.venue === "stub") {
+    const raw = await fetchJson<Book>(`${config.phoenixApiUrl}/v1/view/orderbook/${symbol}`);
+    return { ...normaliseBook(raw), reference: true };
+  }
   const raw = config.controlUrl
     ? await fetchJson<Book>(`${config.controlUrl}/book?symbol=${symbol}`)
     : await fetchJson<Book>(`${config.phoenixApiUrl}/v1/view/orderbook/${symbol}`);

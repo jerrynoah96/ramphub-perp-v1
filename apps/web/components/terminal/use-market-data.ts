@@ -12,7 +12,7 @@ export interface BookState {
   error: string | null;
 }
 
-/** The order book of `market`, refreshed every two seconds while `enabled`. */
+/** The order book of `market`, refreshed every two seconds while `enabled` (five for a reference book). */
 export function useOrderBook(
   market: Pick<Market, "symbol" | "venue"> | undefined,
   enabled = true,
@@ -35,7 +35,10 @@ export function useOrderBook(
           setState((s) => ({ ...s, key, error: (error as Error).message || "unavailable" })),
       );
     void load();
-    const timer = setInterval(() => document.visibilityState === "visible" && void load(), 2_000);
+    // Phoenix's book next to the simulated market is for reference only, so
+    // it refreshes less often and stays well inside Phoenix's rate limit.
+    const every = market.venue === "stub" ? 5_000 : 2_000;
+    const timer = setInterval(() => document.visibilityState === "visible" && void load(), every);
     return () => {
       cancelled = true;
       clearInterval(timer);

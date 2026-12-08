@@ -21,16 +21,20 @@ function useDepths(markets: Market[], enabled: boolean): Record<string, number |
   useEffect(() => {
     if (!enabled) return;
     let cancelled = false;
-    void Promise.all(
-      markets.map(async (m) => {
+    // One market at a time: Phoenix's API rate-limits bursts.
+    void (async () => {
+      for (const m of markets) {
+        if (cancelled) return;
+        let depth: number | null = null;
         try {
           const book = await loadBook(m);
-          return [m.symbol, book ? depthUsd(book, 1) : null] as const;
+          depth = book ? depthUsd(book, 1) : null;
         } catch {
-          return [m.symbol, null] as const;
+          depth = null;
         }
-      }),
-    ).then((entries) => !cancelled && setDepths(Object.fromEntries(entries)));
+        if (!cancelled) setDepths((d) => ({ ...d, [m.symbol]: depth }));
+      }
+    })();
     return () => {
       cancelled = true;
     };
@@ -191,11 +195,9 @@ function MarketMenu({
                         {formatPrice(markPriceUsd(m))}
                       </span>
                       <span className="text-right font-mono tabular-nums text-muted-foreground">
-                        {m.venue === "stub"
-                          ? "n/a"
-                          : depths[m.symbol] == null
-                            ? "--"
-                            : formatUsd(depths[m.symbol]!, { context: "compact" })}
+                        {depths[m.symbol] == null
+                          ? "--"
+                          : formatUsd(depths[m.symbol]!, { context: "compact" })}
                       </span>
                       <span className="text-right font-mono tabular-nums text-muted-foreground">
                         {m.maxLeverage}x
