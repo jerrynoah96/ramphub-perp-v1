@@ -18,9 +18,9 @@ Keys (throwaway, git-ignored, in `keys/devnet/`):
 
 - `deployer.json`: pays for the deploy, upgrade authority, config admin.
   Stays on this machine.
-- `operator.json`: sets the demo's prices, mints its test USDC and funds
-  visitors (at most 0.05 SOL and 1,000 test USDC each). Lives in the
-  `control` service as `RAMPHUB_OPERATOR_KEY`.
+- `operator.json`: sets the demo's prices and mints visitors' test USDC
+  (1,000 each; no SOL, D-065). Lives in the `control` service as
+  `RAMPHUB_OPERATOR_KEY`.
 - `crank.json`: the crank's fee payer; earns the tips. Lives in the `crank`
   service as `RAMPHUB_CRANK_KEYPAIR`.
 - `program.json`: the program id.
@@ -65,8 +65,10 @@ that domain to the Privy app's allowed domains, or Google sign-in is refused.
 ## Keep it running
 
 - Devnet SOL: the price feed spends about 0.09 SOL a day from the operator,
-  and each visitor's test funds 0.05 SOL. Check with
-  `solana balance <operator> --url devnet` and top it up from the faucet.
+  and each new visitor's test USDC account about 0.002 SOL. Visitors get
+  their own SOL from https://faucet.solana.com, which the app links to
+  (D-065). Check with `solana balance <operator> --url devnet` and top it up
+  from the faucet.
 - The public devnet RPC rate-limits by caller. If the crank or the feed logs
   429 errors, set `RAMPHUB_RPC_URL` (and `NEXT_PUBLIC_RPC_URL` on `web`) to
   a devnet endpoint from an RPC provider.

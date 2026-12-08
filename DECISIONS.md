@@ -1677,3 +1677,26 @@ original one.
 exchanges, and a spot reference is the harder one to move); a tighter bound
 (normal gaps are well under 0.1%, but a lagging mark in a fast market would
 stall every resize).
+
+## D-065 The devnet demo gives visitors test USDC, not SOL
+
+**Context:** the public faucet (D-058) sent each visitor 0.05 SOL from the
+operator, the same wallet that pays for the price feed. Visitors drained it
+far faster than the feed (0.05 SOL each against about 0.09 SOL a day), and
+an empty operator stops the demo's prices for everyone. Solana's own faucet
+gives devnet SOL to anyone.
+
+**Decision:** the public faucet mints 1,000 test USDC only (`maxSol` 0 in
+`apps/localnet/src/public.ts`). The test controls and the Add funds dialog
+link to https://faucet.solana.com for SOL on the devnet build. The hosted
+`serve` command reads a missing SOL amount as none, not the local default of
+10 SOL, so no request shape can make the operator send SOL. The local
+cluster's faucet is unchanged (10 SOL and 1,000 test USDC).
+
+**Consequence:** the operator still pays about 0.002 SOL of rent for each
+new visitor's test USDC account. A visitor needs one extra step, getting
+SOL from Solana's faucet, before their first trade.
+
+**Rejected:** a smaller SOL amount per visitor (still drains the shared
+wallet); making visitors create their own USDC account first (saves 0.002
+SOL each but adds a signature before anyone can try the demo).

@@ -215,7 +215,7 @@ floor resized each time, close, money back, savings report) is covered by
   venue under its own id (`--features devnet-demo`,
   `4P8KChwCuzxBiS39RGLYQNtZd3eAGZ4d3Bhp46EqdsrV`) on devnet, deployed by
   `deploy/devnet/setup.sh`; the control API (`serve --public`: prices that
-  follow Phoenix, a faucet of 0.05 SOL and 1,000 test USDC, price moves held
+  follow Phoenix, a faucet of 1,000 test USDC (SOL from Solana's faucet, D-065), price moves held
   within 1.5x of Phoenix and released after 10 minutes), the crank and the
   app (`NEXT_PUBLIC_CLUSTER=devnet`) on Railway, in a project of their own
   (`deploy/devnet/README.md`). Checked on the hosted site: a trade opened
