@@ -51,8 +51,10 @@ sol() { solana --url "$rpc" --keypair "$keys/deployer.json" "$@"; }
 
 echo "deployer $(pub deployer): $(sol balance "$(pub deployer)")"
 echo "== build (devnet-demo)"
+# SBPF v3: devnet refuses to deploy or upgrade v0, v1 and v2 programs since
+# epoch 1224 (SIMD-0500).
 cargo-build-sbf --manifest-path programs/ramphub-perp/Cargo.toml \
-  --features devnet-demo --sbf-out-dir target/deploy-devnet
+  --features devnet-demo --arch v3 --sbf-out-dir target/deploy-devnet
 so="target/deploy-devnet/ramphub_perp.so"
 
 echo "== deploy $program_id"
